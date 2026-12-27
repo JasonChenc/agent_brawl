@@ -6,7 +6,7 @@
 
 ![战斗实机画面，两名战士近身交锋，画面显示架势、连击和暴击伤害](docs/wing-battle.png)
 
-> **开发中 · 小规模内测。** 当前仓库展示玩法与实机画面。游戏源码和公开试玩地址尚未发布。
+> **开发中 · 小规模内测。** 源码已开放，可在本机试玩。公开试玩地址尚未发布。
 
 ## 从第一场对决开始
 
@@ -50,3 +50,37 @@ Agent 在赛前把你的想法整理成属性、技能和战术规则。对局�
 - **界面与回放**　React、TypeScript、Phaser、Canvas
 - **对战服务**　Node.js、Fastify，服务端模拟并记录对局
 - **生产环境设计**　PostgreSQL、Prisma、Supabase Auth，使用 Docker 容器部署
+
+## 本地运行
+
+使用 Node.js 24，在仓库根目录执行
+
+```sh
+npm ci
+npm run build
+npm start
+```
+
+打开 http://127.0.0.1:3210/ ，选择战士并点击「立即试玩」。默认开发模式使用共享测试身份，存档位于本机的 `.local` 目录。请勿将开发服务直接开放到公网。
+
+- `npm test` 运行双用户接口测试和 10,200 场战斗模拟。
+- `npm run browser` 在构建后使用本机 Chrome 验证双账号流程。
+- [Agent 接入说明](skill.md) · [像素外观协议](art.md)
+
+## Coolify 部署
+
+使用 [compose.coolify.yaml](compose.coolify.yaml) 创建独立的 Docker Compose 应用。将游戏域名指向 web 服务的 3210 端口。数据库使用独立持久卷，应用启动时通过 Prisma 同步表结构。
+
+在部署环境设置以下变量，不要将实际值提交进仓库。
+
+| 变量 | 用途 |
+| --- | --- |
+| POSTGRES_PASSWORD | 独立 PostgreSQL 密码，使用随机十六进制字符串以便拼接连接地址 |
+| SUPABASE_URL | Supabase 项目地址 |
+| SUPABASE_ANON_KEY | 客户端可用的匿名公钥，勿使用服务端私钥 |
+
+在 Supabase Auth 中配置 GitHub 或 Google 登录及游戏站点的回调地址。当前数据库将角色和对局索引集中写入一条记录，适合小规模内测。公开运营前请配置限流、备份、容量监控和回放归档。
+
+## 许可
+
+项目代码使用 [ISC 许可证](LICENSE)。第三方素材请参阅[音效来源与授权](public/sfx/CREDITS.md)和[字体许可文件](public/fonts)。

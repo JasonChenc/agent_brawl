@@ -1,0 +1,1289 @@
+import { arenas, bounds } from "./maps";
+export { bounds } from "./maps";
+import { attacks, shapes, areas, inside, updateAttack } from "./attacks";
+import Ajv from "ajv";
+export const critical = {
+  chanceBase: 5,
+  damageBase: 130,
+  damagePerPoint: 2,
+  legacy: [10, 10],
+} as const;
+export const colors = [
+  "#55ecff",
+  "#ff6989",
+  "#b193ff",
+  "#ffbc55",
+  "#77ef98",
+  "#fc81ee",
+];
+export const sides = ["#50efff", "#ff6999"];
+export const basicNames = [
+  "长剑横斩",
+  "法杖星弹",
+  "战斧劈砍",
+  "臂炮点射",
+  "长弓射击",
+  "短刃刺击",
+];
+export const baseDelivery = {
+  bolt: 4,
+  blast: 6,
+  dash: 8,
+  beam: 7,
+  fan: 6,
+  pulse: 5,
+};
+export const isMelee = (weapon: number) => [0, 2, 5].includes(weapon);
+export const meleeForms = {
+  bolt: ["快斩", "快速斩击身前，适合衔接普攻"],
+  blast: ["重劈", "举起武器下劈，命中时必须贴近目标"],
+  dash: ["突进斩", "冲向敌人，再贴身挥击。被定身时无法冲刺"],
+  beam: ["直刺", "向前刺出，距离较长，侧移可躲开"],
+  fan: ["横扫", "横挥武器，覆盖前方半圆"],
+  pulse: ["旋风斩", "原地转身，扫击身边一圈"],
+};
+export const extraEffects = {
+  silence: "沉默 · 1 秒内无法释放技能",
+  disarm: "缴械 · 1 秒内无法普攻",
+  weaken: "虚弱打击 · 1 秒内造成的伤害降低 25%",
+  root: "定身 · 0.6 秒内无法移动或闪避",
+};
+export const catalog = {
+  attacks,
+  basicPower: [1.18, 1.0, 1.41, 0.72, 0.75, 1.47],
+  basicTempo: [1, 1.06, 1.26, 0.92, 1.1, 0.76],
+  basicWindup: [6, 7, 10, 5, 8, 4],
+  basicRecovery: [9, 9, 12, 8, 10, 6],
+  basicReach: [110, 380, 118, 305, 355, 100],
+  delivery: {
+    ...Object.fromEntries(Object.entries(attacks).map(([k, v]) => [k, v.cost])),
+    ...baseDelivery,
+    mine: 6,
+    link: 8,
+    counter: 7,
+    swap: 9,
+  },
+  effect: {
+    silence: 6,
+    disarm: 5,
+    weaken: 5,
+    root: 6,
+    heavy: 7,
+    push: 2,
+    slow: 4,
+    stun: 7,
+    pull: 4,
+    finish: 5,
+    mark: 5,
+  },
+
+  meleeForms,
+  meleeReach: {
+    bolt: [120, 140, 155],
+    blast: [128, 148, 165],
+    dash: [260, 320, 380],
+    beam: [150, 175, 195],
+    fan: [132, 155, 175],
+    pulse: [124, 145, 165],
+  },
+  skillReach: {
+    dash: [260, 320, 380],
+    pulse: [150, 190, 230],
+    ranged: [350, 435, 520],
+  },
+  budget: [30, 35, 55],
+  heads: ["fox", "oni", "wizard", "robot", "frog", "bunny"],
+  weapons: ["blade", "staff", "axe", "cannon", "bow", "dagger"],
+  colors,
+  armor: ["plate", "robe", "jacket"],
+  back: ["cape", "wings", "jet"],
+  boots: ["steel", "runner", "rune"],
+  visor: ["eyes", "lens", "mask"],
+};
+const obj = (properties: any, optional: any = {}) => ({
+  type: "object",
+  additionalProperties: false,
+  properties: { ...properties, ...optional },
+  required: Object.keys(properties),
+});
+const num = (maximum: number, minimum = 0) => ({
+  type: "integer",
+  minimum,
+  maximum,
+});
+const arr = (items: any, maxItems: number, minItems = maxItems) => ({
+  type: "array",
+  items,
+  maxItems,
+  minItems,
+});
+const name = { type: "string", minLength: 1, maxLength: 24, pattern: "\\S" };
+
+export const parts = [
+  "back",
+  "boots",
+  "body",
+  "hand",
+  "face",
+  "head",
+  "weapon",
+  "fx",
+];
+const point = arr(num(71), 2);
+const ink = { type: "string", pattern: "^#[0-9a-fA-F]{6}$", maxLength: 7 };
+const command = (op: string, fields: any) =>
+  obj({ op: { const: op }, color: ink, ...fields });
+export const artSchema = obj({
+  layers: arr(
+    obj({
+      part: { enum: parts },
+      commands: arr(
+        {
+          oneOf: [
+            command("pixel", { at: point }),
+            command("rect", { at: point, size: arr(num(72, 1), 2) }),
+            command("line", { from: point, to: point }),
+            command("polygon", { points: arr(point, 16, 3) }),
+            command("circle", { at: point, radius: num(18, 1) }),
+          ],
+        },
+        500,
+        1,
+      ),
+    }),
+    20,
+    1,
+  ),
+});
+function checkArt(art: any) {
+  const commands = art.layers.flatMap((l) => l.commands);
+  if (
+    commands.length > 500 ||
+    new Set(commands.map((c) => c.color.toLowerCase())).size > 32
+  )
+    throw Error("外观最多 500 条指令、32 色");
+  let area = 0;
+  for (const c of commands) {
+    const [x, y] = c.at ?? [0, 0],
+      r = c.radius ?? 0,
+      [w, h] = c.size ?? [1, 1];
+    if (x - r < 0 || y - r < 0 || x + w + r > 72 || y + h + r > 72)
+      throw Error("图形超出 72×72 画布");
+    const pts =
+      c.points ??
+      (c.from
+        ? [c.from, c.to]
+        : [
+            [x - r, y - r],
+            [x + w + r - 1, y + h + r - 1],
+          ]);
+    const span = (i) =>
+      Math.max(...pts.map((p) => p[i])) - Math.min(...pts.map((p) => p[i])) + 1;
+    area += span(0) * span(1);
+  }
+  if (area > 60000)
+    throw Error("外观过密，请减少大面积覆盖（包围盒总面积上限 60000）");
+}
+export const guardStyles = {
+  aggressive: ["激进", "优先输出，偶尔格挡重招"],
+  balanced: ["均衡", "优先防大招，兼顾反击"],
+  counter: ["防反", "更常举盾，挡住后主动近身反击"],
+  agile: ["灵活", "优先闪避，闪避不可用时尝试格挡"],
+};
+export const schema = obj(
+  {
+    name,
+    bio: { type: "string", maxLength: 160 },
+    head: num(5),
+    weapon: num(5),
+    color: num(5),
+    points: { anyOf: [arr(num(60), 4), arr(num(80), 6)] },
+    skills: arr(
+      obj(
+        {
+          name,
+          delivery: { enum: Object.keys(catalog.delivery) },
+          effect: { enum: Object.keys(catalog.effect) },
+          range: num(2),
+          power: num(8, 1),
+        },
+        { tint: num(5) },
+      ),
+      3,
+    ),
+    rules: arr(
+      obj({
+        when: { enum: ["always", "hurt", "weak", "incoming", "near", "far"] },
+        action: {
+          enum: ["Q", "W", "R", "dodge", "retreat", "attack", "chase"],
+        },
+      }),
+      12,
+      0,
+    ),
+  },
+  {
+    guardStyle: { enum: Object.keys(guardStyles) },
+    art: artSchema,
+    armor: num(2),
+    back: num(2),
+    boots: num(2),
+    visor: num(2),
+  },
+);
+const valid: any = new Ajv({ allErrors: false }).compile(
+  structuredClone(schema),
+);
+schema.properties.skills.items.properties.delivery.enum =
+  Object.keys(baseDelivery);
+const inputSkill = schema.properties.skills.items;
+inputSkill.required = ["name", "delivery"];
+for (const k of ["effect", "power", "range"]) delete inputSkill.properties[k];
+export const validNew = new Ajv({ allErrors: false }).compile(schema);
+export const cooldowns = [4, 6, 9];
+export function compile(c: any) {
+  if (!valid(c)) throw Error(JSON.stringify(valid.errors));
+  if (c.art) checkArt(c.art);
+  const [a, b, m, d, l = 10, h = 10] = c.points,
+    atk = 70 + Math.min(a, 40) * 2 + Math.max(0, a - 40) * 1.2,
+    rate = 0.8 + b * 0.025;
+  const chance = (5 + l) / 100,
+    multiplier = (130 + 2 * h + (l >= 65 ? 40 : l >= 40 ? 20 : 0)) / 100;
+  if (a + b + m + d + l + h > 80) throw Error("可自由分配 80 点，请降低总投入");
+  const haste = b >= 40 ? 0.9 - 0.0045 * (b - 40) : 1;
+  // Smooth out mixed damage builds without penalizing players who go all-in.
+  const synergy =
+    (Math.min(1, Math.max(0, (a + b - 45) / 35)) * Math.min(a, b)) / 40;
+  const shotScale =
+    (1 + (Math.max(0, b - 40) / 40) * [0, 0.06, 0, 0.59, 0.9, 0][c.weapon]) *
+    (1 - synergy * [0.21, 0.26, 0.26, 0, 0, 0.24][c.weapon]);
+  const chargeTicks =
+    h >= 40 ? Math.round(210 - (h - 40) * (isMelee(c.weapon) ? 1.8 : 3.15)) : 0;
+  const passives = [
+    a >= 65 ? "破甲 · 第 2 秒起普攻额外削减 1 格架势，间隔 5 秒" : "",
+    b >= 40
+      ? "疾攻 · 技能冷却缩短 " +
+        Math.round((1 - haste) * 100) +
+        "%" +
+        (shotScale > 1
+          ? "，远程普攻增伤 " + Math.round((shotScale - 1) * 100) + "%"
+          : "")
+      : "",
+    shotScale < 1
+      ? "连续输出平衡 · 普攻伤害系数 " + Math.round(shotScale * 100) + "%"
+      : "",
+    m >= 40
+      ? "掠影 · 闪避后 1.5 秒内下一次命中增伤 " + (m >= 65 ? 120 : 60) + "%"
+      : "",
+    d >= 40
+      ? "坚守 · 当前减伤 " + Math.round(2000 + (d - 20) * 34) / 100 + "%"
+      : "",
+    l >= 40 ? "会心 · 额外暴伤 " + (l >= 65 ? 40 : 20) + " 个百分点" : "",
+    h >= 40
+      ? "蓄势 · 第 2 秒起首次未被格挡的命中必暴，间隔 " +
+        +(chargeTicks / 30).toFixed(2) +
+        " 秒"
+      : "",
+  ].filter(Boolean);
+  const skills = c.skills.map((s: any, i: number) => {
+    const cost =
+      catalog.delivery[s.delivery as "bolt"] +
+      catalog.effect[s.effect as "push"] +
+      s.range * 3 +
+      5 * s.power;
+    if (cost > catalog.budget[i])
+      throw Error(
+        "技能 " +
+          (i + 1) +
+          " 成本 " +
+          cost +
+          " 超过 " +
+          catalog.budget[i] +
+          "，请降低 power 或 range",
+      );
+    return {
+      ...s,
+      cost,
+      damage: 32 + 15 * s.power,
+      reach: shapes[s.delivery]?.reach
+        ? shapes[s.delivery].reach + 30 * s.range
+        : isMelee(c.weapon) && meleeForms[s.delivery]
+          ? catalog.meleeReach[s.delivery][s.range]
+          : catalog.skillReach[
+              s.delivery === "pulse"
+                ? "pulse"
+                : s.delivery === "dash"
+                  ? "dash"
+                  : "ranged"
+            ][s.range],
+      cd: Math.ceil(cooldowns[i] * 30 * haste) / 30,
+      description:
+        ((isMelee(c.weapon) && meleeForms[s.delivery]?.[0]) ||
+          (
+            {
+              ...Object.fromEntries(
+                Object.entries(attacks).map(([k, v]) => [
+                  k,
+                  v.name + " · " + v.description,
+                ]),
+              ),
+              bolt: "弹道",
+              blast: "爆炸",
+              dash: "突进",
+              beam: "穿透光束",
+              fan: "扇形散射",
+              pulse: "环形震荡",
+              mine: "埋地雷 · 0.3 秒后启动，敌人踩中就炸",
+              link: "连线电击 · 连满 1 秒造成伤害，跑出射程可躲开",
+              counter: "挨打反击 · 0.6 秒内受伤就还击射程内的敌人",
+              swap: "命中后和敌人交换位置",
+            } as any
+          )[s.delivery]) +
+        " · " +
+        (
+          {
+            ...extraEffects,
+            finish: "追击 · 对手生命不超过 300 时本击伤害提高 30%",
+            push: "击退",
+            pull: "把敌人拉近最多 80 距离单位",
+            mark: "2 秒内下一击多造成 35% 伤害",
+            slow: "减速 25% / 1秒",
+            heavy: "重击 · 额外积累 1 格架势",
+            stun: "重击 · 额外积累 1 格架势",
+          } as any
+        )[s.effect],
+    };
+  });
+  return {
+    basicReach: catalog.basicReach[c.weapon],
+    tempo: catalog.basicTempo[c.weapon],
+    windup: catalog.basicWindup[c.weapon],
+    recovery: catalog.basicRecovery[c.weapon],
+    chance,
+    multiplier,
+    atk,
+    rate,
+    speed: 180 + m * 4,
+    def: d <= 20 ? d : Math.round(2000 + (d - 20) * 34) / 100,
+    skills,
+    passives,
+    shotScale,
+    mobility: m >= 40,
+    chargeTicks,
+    mastery: c.points.findIndex((v) => v >= 65),
+  };
+}
+
+export const effects = {
+  slow: ["减速", "移速降低 25%，持续 1 秒"],
+  root: ["定身", "不能移动或闪避 0.6 秒，仍可攻击"],
+  heavy: ["重击", "多积 1 格架势，满 5 格破防"],
+  mark: ["连击", "2 秒内下一次命中伤害提高 35%"],
+  push: ["击退", "把对手推开 64 距离"],
+  finish: ["追击", "对手生命 ≤ 300 时，本击伤害提高 30%"],
+};
+export function trial(f: any, key: string) {
+  if (!key) return f;
+  const q = { ...f.skills[0], effect: key };
+  const budget =
+    catalog.budget[0] -
+    catalog.delivery[q.delivery] -
+    catalog.effect[key] -
+    3 * q.range;
+  q.power = Math.min(q.power, Math.floor(budget / 5));
+  return { ...f, skills: [q, ...f.skills.slice(1)] };
+}
+
+export const paths = [
+  { name: "强攻", keys: ["heavy", "mark", "finish"], power: 1, range: 0 },
+  { name: "控场", keys: ["slow", "root", "push"], power: 0, range: 1 },
+];
+export const basicConfig = (f) => ({
+  ...f,
+  skills: f.skills.map(({ name, delivery, tint }) => ({
+    name,
+    delivery,
+    ...(tint == null ? {} : { tint }),
+  })),
+});
+export function develop(f: any, choices: string[] = []) {
+  return {
+    ...f,
+    skills: f.skills.map((s, i) => {
+      const effect = choices[i];
+      const path = paths.find((p) => p.keys.includes(effect));
+      // Reserve enough budget for the most expensive branch, including a power upgrade.
+      const base = Math.min(
+        7,
+        Math.floor((catalog.budget[i] - baseDelivery[s.delivery] - 12) / 5),
+      );
+      return {
+        ...s,
+        power: base + (path?.power ?? 0),
+        range: path?.range ?? 0,
+        effect: effect || "push",
+      };
+    }),
+  };
+}
+export function baseStats(f) {
+  const stats = compile(develop(f));
+  return {
+    ...stats,
+    skills: stats.skills.map(({ effect, cost, description, ...s }) => ({
+      ...s,
+      description: description.split(" · ")[0],
+    })),
+  };
+}
+export const focuses = ["攻击", "攻速", "移速", "防御", "暴击率", "暴击伤害"];
+export function specialize(f: any, key?: number) {
+  if (key == null || key === -1) return f;
+  if (!Number.isInteger(key) || key < 0 || key >= 6)
+    throw Error("全投属性编号须为 0 至 5");
+  return { ...f, points: focuses.map((_, j) => (j === key ? 80 : 0)) };
+}
+export const presets = ["霜刃", "赤鬼", "星巫", "铜芯", "青苔", "月兔"].map(
+  (name, i) => ({
+    name,
+    bio: [
+      "冰原剑客",
+      "熔岩狂战",
+      "奥术法师",
+      "机械炮手",
+      "森林游侠",
+      "月影刺客",
+    ][i],
+    guardStyle: [
+      "counter",
+      "aggressive",
+      "balanced",
+      "balanced",
+      "agile",
+      "agile",
+    ][i],
+    head: i,
+    weapon: [0, 2, 1, 3, 4, 5][i],
+    color: i,
+    armor: [0, 0, 1, 2, 1, 2][i],
+    boots: i % 3,
+    back: [0, 2, 1, 2, 0, 1][i],
+    visor: [0, 2, 0, 1, 1, 2][i],
+    points: [
+      [15, 15, 15, 15, 15, 5],
+      [14, 15, 24, 12, 4, 11],
+      [18, 15, 10, 17, 10, 10],
+      [23, 15, 3, 19, 8, 12],
+      [24, 15, 1, 20, 6, 14],
+      [14, 15, 16, 15, 18, 2],
+    ][i],
+    skills: [
+      "霜刃快斩 飞雪横扫 极寒突斩",
+      "裂地重斧 怒焰冲锋 熔岩震地",
+      "追星弹 星束封锁 陨星坠落",
+      "穿甲炮弹 干扰光束 重炮轰炸",
+      "散射箭 荆棘陷阱 贯穿箭",
+      "影袭 月陨刃 月牙横扫",
+    ][i]
+      .split(" ")
+      .map((name, j) => ({
+        name,
+        delivery: [
+          ["bolt", "fan", "dash"],
+          ["blast", "dash", "pulse"],
+          ["bolt", "beam", "blast"],
+          ["bolt", "beam", "blast"],
+          ["fan", "blast", "beam"],
+          ["dash", "blast", "fan"],
+        ][i][j],
+        tint: [
+          [0, 0, 2],
+          [3, 1, 3],
+          [2, 5, 2],
+          [0, 3, 3],
+          [4, 4, 4],
+          [5, 2, 5],
+        ][i][j],
+        effect: [
+          ["mark", "slow", "heavy"],
+          ["slow", "heavy", "push"],
+          ["mark", "root", "heavy"],
+          ["slow", "mark", "push"],
+          ["finish", "root", "heavy"],
+          ["heavy", "mark", "slow"],
+        ][i][j],
+        range: 1,
+        power: [i < 2 ? 3 : 2, 3, [7, 8, 5, 6, 3, 6][i]][j],
+      })),
+    rules: [
+      ["dodge", "R", "attack", "Q", "W"],
+      ["dodge", "W", "R", "Q", "attack"],
+      ["dodge", "R", "W", "Q", "attack"],
+      ["dodge", "Q", "R", "attack", "W"],
+      ["dodge", "R", "attack", "Q", "W"],
+      ["dodge", "Q", "attack", "R", "W"],
+    ][i].map((action, j) => ({
+      action,
+      when: j ? "always" : "incoming",
+    })),
+  }),
+);
+// Projected clearance accounts for the foreshortened vertical axis.
+
+export const kits = [
+  { title: "原技能", skills: [] },
+  {
+    title: "埋地雷 + 拉人踩雷",
+    skills: [
+      ["埋地雷", "mine", "mark"],
+      ["把敌人拉近", "beam", "pull"],
+      ["连线电击", "link", "slow"],
+    ],
+  },
+  {
+    title: "挨打反击 + 突进重击",
+    skills: [
+      ["挨打反击", "counter", "mark"],
+      ["和敌人交换位置", "swap", "slow"],
+      ["冲锋重击", "dash", "heavy"],
+    ],
+  },
+  ...[
+    ["近战 · 三连斩 / 旋风 / 穿刺", "combo", "spin", "thrust"],
+    ["远程 · 三连射 / 追踪弹 / 回旋飞刃", "burst", "homing", "returner"],
+    ["扫场 · 横扫激光 / 火墙 / 十字爆破", "sweep", "wall", "cross"],
+    ["范围 · 落石 / 火海 / 空心爆环", "rain", "field", "ring"],
+  ].map(([title, ...keys]) => ({
+    title,
+    skills: keys.map((k, i) => [
+      shapes[k].name,
+      k,
+      ["slow", "mark", "heavy"][i],
+    ]),
+  })),
+];
+export const names: Record<string, string> = {
+  bolt: "单发弹道",
+  blast: "定点爆炸",
+  dash: "突进攻击",
+  beam: "直线光束",
+  fan: "扇形散射",
+  pulse: "周围震荡",
+  mine: "埋地雷",
+  link: "连线电击",
+  counter: "挨打反击",
+  swap: "交换位置",
+  ...Object.fromEntries(Object.entries(attacks).map(([k, v]) => [k, v.name])),
+};
+export function equip(f: any, id = 0, mix?: string[]) {
+  if (!id && !mix) return f;
+  const entries = mix
+    ? mix.map((k, i) => [
+        isMelee(f.weapon) ? meleeForms[k][0] : names[k],
+        k,
+        ["slow", "mark", "heavy"][i],
+      ])
+    : kits[id].skills;
+  return {
+    ...f,
+    skills: entries.map(([name, delivery, effect], j) => ({
+      name,
+      delivery,
+      effect,
+      power: [delivery === "homing" || delivery === "swap" ? 2 : 3, 3, 7][j],
+      range: 1,
+      tint: (f.color + j) % 6,
+    })),
+    rules: [
+      ...entries
+        .map((v, i) => ({
+          when: v[1] === "counter" ? "incoming" : "always",
+          action: "QWR"[i],
+        }))
+        .sort(
+          (a, b) =>
+            Number(b.when === "incoming") - Number(a.when === "incoming"),
+        ),
+      { when: "always", action: "attack" },
+      { when: "incoming", action: "dodge" },
+    ],
+  };
+}
+
+function covers(s: any, p: any) {
+  if (s.contact) {
+    const dx = s.x - s.fromX,
+      dy = (s.y - s.fromY) * 0.72,
+      len = Math.hypot(dx, dy) || 1;
+    const u = p.x - s.actor.x,
+      v = (p.y - s.actor.y) * 0.72;
+    const along = (u * dx + v * dy) / len,
+      across = Math.abs(u * dy - v * dx) / len;
+    if (Math.hypot(u, v) > s.contact) return false;
+    if (s.kind === "pulse") return true;
+    if (along < 0) return false;
+    return (
+      s.kind === "fan" ||
+      across <= ({ bolt: 61, blast: 52, dash: 64, beam: 34 }[s.kind] ?? 0)
+    );
+  }
+  if (shapes[s.kind])
+    return areas(s, s.next ?? 0, { x: s.fromX, y: s.fromY }).some((z) =>
+      inside(z, p),
+    );
+  if (s.kind === "counter") return false;
+  const dx = s.x - s.fromX,
+    dy = s.y - s.fromY,
+    u = p.x - s.fromX,
+    v = p.y - s.fromY;
+  const r = Math.hypot(dx, dy) || 1;
+  const along = (dx * u + dy * v) / r,
+    across = Math.abs(dx * v - dy * u) / r;
+  if (s.kind === "beam") return along >= 0 && along <= s.reach && across <= 32;
+  if (s.kind === "fan")
+    return Math.hypot(u, v) <= s.reach && across <= along * 0.48;
+  if (s.kind === "pulse") return Math.hypot(u, v) <= s.reach;
+  return Math.hypot(p.x - s.x, p.y - s.y) <= s.radius;
+}
+export const posture = {
+  refreshBasicOnBreak: true,
+  perfectGuardGain: 0,
+  limit: 5,
+  decayDelay: 45,
+  decayStep: 15,
+  weak: 24,
+  protection: 60,
+  bonus: 1.25,
+};
+
+export function simulate(
+  input: any[],
+  seed: number,
+  record = true,
+  signal?: string,
+  map = 0,
+) {
+  let n = seed >>> 0;
+  const rng = () =>
+    (n = (Math.imul(n, 1664525) + 1013904223) >>> 0) / 4294967296;
+  const players = input.map((c, i) => ({
+    ...compile(c),
+    x: 540 + ((i ? 1 : -1) * arenas[map].gap) / 2,
+    y: 260,
+    hp: 1000,
+    ready: [0, 0, 30, 0, 0],
+    silence: 0,
+    disarm: 0,
+    weaken: 0,
+    root: 0,
+    slow: 0,
+    marked: 0,
+    received: 0,
+    boostUntil: 0,
+    procReady: 60,
+    gauge: 0,
+    decay: 0,
+    stun: 0,
+    stagger: 0,
+    brace: 0,
+    immune: 0,
+    lock: 0,
+    dir: rng() < 0.5 ? -1 : 1,
+  }));
+  for (const p of players) {
+    if (signal === "wind") p.speed *= 1.2;
+    if (signal === "armor") p.def += 8;
+  }
+  const guards = players.map(() => ({
+    blocking: false,
+    until: 0,
+    perfectUntil: 0,
+    perfectReady: 0,
+    counterUntil: 0,
+    strong: false,
+    ready: 0,
+  }));
+  // A threat gets one reaction roll, independent of how long it remains in range.
+  const considered = new WeakSet<object>();
+  const frames: any[] = [],
+    events: any[] = [],
+    shots: any[] = [],
+    counts = players.map(() =>
+      Array.from({ length: 4 }, () => ({
+        casts: 0,
+        hits: 0,
+        crits: 0,
+        damage: 0,
+      })),
+    );
+  let t = 0;
+  function emit(type: string, i: number, data: any) {
+    if (record) {
+      const e = { t, type, i, ...data };
+      for (const k of ["x", "y", "fromX", "fromY"])
+        if (e[k] != null) e[k] = Math.round(e[k]);
+      events.push(e);
+    }
+  }
+  const clamp = (v: number, l: number, h: number) =>
+    Math.max(l, Math.min(h, v));
+  for (; t <= 1800; t++) {
+    const { left, top } = bounds(t, map);
+    for (const p of players)
+      if (p.gauge && t >= p.decay) {
+        p.gauge--;
+        p.decay = t + posture.decayStep;
+      }
+
+    guards.forEach((g, i) => {
+      if (t >= g.until) g.blocking = false;
+    });
+    if (t % 3 === 0) {
+      const initial = players.map((p) => ({ x: p.x, y: p.y }));
+      // Both planners see only projectiles and positions from the start of this tick.
+      const moves = initial.map((p) => ({ ...p }));
+      const queued: any[] = [];
+      const first = rng() < 0.5 ? 0 : 1;
+      for (const side of [first, 1 - first]) plan(players[side], side);
+      function plan(p: (typeof players)[number], i: number) {
+        if (t < p.stagger || t < p.stun || t < p.lock) return;
+        const o = initial[1 - i],
+          dx = o.x - p.x,
+          dy = o.y - p.y,
+          r = Math.hypot(dx, dy) || 1,
+          x = dx / r,
+          y = dy / r;
+        const incoming = shots.some(
+          (s) =>
+            s.i !== i &&
+            (s.segments ? s.start + shapes[s.kind].times[s.next ?? 0] : s.end) -
+              t <=
+              6 &&
+            covers(s, p),
+        );
+        const g = guards[i],
+          style = input[i].guardStyle ?? "balanced";
+        const punish = players[1 - i].stun > t && !incoming;
+        const counter = t < g.counterUntil;
+        const canStrike = Math.hypot(dx, dy * 0.72) <= p.basicReach;
+        const evade = p.ready[4] <= t && p.root <= t;
+        if (g.blocking) return;
+        const threat = shots.find(
+          (s) =>
+            s.i !== i &&
+            !considered.has(s) &&
+            t - s.castTick >= 2 &&
+            s.end - t <= 12 &&
+            covers(s, p),
+        );
+        if (threat) {
+          considered.add(threat);
+          const danger = threat.j === 2 || threat.damage >= 110;
+          const risk = threat.effect === "heavy" ? 2 : 1;
+          const chance =
+            ({ aggressive: 0.13, balanced: 0.2, counter: 0.27, agile: 0.27 }[
+              style
+            ] ?? 0.27) +
+            (danger ? 0.12 : 0) +
+            (p.hp < 300 ? 0.06 : 0);
+          if (
+            t >= g.ready &&
+            p.gauge + risk < posture.limit &&
+            !(style === "agile" && evade) &&
+            !(counter && canStrike) &&
+            rng() < chance
+          ) {
+            g.blocking = true;
+            g.until = t + 9 + Math.floor(rng() * 5);
+            g.ready = t + 75;
+            g.perfectUntil = t + 4;
+            emit("guard", i, { until: g.until });
+            return;
+          }
+        }
+        const conditions: any = {
+          always: true,
+          hurt: p.hp < 300,
+          weak: players[1 - i].hp < 300,
+          incoming,
+          near: r < 150,
+          far: r > 300,
+        };
+        const move = (a: number, b: number) => {
+          moves[i].x += a;
+          moves[i].y += b;
+        };
+        for (const rule of [
+          ...((counter || punish) && canStrike
+            ? [{ when: "always", action: "attack" }]
+            : []),
+          ...(counter &&
+          !canStrike &&
+          style === "agile" &&
+          p.hp < 300 &&
+          r < 230
+            ? [{ when: "always", action: "retreat" }]
+            : []),
+          ...(counter &&
+          !canStrike &&
+          style === "counter" &&
+          r < p.basicReach + 110
+            ? [{ when: "always", action: "chase" }]
+            : []),
+          ...(style === "agile" ? [{ when: "incoming", action: "dodge" }] : []),
+          ...input[i].rules,
+          { when: "always", action: "attack" },
+          {
+            when: "always",
+            action:
+              !punish &&
+              p.basicReach > 200 &&
+              Math.hypot(dx, dy * 0.72) < p.basicReach * 0.78
+                ? "kite"
+                : "chase",
+          },
+        ]) {
+          if (!conditions[rule.when]) continue;
+          const a = rule.action;
+          if (punish && (a === "retreat" || a === "dodge" || a === "kite"))
+            continue;
+          if (punish && a === "chase" && canStrike) continue;
+          if (p.root > t && ["dodge", "chase", "retreat", "kite"].includes(a))
+            continue;
+          if (a === "dodge") {
+            if (t < p.ready[4]) continue;
+            const k =
+              (rng() < 0.5 ? -1 : 1) * (85 + Math.max(0, p.speed - 300) * 0.25);
+            if (p.mobility) p.boostUntil = t + 45;
+            emit("dodge", i, { x: p.x, y: p.y });
+            move(-y * k, x * k);
+            p.ready[4] = t + 90;
+            break;
+          }
+          if (a === "kite") {
+            const v =
+              p.speed *
+              (input[i].weapon === 4 && r < 185 ? 0.1 : 0.06) *
+              (p.slow > t ? 0.75 : 1);
+            const flank = p.y < top + 55 ? 1 : p.y > 465 - top ? -1 : p.dir;
+            move(-x * v, (-y + 0.48 * flank) * v);
+            if (record && t % 15 === 0) emit("retreat", i, {});
+            break;
+          }
+          if (a === "chase" || a === "retreat") {
+            const v =
+              p.speed *
+              0.1 *
+              (p.slow > t ? 0.75 : 1) *
+              (a === "chase" ? 1 : -1);
+            const approach =
+              a === "chase"
+                ? Math.min(
+                    v,
+                    Math.max(
+                      0,
+                      r - ((p.basicReach - 14) * r) / Math.hypot(dx, dy * 0.72),
+                    ),
+                  )
+                : v;
+            const orbit = v * 0.32 * p.dir;
+            move(approach * x - orbit * y, approach * y + orbit * x);
+            if (record && t % 15 === 0) emit(a, i, {});
+            break;
+          }
+          const j = a === "attack" ? 3 : "QWR".indexOf(a);
+          if (j === 3 ? p.disarm > t : p.silence > t) continue;
+          const s =
+            j === 3
+              ? {
+                  damage:
+                    p.atk *
+                    0.42 *
+                    p.tempo *
+                    catalog.basicPower[input[i].weapon],
+                  reach: p.basicReach,
+                  cd: p.tempo / p.rate,
+                  delivery: "bolt",
+                  effect: "",
+                }
+              : p.skills[j];
+          const contact =
+            j !== 3 &&
+            isMelee(input[i].weapon) &&
+            Object.hasOwn(meleeForms, s.delivery);
+          if (
+            contact &&
+            s.delivery === "dash" &&
+            p.root > t &&
+            Math.hypot(dx, dy * 0.72) > 135
+          )
+            continue;
+          if (
+            (j === 3 || (contact && s.delivery !== "dash")
+              ? Math.hypot(dx, dy * 0.72)
+              : r) > s.reach
+          ) {
+            continue;
+          }
+          const riposte = j === 3 && t < g.counterUntil;
+          if (p.ready[j] > t && !riposte) continue;
+          if (riposte) {
+            s.damage *= g.strong ? 2 : 1.5;
+            s.effect = "heavy";
+            emit("riposte", i, { x: p.x, y: p.y, strong: g.strong });
+            g.counterUntil = 0;
+          }
+          const blast = s.delivery === "blast",
+            dash = s.delivery === "dash";
+          const pattern = shapes[s.delivery];
+          const end = contact
+            ? t +
+              { bolt: 4, blast: 10, dash: 5, beam: 6, fan: 7, pulse: 9 }[
+                s.delivery
+              ]
+            : pattern
+              ? t + pattern.times.at(-1)
+              : t +
+                (({ mine: 69, link: 30, counter: 18, swap: 10 } as any)[
+                  s.delivery
+                ] ??
+                  (blast
+                    ? 12
+                    : dash
+                      ? 5
+                      : s.delivery === "beam"
+                        ? 9
+                        : s.delivery === "fan"
+                          ? 7
+                          : s.delivery === "pulse"
+                            ? 11
+                            : j === 3
+                              ? (riposte ? 3 : p.windup) +
+                                (p.basicReach < 120 ? 0 : Math.floor(r / 60))
+                              : Math.ceil(r / 26)));
+          if (j === 3) s.damage *= p.shotScale;
+          const shot = {
+            ...(contact ? { contact: dash ? 135 : s.reach } : {}),
+            castTick: t,
+            i,
+            j,
+            x: o.x,
+            y: o.y,
+            fromX: p.x,
+            fromY: p.y,
+            end,
+            ...(s.delivery === "counter" ? { received: p.received } : {}),
+            radius:
+              s.delivery === "mine"
+                ? 84
+                : s.delivery === "swap"
+                  ? 76
+                  : blast
+                    ? 95
+                    : dash
+                      ? 65
+                      : 51,
+            kind: s.delivery,
+            reach: s.reach,
+            effect: s.effect,
+            damage: s.damage,
+          };
+          if (pattern)
+            Object.assign(shot, {
+              start: t,
+              px: p.x,
+              py: p.y,
+              angle: Math.atan2(dy, dx),
+              segments: pattern.times.length,
+              hitCount: 0,
+              total: 0,
+            });
+          queued.push(contact ? { ...shot, actor: p } : shot);
+          emit("cast", i, shot);
+          counts[i][j].casts++;
+          if (dash && p.root <= t) {
+            const length = Math.min(contact ? 280 : 240, Math.max(0, r - 101));
+            move(x * length, y * length);
+          }
+          p.ready[j] =
+            t +
+            Math.ceil(s.cd * 30 * (j !== 3 && signal === "surge" ? 0.8 : 1));
+          p.lock = t + (j === 3 ? p.recovery : 9);
+          break;
+        }
+      }
+      players.forEach((p, i) => {
+        Object.assign(p, moves[i]);
+      });
+      shots.push(...queued);
+    }
+    // Resolve contact against one snapshot before committing either side's hits.
+    const impacts: any[] = [];
+    for (let k = shots.length - 1; k >= 0; k--) {
+      const s = shots[k];
+      const o = players[1 - s.i],
+        source = players[s.i];
+      const dist = Math.hypot(o.x - source.x, o.y - source.y);
+      let landed = false;
+      if (shapes[s.kind]) {
+        landed = updateAttack(s, t, source, o, emit);
+        s.next = shapes[s.kind].times.findIndex((v) => v > t - s.start);
+        if (t < s.end && !landed) continue;
+      } else if (s.kind === "mine") {
+        landed = t >= s.end - 60 && covers(s, o);
+        if (!landed && t < s.end) continue;
+      } else if (s.kind === "counter") {
+        landed = source.received > s.received && dist <= s.reach;
+        if (!landed && t < s.end) continue;
+      } else if (s.kind === "link") {
+        if (dist <= s.reach) {
+          if (t < s.end) continue;
+          landed = true;
+        }
+      } else {
+        if (s.end !== t) continue;
+        landed = covers(s, o);
+        if (s.j === 3 && s.reach < 120)
+          landed =
+            landed &&
+            Math.hypot(o.x - source.x, (o.y - source.y) * 0.72) <= s.reach + 10;
+      }
+      if (!shapes[s.kind] || t >= s.end) shots.splice(k, 1);
+      if (["counter", "mine", "link", "swap"].includes(s.kind))
+        emit("resolve", s.i, {
+          j: s.j,
+          kind: s.kind,
+          landed,
+          x: o.x,
+          y: o.y,
+          fromX: source.x,
+          fromY: source.y,
+        });
+      if (!landed) {
+        if (!s.hitCount) emit("miss", s.i, { x: s.x, y: s.y });
+        continue;
+      }
+
+      impacts.push({ s, source, o, dist, weakened: source.weaken > t });
+    }
+    let swap = false;
+    const impulses = [
+      [0, 0],
+      [0, 0],
+    ];
+    for (const { s, source, o, dist, weakened } of impacts) {
+      const defending = guards[1 - s.i];
+      const blocked = defending.blocking;
+      const perfect = blocked && t < defending.perfectUntil;
+      const crit =
+        rng() < source.chance ||
+        (source.chargeTicks > 0 && !blocked && t >= source.procReady);
+      if (source.chargeTicks && crit && !blocked && t >= source.procReady)
+        source.procReady = t + source.chargeTicks;
+      const boost = source.boostUntil > t;
+      if (boost) source.boostUntil = 0;
+      const damage = Math.min(
+        o.hp,
+        300 - (s.total ?? 0),
+        Math.round(
+          (s.damage / (s.segments ?? 1)) *
+            (blocked ? (perfect ? 0.1 : 0.3) : 1) *
+            (s.effect === "finish" && o.hp <= 300 ? 1.3 : 1) *
+            (weakened ? 0.75 : 1) *
+            (o.stun > t ? posture.bonus : 1) *
+            (o.marked > t ? 1.35 : 1) *
+            (boost ? (source.mastery === 2 ? 2.2 : 1.6) : 1) *
+            (crit ? source.multiplier : 1) *
+            (0.92 + rng() * 0.16) *
+            (1 - o.def / 100),
+        ),
+      );
+      if (!damage) continue;
+      const repeat = !!s.hitCount;
+      if (s.segments) {
+        s.hitCount++;
+        s.total += damage;
+      }
+      if (s.effect === "finish" && o.hp <= 300)
+        emit("finish", s.i, { x: o.x, y: o.y });
+      o.hp -= damage;
+      o.received++;
+      if (o.marked > t) emit("detonate", s.i, { x: o.x, y: o.y });
+      o.marked = 0;
+      if (!blocked && !repeat && s.effect === "mark") {
+        o.marked = t + 60;
+        emit("mark", s.i, { until: t + 60 });
+      }
+      if (!blocked && s.kind === "swap") {
+        swap = true;
+      }
+      const stat = counts[s.i][s.j];
+      if (!repeat) stat.hits++;
+      if (s.segments) (stat as any).impacts = ((stat as any).impacts ?? 0) + 1;
+      if (crit) stat.crits++;
+      stat.damage += damage;
+      emit("hit", s.i, {
+        x: o.x,
+        y: o.y,
+        damage,
+        crit,
+        hp: o.hp,
+        j: s.j,
+        ...(blocked ? { blocked: true } : {}),
+      });
+      if (blocked) {
+        defending.counterUntil = t + 31;
+        defending.strong = perfect;
+        defending.until = t + 1;
+        emit("block", 1 - s.i, {
+          x: o.x,
+          y: o.y,
+          perfect,
+          until: defending.counterUntil,
+        });
+      }
+      if (
+        o.hp > 0 &&
+        (blocked || (t >= o.immune && (!repeat || s.hitCount === 2)))
+      ) {
+        const heavy =
+          !repeat &&
+          (["heavy", "stun"].includes(s.effect) ||
+            (source.mastery === 0 && s.j === 3 && t >= source.procReady));
+        if (heavy && source.mastery === 0 && s.j === 3)
+          source.procReady = t + 150;
+        if (perfect) continue;
+        o.gauge += heavy ? 2 : 1;
+        if (blocked && t < o.immune)
+          o.gauge = Math.min(posture.limit - 1, o.gauge);
+        o.decay = t + posture.decayDelay;
+        if (o.gauge >= posture.limit) {
+          defending.counterUntil = 0;
+          defending.blocking = false;
+          o.gauge = 0;
+          o.stun = t + posture.weak;
+          // Breaking posture readies the basic attack, never a skill or a free hit.
+          if (posture.refreshBasicOnBreak) source.ready[3] = t;
+          o.immune = o.stun + posture.protection;
+          emit("stun", s.i, { until: o.stun, protectedUntil: o.immune });
+        }
+      }
+      if (repeat || blocked) continue;
+      if (s.j !== 3 && o.brace <= t && o.immune <= t) {
+        o.stagger = t + (s.j === 2 ? 8 : 5);
+        o.brace = o.stagger + 24;
+        emit("stagger", s.i, { until: o.stagger });
+      }
+      if (Object.hasOwn(extraEffects, s.effect)) {
+        const until = t + (s.effect === "root" ? 18 : 30);
+        o[s.effect] = until;
+        emit(s.effect, s.i, { until });
+      }
+      if (s.effect === "slow") {
+        o.slow = t + 30;
+        emit("slow", s.i, { until: o.slow });
+      }
+      const current =
+        s.effect === "pull" || ["swap", "counter", "link"].includes(s.kind);
+      const angle = Math.atan2(
+          o.y - (current ? source.y : s.fromY),
+          o.x - (current ? source.x : s.fromX),
+        ),
+        force =
+          s.effect === "pull"
+            ? -Math.min(80, Math.max(0, dist - 96))
+            : s.effect === "push"
+              ? 64
+              : 12;
+      impulses[1 - s.i][0] += Math.cos(angle) * force;
+      impulses[1 - s.i][1] += Math.sin(angle) * force;
+    }
+    if (swap) {
+      const [a, b] = players;
+      [a.x, b.x] = [b.x, a.x];
+      [a.y, b.y] = [b.y, a.y];
+    }
+    players.forEach((p, i) => {
+      p.x += impulses[i][0];
+      p.y += impulses[i][1];
+      p.x = clamp(p.x, left, 1080 - left);
+      p.y = clamp(p.y, top, 520 - top);
+    });
+    const [a, b] = players;
+    const dist = Math.hypot(a.x - b.x, (a.y - b.y) * 0.72);
+    if (dist < 96) {
+      // Move the pair together when a wall blocks one side.
+      const dx = dist ? ((a.x - b.x) * 48) / dist : -48,
+        dy = dist ? ((a.y - b.y) * 48) / dist : 0;
+      const cx = clamp(
+        (a.x + b.x) / 2,
+        left + Math.abs(dx),
+        1080 - left - Math.abs(dx),
+      );
+      const cy = clamp(
+        (a.y + b.y) / 2,
+        top + Math.abs(dy),
+        520 - top - Math.abs(dy),
+      );
+      a.x = cx + dx;
+      b.x = cx - dx;
+      a.y = cy + dy;
+      b.y = cy - dy;
+    }
+    if (record)
+      frames.push(
+        players.map((p, i) => [
+          Math.round(p.x),
+          Math.round(p.y),
+          p.hp,
+          t < p.stun ? posture.limit : p.gauge,
+          Math.max(0, p.stun - t),
+          Math.max(0, p.immune - t),
+          Number(guards[i].blocking),
+        ]),
+      );
+    if (!players[0].hp || !players[1].hp || t === 1800) break;
+  }
+  const hp = players.map((p) => p.hp),
+    winner = hp[0] === hp[1] ? -1 : hp[0] > hp[1] ? 0 : 1;
+  return {
+    seed,
+    map,
+    ...(signal ? { signal } : {}),
+    version: 21,
+    input,
+    frames,
+    events,
+    t,
+    hp,
+    winner,
+    report: {
+      defense: players.map((_, i) => {
+        const own = events.filter((e) => e.i === i);
+        return {
+          blocks: own.filter((e) => e.type === "block").length,
+          perfect: own.filter((e) => e.type === "block" && e.perfect).length,
+          counters: own.filter((e) => e.type === "riposte").length,
+        };
+      }),
+      counts: counts.map((row) =>
+        row.map((s) => ({
+          ...s,
+          accuracy: Math.round((10000 * s.hits) / (s.casts || 1)) / 10000,
+        })),
+      ),
+      failure: players.map(
+        (p, i) =>
+          events.find((e) => e.type === "hit" && e.i !== i && e.hp < 300)?.t ??
+          null,
+      ),
+      decisions: events.filter((e) =>
+        ["dodge", "cast", "retreat", "chase", "block", "riposte"].includes(
+          e.type,
+        ),
+      ),
+      statuses: events.filter((e) => e.until),
+      health: events.filter((e) => e.type === "hit"),
+    },
+  };
+}

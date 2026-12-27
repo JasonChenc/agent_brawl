@@ -1,0 +1,316 @@
+import assert from "node:assert/strict";
+import { chromium } from "playwright";
+process.env.TEST_LOCAL = "1";
+const app = (await import("./server")).default;
+const base = await app.listen({ host: "127.0.0.1", port: 0 });
+const browser = await chromium.launch({ channel: "chrome" });
+try {
+  const users = [];
+  async function pickSkills(p) {
+    const publish = p.getByRole("button", { name: "确认发布", exact: true });
+    assert(await publish.isDisabled());
+    assert.equal(await p.locator(".branches > div").count(), 2);
+    assert.equal(await p.locator(".branches button").count(), 6);
+    for (const [i, name] of ["重击", "定身", "击退"].entries()) {
+      await p.locator(".treeTabs button").nth(i).click();
+      await p
+        .locator(".branches button")
+        .filter({ hasText: name })
+        .first()
+        .click();
+      await p
+        .locator(".treeResult")
+        .getByText(new RegExp(name))
+        .first()
+        .waitFor();
+    }
+    await p.locator(".fineTune summary").click();
+    await p.getByLabel("防守风格").selectOption("counter");
+    await p.locator(".treeTabs button").nth(1).click();
+    const form = p.getByLabel("技能 2 攻击方式");
+    await form.selectOption("pulse");
+    const melee = (await form.locator("option").first().innerText()).includes(
+      "快斩",
+    );
+    assert(
+      (await p.locator(".treeResult").innerText()).includes(
+        melee ? "124" : "150",
+      ),
+    );
+    await form.selectOption("fan");
+    assert((await p.locator(".treeResult").innerText()).includes("定身"));
+    assert(await publish.isEnabled());
+    await p.locator(".branchTree").screenshot({ path: "tree-preview.png" });
+    await publish.click();
+  }
+  for (const name of ["one", "two"]) {
+    const p = await browser.newPage({
+      permissions: ["clipboard-read", "clipboard-write"],
+    });
+    p.setDefaultTimeout(5000);
+    await p.addInitScript((user) => sessionStorage.setItem("user", user), name);
+    await p.goto(base);
+    await p.getByText("接入 Agent", { exact: true }).click();
+    assert.equal(await p.locator("select").count(), 0);
+    assert.equal(await p.locator(".effectList>div").count(), 6);
+    await p.getByText("一键复制接入提示").click();
+    await p.getByText("已复制到剪贴板").waitFor();
+    const prompt = await p.evaluate(() => navigator.clipboard.readText());
+    assert(
+      prompt.length < 120 &&
+        prompt.includes("/skill.md") &&
+        !prompt.includes("配点"),
+    );
+    const picker = await browser.newPage({
+      permissions: ["clipboard-read", "clipboard-write"],
+    });
+    picker.setDefaultTimeout(4000);
+    await picker.goto(base + "/?choose=1");
+    const done = picker.getByText("复制设定");
+    assert(await done.isDisabled());
+    for (const option of ["均衡发展", "长剑", "近战突进", "霓虹机甲"])
+      await picker.getByText(option, { exact: true }).click();
+    await done.click();
+    await picker.getByText("已复制，请贴回 Agent 对话").waitFor();
+    assert(
+      (await picker.evaluate(() => navigator.clipboard.readText())).includes(
+        "武器：长剑",
+      ),
+    );
+    await picker.close();
+    const code = prompt.match(/绑定码 ([a-f0-9-]+)/)[1];
+    const doc = await (await fetch(base + "/skill.md")).text();
+    const config = JSON.parse(doc.split("```json")[1].split("```")[0]);
+    config.name = name;
+    if (name === "one") {
+      config.art = (
+        await (await fetch(base + "/api/v1/art/templates")).json()
+      ).ronin;
+      config.weapon = 0;
+      assert.equal(await p.locator(".look").count(), 0);
+    }
+    async function post(endpoint: string, body: any, token = "") {
+      const r = await fetch(base + "/api/v1/" + endpoint, {
+        method: "POST",
+        body: JSON.stringify(body),
+        headers: {
+          "Content-Type": "application/json",
+          authorization: token ? "Bearer " + token : "",
+        },
+      });
+      assert.equal(r.status, 200);
+      return r.json();
+    }
+    const { token } = await post("agents/bind", { code });
+    const start = Date.now();
+    const { id } = await post("fighters", config, token);
+    await p.getByRole("button", { name: "确认发布", exact: true }).waitFor();
+    console.log("Preview ms", Date.now() - start);
+    assert(Date.now() - start < 2000);
+    await p.locator(".look").waitFor();
+    assert.equal(await p.locator(".review input[type=checkbox]").count(), 0);
+    await p.getByText("想修改外观？").click();
+    const input = p.getByPlaceholder("例如，只把斗笠改成银色");
+    assert((await input.boundingBox()).width > 180);
+    await input.fill("换成银色披风");
+    await p.getByText("复制修改要求", { exact: true }).click();
+    assert(
+      (await p.evaluate(() => navigator.clipboard.readText())).includes(
+        "换成银色披风",
+      ),
+    );
+    await p.getByText("想修改外观？").click();
+    await pickSkills(p);
+    await p.getByText(name + " · 我的").waitFor();
+    users.push({ p, post, id, config, token });
+  }
+  const [a, b] = users;
+  const exhibition = await a.post(
+    "matches",
+    { fighter: "bot0", opponent: "bot1" },
+    a.token,
+  );
+  const spectator = await browser.newPage();
+  await spectator.addInitScript(() => sessionStorage.setItem("user", "one"));
+  spectator.setDefaultTimeout(5000);
+  await spectator.goto(base + "/?match=" + exhibition.id);
+  await spectator.getByText("战报", { exact: true }).click();
+  await spectator.getByText(/战斗复盘/).waitFor();
+  assert.equal(await spectator.locator("section .coach").count(), 0);
+  await spectator.close();
+  const arena = await browser.newPage({viewport:{width:390,height:844}});
+  arena.setDefaultTimeout(5000);
+  await arena.addInitScript(()=>sessionStorage.setItem("user","one"));
+  await arena.goto(base);
+  await arena.getByText("开始挑战",{exact:true}).click();
+  await arena.getByRole("button",{name:/开始 Agent 对战/}).click();
+  await arena.waitForURL("**/?match=*");
+  const matchId=new URL(arena.url()).searchParams.get("match");
+  const spawned=await (await fetch(base+"/api/v1/matches/"+matchId)).json();
+  assert.equal(spawned.ids[0],a.id);
+  assert.equal(await arena.locator("#setup").count(),0);
+  await arena.getByText("战报",{exact:true}).click();
+  await arena.locator(".matchReview").screenshot({path:"review-mobile.png"});
+  await arena.getByText("只分析战报",{exact:true}).click();
+  assert.equal(await arena.getByText("授权并复制优化指令").count(),0);
+  await arena.close();
+  for (const [i, user] of users.entries()) {
+    const p = user.p;
+    await p.getByText("战士广场", { exact: true }).click();
+    await p
+      .locator("article")
+      .filter({ hasText: i ? "one" : "two" })
+      .getByText("挑战")
+      .click();
+    await p.getByRole("button", { name: /开始 Agent 对战/ }).click();
+    await p.waitForURL("**/?match=*");
+    await p.getByText("战报", { exact: true }).click();
+    await p.getByText(/战斗复盘/).waitFor();
+    assert.equal(await p.locator(".coach select").count(), 0);
+    await p.getByText(/战术建议 ·/).waitFor();
+    if (!i) {
+      await a.post(
+        "fighters/" + a.id + "/versions",
+        { ...a.config, rules: a.config.rules.slice(1) },
+        a.token,
+      );
+      await p.keyboard.press("Escape");
+      await p.locator("section button").first().click();
+      await p.getByText("接入 Agent", { exact: true }).click();
+      await pickSkills(p);
+      await p
+        .getByRole("button", { name: "确认发布", exact: true })
+        .waitFor({ state: "hidden" });
+    } else {
+      const id = new URL(p.url()).searchParams.get("match");
+      const info = await (await fetch(base + "/api/v1/matches/" + id)).json();
+      assert.equal(info.input[1].skills[1].delivery, "fan");
+      assert.equal(info.input[1].guardStyle, "counter");
+      assert.equal(info.input[1].skills[1].effect, "root");
+      assert.deepEqual(info.versions, [1, 2]);
+      await p.getByRole("button", { name: "授权并复制优化指令" }).click();
+      await p.getByText("已复制到剪贴板").waitFor();
+      const code = (await p.evaluate(() => navigator.clipboard.readText()))
+        .split("优化码 ")
+        .at(-1);
+      const ctx = await b.post("optimization/context", { code }, "");
+      assert.equal(ctx.fighter, b.id);
+      await b.post(
+        "optimization/draft",
+        {
+          code,
+          reason: "优先使用近身攻击",
+          guardStyle: "aggressive",
+          rules: [{ when: "near", action: "技能 2" }],
+        },
+        "",
+      );
+      await p.getByText(/查看草稿 →/).click();
+      await p.getByText(/方案优化 · 初始方案/).waitFor();
+      await p.getByRole("button", { name: "确认发布", exact: true }).click();
+      await p.locator(".review").waitFor({ state: "hidden" });
+      const updated = await (
+        await fetch(base + "/api/v1/fighters/" + b.id)
+      ).json();
+      assert.equal(updated.versions.length, 2);
+      assert.deepEqual(updated.versions[1].skills, updated.versions[0].skills);
+      assert.deepEqual(
+        (await (await fetch(base + "/api/v1/matches/" + id)).json()).versions,
+        [1, 2],
+      );
+    }
+  }
+
+  await a.p.getByText("配点与战术", { exact: true }).click();
+  await a.p.getByText("清空", { exact: true }).click();
+  assert(await a.p.getByText("保存并启用新方案").isDisabled());
+  await a.p.getByText("全投", { exact: true }).nth(1).click();
+  await a.p.locator("section").screenshot({ path: "allocation-preview.png" });
+  await a.p.setViewportSize({ width: 375, height: 780 });
+  assert(
+    await a.p
+      .locator("section")
+      .evaluate((el) => el.scrollWidth <= el.clientWidth),
+  );
+  await a.p.setViewportSize({ width: 1280, height: 720 });
+  await a.p.getByText("战术策略", { exact: true }).click();
+  await a.p.getByText("远程拉扯", { exact: true }).click();
+  await a.p.locator(".priority summary").click();
+  const cards = a.p.locator(".skillOrder > div");
+  const first = await cards.first().locator("span").innerText();
+  await cards.first().dragTo(cards.last());
+  assert.equal(await cards.last().locator("span").innerText(), first);
+  await a.p.setViewportSize({ width: 375, height: 800 });
+  assert(
+    await a.p
+      .locator(".tactics")
+      .evaluate((el) => el.scrollWidth <= el.clientWidth),
+  );
+  await a.p.setViewportSize({ width: 1280, height: 720 });
+  await a.p.locator("section").screenshot({ path: "tactics-preview.png" });
+  await a.p.locator(".fineTune summary").click();
+  await a.p.getByLabel("第2条动作").selectOption("R");
+  await a.p.getByLabel("上移第2条").click();
+
+  await a.p.getByText("保存并启用新方案").click();
+  await a.p.getByText(/第 3 套方案.*排位分/).waitFor();
+  const saved = (await (await fetch(base + "/api/v1/fighters/" + a.id)).json())
+    .versions;
+  assert.deepEqual(saved[2].points, [0, 80, 0, 0, 0, 0]);
+  assert.equal(saved[2].rules[0].action, "R");
+  assert.equal(saved[2].guardStyle, "agile");
+  assert.deepEqual(saved[2].skills, saved[1].skills);
+  const rematch = await a.post(
+    "matches",
+    { fighter: a.id, opponent: b.id },
+    a.token,
+  );
+  assert.equal(rematch.versions[0], 3);
+  assert.deepEqual(rematch.input[0].rules, saved[2].rules);
+  await a.p.getByText("调整技能树").click();
+  await a.p.locator(".branchTree").waitFor();
+  await a.p.getByText("放弃草稿").click();
+  await a.p.locator(".branchTree").waitFor({ state: "hidden" });
+  for (let k = 0; k < 3; k++)
+    await a.post("matches", { fighter: a.id }, a.token);
+  await a.p.getByText("详情", { exact: true }).first().click();
+  const card = a.p.locator(".dossier");
+  await a.p.evaluate(() => document.fonts.ready.then(() => true));
+  await a.p.getByText(/战术已发布/).waitFor({ state: "hidden" });
+  const fits = () =>
+    card
+      .locator(".sheetBody")
+      .evaluate(
+        (el) =>
+          el.scrollHeight <= el.clientHeight + 1 &&
+          el.scrollWidth <= el.clientWidth + 1,
+      );
+  assert(await fits());
+  await card.screenshot({ path: "profile-desktop.png" });
+  await a.p.setViewportSize({ width: 390, height: 844 });
+  await card.screenshot({ path: "profile-mobile.png", animations: "disabled" });
+  assert(await fits());
+  await a.p.setViewportSize({ width: 1280, height: 720 });
+  await a.p.getByText(/荣耀殿堂/).click();
+  await a.p.getByText("佩戴", { exact: true }).first().click();
+  await a.p.getByText("卸下", { exact: true }).first().waitFor();
+  await a.p.getByText(/荣耀殿堂/).click();
+  await card.screenshot({ path: "honor-preview.png" });
+  await card.getByText("生涯", { exact: true }).click();
+  await card.locator(".chronicle a").first().waitFor();
+  await card.screenshot({ path: "career-preview.png" });
+  await a.p.getByText(/平行训练场/).click();
+  await a.p.getByText("开始训练", { exact: true }).click();
+  await a.p
+    .getByText(/得分率/)
+    .first()
+    .waitFor();
+  await a.p.locator("section button").first().click();
+  a.p.once("dialog", (d) => d.accept());
+  await a.p.getByText("删除角色").click();
+  await a.p.getByText("删除角色").waitFor({ state: "hidden" });
+  console.log("Two browser contexts OK");
+} finally {
+  await browser.close();
+  await app.close();
+}

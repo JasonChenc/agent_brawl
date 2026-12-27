@@ -1,0 +1,464 @@
+import { candidates, badges, rank } from "./career";
+import { readFileSync } from "node:fs";
+import { sounds, sampleRate } from "./soundBank";
+import { cue } from "./sound";
+import { attacks } from "./attacks";
+import assert from "node:assert/strict";
+import { basicConfig, develop, equip, presets, simulate } from "./engine";
+for (let w = 0; w < 6; w++) {
+  const weapon = ["sword", "staff", "axe", "cannon", "bow", "knife"][w];
+  for (const kind of ["bolt", "beam", "blast", "dash", "fan", "pulse"]) {
+    const contact = [0, 2, 5].includes(w) ? 100 : 0;
+    const key = cue({ type: "cast", kind, contact, j: 1 }, w);
+    assert.equal(key, weapon + "." + kind);
+    assert(sounds[key].length >= 2);
+    assert.equal(cue({ type: "cast", kind, contact, j: 3 }, w), weapon);
+  }
+  for (const j of [0, 1, 2, 3]) {
+    const hit = { type: "hit", damage: 180, j };
+    const normal = cue(hit, w);
+    const critical = cue({ ...hit, damage: 30, crit: true }, w);
+    assert.equal(normal, weapon + "Hit");
+    assert.equal(critical, normal.replace(/Hit$/, "Crit"));
+    assert(sounds[normal][0][1] < sounds[critical][0][1]);
+    assert.equal(sounds[critical].length, 3);
+    assert.equal(cue({ ...hit, blocked: true, crit: true }, w), null);
+  }
+}
+const wav = readFileSync("public/sfx/combat.wav");
+assert.equal(wav.toString("ascii", 8, 12), "WAVE");
+assert.equal(wav.readUInt32LE(24), sampleRate);
+for (const clips of Object.values(sounds)) {
+  for (const [start, length] of clips) {
+    const end = 44 + 2 * (start + length);
+    assert(end <= wav.length && length > 0);
+    assert(wav.subarray(44 + start * 2, end).some((v) => v !== 0));
+  }
+}
+process.env.TEST_LOCAL = "1";
+const app = (await import("./server")).default;
+async function call(p: string, token = "", payload?: any, status = 200) {
+  const res = await app.inject({
+    url: "/api/v1/" + p,
+    method: payload ? "POST" : "GET",
+    headers: token ? { authorization: "Bearer " + token } : {},
+    payload,
+  });
+  assert.equal(res.statusCode, status, p + " " + res.body.slice(0, 160));
+  return res.json();
+}
+for (const map of [1, 2]) {
+  const setup = { fighter: "bot1", opponent: "bot4", map };
+  const match = await call("matches", "", setup);
+  assert.equal(match.map, map);
+  assert.deepEqual(
+    match.events,
+    simulate(match.input, match.seed, true, undefined, map).events,
+  );
+  assert.equal((await call("matches/" + match.id + "/replay")).map, map);
+}
+await call("matches", "", { fighter: "bot1", map: 3 }, 400);
+for (const key of Object.keys((await call("catalog")).delivery)) {
+  const m = await call("matches", "", {
+    fighter: "bot0",
+    opponent: "bot1",
+    mix: [key, key, key],
+  });
+  assert(m.input[0].skills.every((v) => v.delivery === key));
+  const casts = m.events.filter(
+    (e) => e.type === "cast" && e.i === 0 && e.j !== 3,
+  );
+  assert(casts.length && casts.every((e) => e.contact > 0 && e.contact < 200));
+  for (const e of casts) {
+    assert(!("actor" in e));
+    const sound = cue(e, 0);
+    assert(!["bolt", "beam", "blast", "fan", "pulse"].includes(sound));
+    if (e.kind === "burst") {
+      assert.equal(sound, null);
+      assert.equal(cue({ type: "bullet" }, 0), "sword.bolt");
+    } else assert(sounds[sound]?.length);
+  }
+}
+await call(
+  "matches",
+  "",
+  { fighter: "bot0", opponent: "bot1", mix: ["bad", "field", "combo"] },
+  400,
+);
+const tested = new Set();
+for (let id = 3; id <= 6; id++) {
+  for (let i = 0; i < 24; i++) {
+    const pair = [equip(presets[i % 6], id), presets[(i + 1) % 6]];
+    const m = simulate(pair, i);
+    assert.deepEqual(m.events, simulate(pair, i).events);
+    for (const e of m.events) if (e.type === "shape") tested.add(e.kind);
+    for (const stat of m.report.counts[0])
+      assert(stat.hits <= stat.casts && stat.damage <= 300 * stat.casts);
+  }
+  const match = await call("matches", "", {
+    fighter: "bot0",
+    opponent: "bot1",
+    kit: id,
+  });
+  assert.deepEqual(match.input[0], equip(presets[0], id));
+}
+assert.equal(tested.size, Object.keys(attacks).length);
+const triggers = new Set();
+for (let i = 0; i < 72; i++) {
+  const pair = [equip(presets[i % 6], 1), equip(presets[(i + 1) % 6], 2)];
+  const m = simulate(pair, i);
+  assert.deepEqual(m.events, simulate(pair, i).events);
+  for (const e of m.events)
+    if (e.type === "resolve" && e.landed) triggers.add(e.kind);
+  assert(m.t <= 1800 && m.report.counts.flat().every((x) => x.hits <= x.casts));
+}
+assert.equal(triggers.size, 4);
+const text = (await app.inject("/skill.md")).body;
+const catalog = await call("catalog");
+assert.equal(Object.keys(catalog.delivery).length, 6);
+assert.equal(Object.keys(catalog.effect).length, 6);
+for (let i = 0; i < 6; i++)
+  for (const trialEffect of Object.keys(catalog.effect)) {
+    const m = await call("matches", "", {
+      fighter: "bot" + i,
+      opponent: "bot" + ((i + 1) % 6),
+      trialEffect,
+    });
+    assert.equal(m.input[0].skills[0].effect, trialEffect);
+    assert.deepEqual(m.input[0].skills.slice(1), presets[i].skills.slice(1));
+  }
+await call("matches", "", { fighter: "bot0", trialEffect: "silence" }, 400);
+const sample = JSON.parse(text.split("```json")[1].split("```")[0]);
+await call(
+  "fighters/validate",
+  "",
+  { ...sample, skills: sample.skills.map((x) => ({ ...x, delivery: "rain" })) },
+  400,
+);
+for (const effect of ["root", "disarm", "silence", "weaken"]) {
+  const cfg = {
+    ...sample,
+    skills: sample.skills.map((x) => ({ ...x, effect, power: 2 })),
+  };
+  await call("fighters/validate", "", cfg, 400);
+  assert(
+    simulate(
+      [develop(sample, [effect, effect, effect]), presets[1]],
+      1,
+    ).events.some((e) => e.type === effect && e.i === 0),
+  );
+}
+async function approve(user, agent) {
+  const [d] = await call("drafts", user);
+  const path = "drafts/" + d.id + "/decide";
+  const body = {
+    approve: true,
+    branches: d.tree ? ["heavy", "root", "push"] : undefined,
+  };
+  if (d.tree) {
+    await call(path, user, { approve: true }, 400);
+    await call(
+      path,
+      user,
+      { approve: true, branches: ["heal", "root", "push"] },
+      400,
+    );
+  }
+  if (d.tree)
+    await call(
+      path,
+      user,
+      { ...body, deliveries: ["bolt", "invalid", "beam"] },
+      400,
+    );
+  await call(path, agent, body, 403);
+  await call(path, user === "one" ? "two" : "one", body, 403);
+  await call(path, user, { approve: "true" }, 403);
+  await call(path, user, body);
+  await call(path, user, body, 403);
+}
+async function join(user: string, f: any) {
+  const code = await call("codes", user, {});
+  const agent = await call("agents/bind", "", code);
+  await call("agents/bind", "", code, 403);
+  await call("fighters/validate", agent.token, f);
+  const { id, pending } = await call("fighters", agent.token, f);
+  assert(pending);
+  assert(!(await call("fighters")).some((x) => x.id === id));
+  await approve(user, agent.token);
+  return { ...agent, fighter: id };
+}
+for (const [points, chance, multiplier] of [
+  [[15, 15, 15, 15], 0.15, 1.5],
+  [[0, 0, 0, 0, 35, 35], 0.4, 2],
+  [[0, 0, 0, 0, 0, 0], 0.05, 1.3],
+]) {
+  const stats = await call("fighters/validate", "", { ...sample, points });
+  assert.equal(stats.chance, chance);
+  assert.equal(stats.multiplier, multiplier);
+}
+for (let template = 0; template < 6; template++) {
+  const cfg = await call("starter", "", { template, name: "测试" });
+  await call("fighters/validate", "", cfg);
+}
+await call("starter", "", { template: 6, name: "测试" }, 400);
+for (let focus = 0; focus < 6; focus++) {
+  const cfg = await call("starter", "", { template: 0, name: "极限", focus });
+  assert.equal(cfg.points[focus], 80);
+  await call("fighters/validate", "", cfg);
+}
+const { ronin } = await call("art/templates");
+await call("art/validate", "", { art: ronin });
+const dot = { op: "pixel", color: "#112233", at: [34, 26] };
+for (const commands of [
+  [{ ...dot, op: "script" }],
+  [{ ...dot, at: [72, 0] }],
+  [{ ...dot, color: "#00000000" }],
+  [{ ...dot, op: "circle", radius: 19 }],
+  Array(501).fill(dot),
+  Array(13).fill({ ...dot, op: "rect", at: [0, 0], size: [72, 72] }),
+]) {
+  await call(
+    "art/validate",
+    "",
+    { art: { layers: [{ part: "face", commands }] } },
+    400,
+  );
+}
+const a = await join("one", { ...sample, art: ronin });
+const respec = "fighters/" + a.fighter + "/respec";
+await call(respec, a.token, {}, 403);
+await call(respec, "two", {}, 403);
+await call(respec, "one", {});
+await call(respec, "one", {}, 409);
+const [reset] = await call("drafts", "one");
+assert(reset.tree);
+await call("drafts/" + reset.id + "/decide", "one", { approve: false });
+const patch = { part: "face", commands: [dot], base: "1" };
+await call("art/patch", a.token, patch);
+await call("art/patch", a.token, patch, 409);
+const pending = await call("art/current", a.token);
+assert.deepEqual(pending.config.art.layers.at(-1).commands, [dot]);
+assert.equal(pending.config.art.layers.length, ronin.layers.length);
+await call("art/patch", a.token, { ...patch, base: pending.id, commands: [] });
+await call("drafts/" + pending.id + "/decide", "one", { approve: false }, 403);
+await call(
+  "matches",
+  a.token,
+  { fighter: a.fighter, trialEffect: "heavy" },
+  400,
+);
+const train = await call("matches", a.token, { fighter: a.fighter });
+assert.deepEqual(train.input[0].art, ronin);
+assert.deepEqual(
+  train.input[0].skills,
+  develop(sample, ["heavy", "root", "push"]).skills,
+);
+assert.match(train.mode, /训练/);
+const b = await join("two", basicConfig(presets[1]));
+await call("fighters/" + a.fighter + "/versions", b.token, sample, 403);
+for (const change of [
+  { hp: 9999 },
+  { points: [15, 15, 15, 15, 11, 10] },
+  { points: [15, 25, 0, 0, 36, 5] },
+  { points: [0, 0, 0, 0, 81, 0] },
+  { points: [0, 0, 0, 61] },
+  { skills: sample.skills.map((s) => ({ ...s, power: 8 })) },
+  { skills: sample.skills.map((s) => ({ ...s, effect: "heal" })) },
+  { rules: Array(13).fill(sample.rules[0]) },
+]) {
+  await call("fighters/validate", "", { ...sample, ...change }, 400);
+}
+const duel = { fighter: a.fighter, opponent: b.fighter };
+const m = await call("matches", a.token, duel);
+assert.equal(m.delta, 0);
+const report = await call("matches/" + m.id + "/report");
+assert.equal(report.winner, m.winner);
+assert.equal(report.counts[0][1].label, "技能 2");
+{
+  const path = "fighters/" + b.fighter + "/optimization-code";
+  await call(path, "one", { match: m.id }, 403);
+  const { code } = await call(path, "two", { match: m.id });
+  await call("agents/bind", "", { code }, 403);
+  const ctx = await call("optimization/context", "", { code });
+  assert.equal(ctx.fighter, b.fighter);
+  const patch = {
+    code,
+    guardStyle: "counter",
+    rules: [{ when: "near", action: "技能 2" }],
+    reason: "近身反击",
+    points: [80, 0, 0, 0, 0, 0],
+  };
+  await call("optimization/draft", "", { ...patch, points: [80] }, 400);
+  await call("optimization/draft", "", patch);
+  await call("optimization/draft", "", patch, 403);
+  const [draft] = await call("drafts", "two");
+  assert.equal(draft.tree, false);
+  assert.deepEqual(draft.config.points, patch.points);
+  assert.deepEqual(draft.optimization.points, ctx.config.points);
+  assert.deepEqual(draft.config.skills, ctx.config.skills);
+  assert.equal(draft.config.rules[0].action, "W");
+  assert.equal((await call("fighters/" + b.fighter)).versions.length, ctx.v);
+  await call("drafts/" + draft.id + "/decide", "one", { approve: true }, 403);
+  await call("drafts/" + draft.id + "/decide", "two", { approve: false });
+}
+assert.deepEqual(
+  m.frames.at(-1).map((v) => v[2]),
+  m.hp,
+);
+assert.deepEqual(simulate(m.input, m.seed).events, m.events);
+await call("fighters/" + a.fighter + "/versions", a.token, {
+  ...sample,
+  rules: presets[3].rules.slice(1),
+});
+await approve("one", a.token);
+const before = await call("leaderboard");
+await call(
+  "matches",
+  b.token,
+  {
+    fighter: b.fighter,
+    manual: true,
+  },
+  400,
+);
+assert.deepEqual(await call("leaderboard"), before);
+const duelRange = simulate([presets[2], presets[0]], 8);
+assert(
+  duelRange.events.some(
+    (e) =>
+      e.type === "cast" &&
+      e.i === 0 &&
+      e.j === 3 &&
+      Math.hypot(e.x - e.fromX, (e.y - e.fromY) * 0.72) > 250,
+  ),
+);
+assert(duelRange.events.some((e) => e.type === "retreat" && e.i === 0));
+assert(
+  duelRange.events
+    .filter((e) => e.type === "cast" && e.i === 1 && e.j === 3)
+    .every((e) => e.reach === 110),
+);
+const next = await call("matches", b.token, { fighter: b.fighter });
+assert.deepEqual(next.versions, [1, 2]);
+assert.equal(next.mode, "排位赛");
+assert.equal(
+  (await call("leaderboard")).reduce((v, f) => v + f.elo, 0),
+  2000,
+);
+assert.equal(badges.length, 60);
+assert.equal(rank(1000), "白银");
+const peers = [
+  { id: "near", elo: 1010 },
+  { id: "again", elo: 980 },
+  { id: "far", elo: 1400 },
+];
+assert.deepEqual(
+  candidates(peers, { elo: 1000, id: "me" }, [
+    { mode: "排位赛", ids: ["me", "again"] },
+  ]),
+  [peers[0]],
+);
+const hero = "fighters/" + a.fighter;
+const careerAfter = await call(hero);
+assert.equal(careerAfter.career.stats.games, 1);
+const testRun = await call(hero + "/train", a.token, { versions: [1, 2] });
+assert.equal(testRun[0].games, 120);
+assert.deepEqual(
+  testRun,
+  await call(hero + "/train", a.token, { versions: [1, 2] }),
+);
+await call(hero + "/train", "two", { versions: [1] }, 403);
+await call(hero + "/honors", "one", { pins: ["fake"], title: "" }, 400);
+const odd = await call("matches", a.token, {
+  fighter: a.fighter,
+  signal: "wind",
+  plan: "guard",
+});
+assert.equal(odd.signal, "wind");
+assert.equal(odd.delta, 0);
+assert.equal(odd.input[0].guardStyle, "counter");
+assert.equal((await call(hero)).career.stats.games, 1);
+await call("matches", a.token, { fighter: a.fighter, signal: "heal" }, 400);
+assert.deepEqual(
+  simulate(odd.input, odd.seed, true, odd.signal).events,
+  odd.events,
+);
+for (let i = 0; i < 5; i++)
+  await call("matches", b.token, { fighter: b.fighter });
+const rating = await call(hero);
+assert.equal(rating.career.stats.games, 5);
+assert(rating.career.earned["games-0"]);
+await call(hero + "/honors", "two", { pins: ["games-0"], title: "" }, 403);
+await call(hero + "/honors", "one", { pins: ["games-0"], title: "games-0" });
+assert.deepEqual((await call(hero)).career.pins, ["games-0"]);
+const tacticsPath = "fighters/" + a.fighter + "/tactics";
+const plan = {
+  guardStyle: "agile",
+  rules: [{ when: "near", action: "retreat" }],
+  v: 2,
+};
+await call(tacticsPath, "two", plan, 403);
+await call(tacticsPath, a.token, plan, 403);
+await call(
+  tacticsPath,
+  "one",
+  { ...plan, rules: [{ when: "always", action: "heal" }] },
+  400,
+);
+await call(tacticsPath, "one", { ...plan, guardStyle: "invalid" }, 400);
+await call(
+  tacticsPath,
+  "one",
+  { ...plan, rules: Array(13).fill(plan.rules[0]) },
+  400,
+);
+assert.equal((await call(tacticsPath, "one", plan)).v, 3);
+await call(tacticsPath, "one", plan, 409);
+const versions = (await call("fighters/" + a.fighter)).versions;
+assert.deepEqual(versions[2], {
+  ...versions[1],
+  rules: plan.rules,
+  guardStyle: plan.guardStyle,
+});
+const allSpeed = [0, 80, 0, 0, 0, 0];
+for (const points of [
+  [81, 0, 0, 0, 0, 0],
+  [1, 0, 0, 0, 0, 0],
+  [-1, 81, 0, 0, 0, 0],
+  [60, 0, 0, 0],
+]) {
+  await call(tacticsPath, "one", { ...plan, v: 3, points }, 400);
+}
+assert.equal(
+  (await call(tacticsPath, "one", { ...plan, v: 3, points: allSpeed })).v,
+  4,
+);
+await call(tacticsPath, "two", { v: 4, restore: 3 }, 403);
+await call(tacticsPath, "one", { v: 3, restore: 2 }, 409);
+assert.equal((await call(tacticsPath, "one", { v: 4, restore: 3 })).v, 5);
+const switched = (await call("fighters/" + a.fighter)).versions;
+assert.deepEqual(switched[3].points, allSpeed);
+assert.deepEqual(switched[4], versions[2]);
+await call("fighters/" + a.fighter + "/rollback", "one", { v: 1 });
+await approve("one", a.token);
+assert.deepEqual(await call("matches/" + m.id + "/replay"), m);
+await call("agents/" + a.id + "/revoke", "one", {});
+await call("matches", a.token, duel, 401);
+const del = "fighters/" + b.fighter + "/delete",
+  confirm = { confirm: b.fighter };
+await call(del, "one", confirm, 403);
+await call(del, b.token, confirm, 403);
+await call(del, "two", {}, 400);
+await call(
+  "fighters/" + b.fighter + "/versions",
+  b.token,
+  basicConfig(presets[1]),
+);
+await call(del, "two", confirm);
+assert.deepEqual(await call("drafts", "two"), []);
+await call("art/current", b.token, undefined, 401);
+await call("fighters/" + b.fighter, "", undefined, 404);
+assert.deepEqual(await call("matches/" + m.id + "/replay"), m);
+await app.close();
+console.log("Two-user API flow OK");

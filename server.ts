@@ -1,0 +1,1020 @@
+import { readableRules, readableInput, labeledCounts } from "./analysis-data";
+import { skillLabels, skillActions } from "./controls";
+import { arenas } from "./maps";
+import { award, career, candidates, rank } from "./career";
+import { weekly, signals, omens, plans, strategy } from "./arena";
+import { ronin } from "./costume";
+import { parts, artSchema } from "./engine";
+import Fastify from "fastify";
+import serve from "@fastify/static";
+import { PrismaClient } from "@prisma/client";
+import { createClient } from "@supabase/supabase-js";
+import { createHash, randomUUID, randomInt } from "node:crypto";
+import {
+  existsSync,
+  readFileSync,
+  writeFileSync,
+  renameSync,
+  mkdirSync,
+} from "node:fs";
+import { resolve } from "node:path";
+import {
+  cooldowns,
+  guardStyles,
+  basicConfig,
+  develop,
+  baseStats,
+  effects,
+  trial,
+  posture,
+  kits,
+  equip,
+  critical,
+  schema,
+  validNew,
+  baseDelivery,
+  extraEffects,
+  catalog,
+  compile,
+  presets,
+  specialize,
+  focuses,
+  simulate,
+} from "./engine";
+const env = process.env,
+  prod = env.NODE_ENV === "production",
+  test = env.TEST_LOCAL === "1" && !prod;
+const url = env.SUPABASE_URL,
+  key = env.SUPABASE_ANON_KEY;
+const auth = url && key && !test ? createClient(url, key) : null;
+const db = test
+  ? env.TEST_DB_URL
+    ? new PrismaClient({ datasourceUrl: env.TEST_DB_URL })
+    : null
+  : env.DATABASE_URL
+    ? new PrismaClient()
+    : null;
+
+if (prod && (!auth || !db))
+  throw Error("Production requires database and Supabase");
+const app = Fastify({ bodyLimit: 262144 });
+app.addHook("onClose", async () => {
+  await db?.$disconnect();
+});
+const digest = (s: string) => createHash("sha256").update(s).digest("hex");
+const initial = { fighters: [], codes: [], agents: [], history: [] };
+let memory: any = initial;
+if (!test && !db) mkdirSync(".local", { recursive: true });
+function file(id: string) {
+  return ".local/" + digest(id) + ".json";
+}
+function read(id: string) {
+  return existsSync(file(id))
+    ? JSON.parse(readFileSync(file(id), "utf8"))
+    : null;
+}
+function write(id: string, data: any) {
+  writeFileSync(file(id) + ".tmp", JSON.stringify(data));
+  renameSync(file(id) + ".tmp", file(id));
+}
+const replays = new Map();
+async function run(mut: boolean, fn: (s: any) => any) {
+  if (db)
+    return db.$transaction(async (tx) => {
+      const table = tx.recordKV;
+      const state = mut
+        ? await table.upsert({
+            where: { id: "state" },
+            create: { id: "state", data: initial },
+            update: { revision: { increment: 1 } },
+          })
+        : await table.findUnique({ where: { id: "state" } });
+      const s = state?.data ?? structuredClone(initial),
+        out = fn(s);
+      if (mut) {
+        if (out.frames) await table.create({ data: { id: out.id, data: out } });
+        await table.update({ where: { id: "state" }, data: { data: s } });
+      }
+      return out;
+    });
+  const s = structuredClone(test ? memory : (read("state") ?? initial)),
+    out = fn(s);
+  if (mut) {
+    if (out.frames) test ? replays.set(out.id, out) : write(out.id, out);
+    if (test) memory = s;
+    else write("state", s);
+  }
+  return out;
+}
+function check(ok: any, msg = "没有操作权限", status = 403) {
+  if (!ok) throw Object.assign(Error(msg), { statusCode: status });
+}
+app.setErrorHandler((e: any, req, res) => {
+  res
+    .status(e.statusCode || 500)
+    .send({ error: e.statusCode ? e.message : "服务器错误" });
+});
+const routes: any = {};
+const field = { type: "string" };
+function route(method: "GET" | "POST", path: string, handler: any, body?: any) {
+  const p = "/api/v1/" + path;
+  routes[p.replace(":id", "{id}")] = {
+    [method.toLowerCase()]: {
+      parameters: path.includes(":id")
+        ? [{ name: "id", in: "path", required: true, schema: field }]
+        : [],
+      ...(body
+        ? {
+            requestBody: {
+              required: true,
+              content: { "application/json": { schema: body } },
+            },
+          }
+        : {}),
+      responses: {
+        200: { description: "JSON result" },
+        default: { description: "error" },
+      },
+    },
+  };
+  app.route({
+    method,
+    url: p,
+    handler: async (req, res) => {
+      res.header("Cache-Control", "no-store");
+      const token = req.headers.authorization?.replace(/^Bearer /, "") || "";
+      let user = "";
+      if (token && !token.startsWith("ab_")) {
+        if (auth) user = (await auth.auth.getUser(token)).data.user?.id || "";
+        else if (
+          (test && ["one", "two"].includes(token)) ||
+          (!auth && !prod && token === "local")
+        )
+          user = token;
+        check(user, "登录已失效", 401);
+      }
+      const args = {
+        b: req.body ?? {},
+        id: (req.params as any).id,
+        user,
+        token,
+      };
+      if (path.startsWith("matches/:id")) {
+        check(/^[a-f0-9-]{36}$/.test(args.id), "无效对局", 404);
+        const m = db
+          ? (await db.recordKV.findUnique({ where: { id: args.id } }))?.data
+          : test
+            ? replays.get(args.id)
+            : read(args.id);
+        check(m, "对局不存在", 404);
+        return handler({ ...args, m });
+      }
+      return run(method === "POST", (s) => {
+        const agent = token.startsWith("ab_")
+          ? s.agents.find((a: any) => a.hash === digest(token))
+          : null;
+        if (token.startsWith("ab_")) check(agent, "凭据已撤销", 401);
+        const owns = (f: any) =>
+          !!f && (agent ? agent.id === f.agent : !!user && user === f.owner);
+        const list = s.fighters.map((f: any) => ({
+          id: f.id,
+          elo: f.elo,
+          rank: rank(f.elo),
+          pins: f.career?.pins ?? [],
+          title: f.career?.title ?? "",
+          style: f.career?.style,
+          ...(owns(f) ? { inbox: f.inbox ?? [] } : {}),
+          v: f.versions.length,
+          config: f.versions.at(-1),
+          mine: owns(f),
+        }));
+        const fighter = (id: string) =>
+          s.fighters.find((f: any) => f.id === id);
+        return handler({ ...args, s, owns, list, fighter, agent });
+      });
+    },
+  });
+}
+const post = (p: string, properties: any, h: any) =>
+  route(
+    "POST",
+    p,
+    h,
+    properties === schema ? schema : { type: "object", properties },
+  );
+const get = (p: string, h: any) => route("GET", p, h);
+get("config", () => ({ url, key, local: !auth }));
+get("catalog", () => {
+  const { attacks, effect: costs, ...rest } = catalog;
+  return {
+    ...rest,
+    effect: Object.fromEntries(Object.keys(effects).map((k) => [k, costs[k]])),
+    extraEffects: { root: extraEffects.root },
+    delivery: baseDelivery,
+    presets: presets.map(basicConfig),
+  };
+});
+get("schema", () => schema);
+get("art/templates", () => ({ ronin }));
+get("art/parts", () => ({
+  parts,
+  canvas: 72,
+  maxLayers: 20,
+  maxCommands: 500,
+  maxColors: 32,
+  schema: artSchema,
+}));
+post("art/validate", { art: artSchema }, ({ b }) => {
+  check(b.art, "需要 art", 400);
+  validate({ ...presets[0], art: b.art });
+  return { ok: true };
+});
+get("art/current", ({ agent, s }) => {
+  check(agent);
+  const f = s.fighters.find((x) => x.agent === agent.id);
+  return (
+    agent.draft ??
+    (f
+      ? { fid: f.id, config: f.versions.at(-1), id: String(f.versions.length) }
+      : {})
+  );
+});
+post(
+  "art/patch",
+  {
+    base: field,
+    part: { enum: parts },
+    commands: {
+      ...artSchema.properties.layers.items.properties.commands,
+      minItems: 0,
+    },
+  },
+  ({ agent, s, b }) => {
+    check(agent);
+    const f = s.fighters.find((x) => x.agent === agent.id);
+    const current =
+      agent.draft ??
+      (f && {
+        fid: f.id,
+        config: f.versions.at(-1),
+        id: String(f.versions.length),
+      });
+    check(
+      current && current.id === b.base,
+      "版本已变化，请重新读取 art/current",
+      409,
+    );
+    check(
+      parts.includes(b.part) && Array.isArray(b.commands),
+      "需要部件与指令数组",
+      400,
+    );
+    const layers = (current.config.art?.layers ?? []).filter(
+      (l) => l.part !== b.part,
+    );
+    if (b.commands.length) layers.push({ part: b.part, commands: b.commands });
+    const config = { ...current.config };
+    if (layers.length) config.art = { layers };
+    else delete config.art;
+    return stage(agent, config, current.fid);
+  },
+);
+get("rules", () => ({
+  hp: 1000,
+  points: 80,
+  max: [80, 80, 80, 80, 80, 80],
+  focuses,
+  defense: { threshold: 20, extraPerPoint: 0.34 },
+  budget: catalog.budget,
+  tick: 30,
+  critical,
+  posture,
+  cooldowns,
+  guardStyles,
+  version: 21,
+  arenas,
+}));
+get("fighters", ({ list }) => list);
+get("leaderboard", ({ list }) => list.sort((a, b) => b.elo - a.elo));
+get("fighters/:id", ({ fighter, id, s }) => {
+  const f = fighter(id);
+  check(f, "找不到战士", 404);
+  return {
+    career: career(f),
+    versions: f.versions,
+    history: s.history.filter((h) => h.ids.includes(id)),
+  };
+});
+get("arena", () => ({ omens, weekly: weekly(Date.now()), plans }));
+post(
+  "fighters/:id/honors",
+  {
+    pins: { type: "array", maxItems: 3, uniqueItems: true, items: field },
+    title: field,
+  },
+  ({ id, b, user, fighter }) => {
+    const f = fighter(id);
+    check(user && f?.owner === user);
+    const c = f.career;
+    check(
+      c &&
+        Array.isArray(b.pins) &&
+        b.pins.length <= 3 &&
+        new Set(b.pins).size === b.pins.length &&
+        typeof b.title === "string" &&
+        [...b.pins, ...(b.title ? [b.title] : [])].every(
+          (k) => typeof k === "string" && Object.hasOwn(c.earned, k),
+        ),
+      "只能佩戴已获得的称号和最多三枚不同徽章",
+      400,
+    );
+    c.title = b.title;
+    c.pins = b.pins;
+    return career(f);
+  },
+);
+post("fighters/:id/read", {}, ({ id, user, fighter }) => {
+  const f = fighter(id);
+  check(user && f?.owner === user);
+  f.inbox = [];
+  return { ok: true };
+});
+post(
+  "fighters/:id/train",
+  {
+    versions: {
+      type: "array",
+      items: { type: "integer", minimum: 1 },
+      maxItems: 3,
+    },
+    plan: { enum: Object.keys(plans) },
+  },
+  ({ id, owns, b, fighter }) => {
+    const f = fighter(id);
+    check(owns(f));
+    const versions = b.versions ?? [f.versions.length];
+    check(
+      Array.isArray(versions) &&
+        versions.length > 0 &&
+        versions.length <= 3 &&
+        versions.every(
+          (v) => Number.isInteger(v) && v > 0 && v <= f.versions.length,
+        ) &&
+        (!b.plan || Object.hasOwn(plans, b.plan)),
+      "最多比较三个已有版本",
+      400,
+    );
+    return versions.map((v) => {
+      const config = strategy(f.versions[v - 1], b.plan);
+      let wins = 0,
+        draws = 0,
+        ticks = 0;
+      const scores = presets.map((op, i) => {
+        let score = 0;
+        for (let k = 0; k < 20; k++) {
+          const side = k % 2,
+            m = simulate(
+              side ? [op, config] : [config, op],
+              (i * 20 + k + 1) * 7919,
+              false,
+            );
+          ticks += m.t;
+          if (m.winner === side) {
+            wins++;
+            score++;
+          } else if (m.winner < 0) {
+            draws++;
+            score += 0.5;
+          }
+        }
+        return score * 5;
+      });
+      return {
+        v,
+        wins,
+        draws,
+        games: 120,
+        seconds: +(ticks / 3600).toFixed(1),
+        scores,
+      };
+    });
+  },
+);
+get("me", ({ user, s }) => {
+  check(user);
+  return s.agents.filter((a) => a.owner === user).map((a) => a.id);
+});
+post(
+  "fighters/:id/delete",
+  { confirm: field },
+  ({ s, user, id, b, fighter }) => {
+    const f = fighter(id);
+    check(user && f && f.owner === user);
+    check(b.confirm === id, "请确认删除角色", 400);
+    s.fighters = s.fighters.filter((x) => x.id !== id);
+    s.agents = s.agents.filter((x) => x.id !== f.agent);
+    return { deleted: id };
+  },
+);
+post(
+  "fighters/:id/optimization-code",
+  { match: field },
+  ({ user, s, id, b, fighter }) => {
+    const f = fighter(id);
+    check(user && f?.owner === user);
+    const match = s.history.find((h) => h.id === b.match && h.ids.includes(id));
+    check(match, "请选择该角色参与的联网对局", 400);
+    const agent = s.agents.find((a) => a.id === f.agent);
+    check(!f.draft && !agent?.draft, "请先处理接入页已有草稿", 409);
+    const code = randomUUID();
+    s.optimizations = (s.optimizations ?? []).filter(
+      (c) => c.until > Date.now() && c.id !== id,
+    );
+    s.optimizations.push({
+      hash: digest(code),
+      id,
+      user,
+      match: match.id,
+      v: f.versions.length,
+      until: Date.now() + 600000,
+    });
+    return { code, v: f.versions.length };
+  },
+);
+function optimization({ s, b, fighter }) {
+  check(typeof b.code === "string", "需要优化码", 400);
+  const grant = s.optimizations?.find(
+    (c) => c.hash === digest(b.code) && c.until > Date.now(),
+  );
+  check(grant, "优化码过期或已使用，请重新授权");
+  const f = fighter(grant.id);
+  check(f && f.owner === grant.user);
+  const holder = s.agents.find((a) => a.id === f.agent) ?? f;
+  check(
+    f.versions.length === grant.v && !holder.draft && !f.draft,
+    "版本或草稿已变化，请重新授权",
+    409,
+  );
+  return { grant, f, holder, config: f.versions.at(-1) };
+}
+post("optimization/context", { code: field }, (args) => {
+  const { grant, f, config } = optimization(args);
+  const { art, rules, ...base } = config;
+  return {
+    fighter: f.id,
+    v: grant.v,
+    match: grant.match,
+    config: { ...base, rules: readableRules(rules) },
+  };
+});
+const allocation = schema.properties.points.anyOf[1];
+function repoint(config, points) {
+  if (points === undefined) return config;
+  check(
+    Array.isArray(points) &&
+      points.length === 6 &&
+      points.every((n) => Number.isInteger(n) && n >= 0 && n <= 80) &&
+      points.reduce((a, b) => a + b, 0) === 80,
+    "请分配全部 80 点，六项均为非负整数",
+    400,
+  );
+  return { ...config, points };
+}
+post(
+  "optimization/draft",
+  {
+    code: field,
+    reason: field,
+    points: allocation,
+    guardStyle: schema.properties.guardStyle,
+    rules: { type: "array", maxItems: 12, items: { type: "object" } },
+  },
+  (args) => {
+    const { grant, f, holder, config } = optimization(args);
+    const { b, s } = args;
+    check(
+      Object.keys(b).every((k) =>
+        ["code", "reason", "rules", "guardStyle", "points"].includes(k),
+      ) &&
+        typeof b.reason === "string" &&
+        b.reason.trim() &&
+        b.reason.length <= 300 &&
+        Array.isArray(b.rules) &&
+        b.rules.length <= 12 &&
+        typeof b.guardStyle === "string" &&
+        Object.hasOwn(guardStyles, b.guardStyle),
+      "请提交防守风格、最多12条规则和300字以内的理由",
+      400,
+    );
+    const rules = b.rules.map((r) => {
+      check(
+        r && typeof r.action === "string" && typeof r.when === "string",
+        "请提供条件和动作",
+        400,
+      );
+      const action = skillActions[skillLabels.indexOf(r.action)] ?? r.action;
+      check(
+        [...skillActions, "attack", "chase", "retreat", "dodge"].includes(
+          action,
+        ),
+        "动作请用技能 1、技能 2、技能 3 或合法基础动作",
+        400,
+      );
+      return { when: r.when, action };
+    });
+    const next = repoint(
+      { ...config, rules, guardStyle: b.guardStyle },
+      b.points,
+    );
+    check(
+      JSON.stringify(config.points) !== JSON.stringify(next.points) ||
+        (config.guardStyle ?? "balanced") !== b.guardStyle ||
+        JSON.stringify(readableRules(config.rules)) !==
+          JSON.stringify(readableRules(rules)),
+      "配点和战术没有变化",
+      400,
+    );
+    const result = stage(holder, next, f.id);
+    holder.draft.optimization = {
+      v: grant.v,
+      match: grant.match,
+      reason: b.reason,
+      points: config.points,
+      guardStyle: config.guardStyle ?? "balanced",
+      rules: config.rules,
+    };
+    s.optimizations = s.optimizations.filter((c) => c !== grant);
+    return { pending: result.pending, v: grant.v + 1 };
+  },
+);
+
+post("codes", {}, ({ s, user }) => {
+  check(user);
+  const code = randomUUID();
+  s.codes = s.codes.filter((c) => c.until > Date.now() && c.user !== user);
+  s.codes.push({
+    hash: digest(code),
+
+    user,
+    until: Date.now() + 600000,
+  });
+  return { code };
+});
+post("agents/bind", { code: field }, ({ s, b }) => {
+  check(typeof b.code === "string", "缺少 code", 400);
+  const idx = s.codes.findIndex(
+    (c) => c.hash === digest(b.code) && c.until > Date.now(),
+  );
+  check(idx >= 0, "绑定码无效或过期");
+  const token = "ab_" + randomUUID(),
+    id = randomUUID();
+  const binding = s.codes.splice(idx, 1)[0];
+  s.agents.push({
+    hash: digest(token),
+    id,
+
+    owner: binding.user,
+  });
+  return { token, id };
+});
+post("agents/:id/revoke", {}, ({ s, user, id }) => {
+  check(user && s.agents.some((a) => a.id === id && a.owner === user));
+  s.optimizations =
+    s.optimizations?.filter(
+      (c) => !s.fighters.some((f) => f.agent === id && f.id === c.id),
+    ) ?? [];
+  s.agents = s.agents.filter((a) => a.id !== id);
+  return { ok: true };
+});
+function validate(c: any) {
+  try {
+    return compile(c);
+  } catch (e: any) {
+    throw Object.assign(e, { statusCode: 400 });
+  }
+}
+post(
+  "starter",
+  {
+    name: field,
+    focus: { type: "integer", minimum: 0, maximum: 5 },
+    template: { type: "integer", minimum: 0, maximum: 5 },
+  },
+  ({ b }) => {
+    check(
+      Number.isInteger(b.template) && presets[b.template],
+      "template 请选择 0 至 5",
+      400,
+    );
+    check(
+      b.focus == null || (Number.isInteger(b.focus) && focuses[b.focus]),
+      "focus 请选择 0 至 5",
+      400,
+    );
+    const config = specialize(
+      { ...presets[b.template], name: b.name },
+      b.focus,
+    );
+    validate(config);
+    return basicConfig(config);
+  },
+);
+function checkNew(b: any) {
+  check(validNew(b), JSON.stringify(validNew.errors), 400);
+  validate(develop(b));
+  return baseStats(b);
+}
+post("fighters/validate", schema, ({ b }) => checkNew(b));
+get("drafts", ({ user, s }) => {
+  check(user);
+  return [...s.agents, ...s.fighters]
+    .filter((a) => a.owner === user && a.draft)
+    .map((a) => a.draft);
+});
+post(
+  "drafts/:id/decide",
+  {
+    approve: { type: "boolean" },
+    guardStyle: { enum: Object.keys(guardStyles) },
+    rules: schema.properties.rules,
+    deliveries: {
+      type: "array",
+      minItems: 3,
+      maxItems: 3,
+      items: { enum: Object.keys(baseDelivery) },
+    },
+    branches: {
+      type: "array",
+      minItems: 3,
+      maxItems: 3,
+      items: { enum: Object.keys(effects) },
+    },
+  },
+  ({ s, user, id, b }) => {
+    const a = [...s.agents, ...s.fighters].find(
+      (a) => a.owner === user && a.draft?.id === id,
+    );
+    check(user && a && typeof b.approve === "boolean");
+    let { config, fid } = a.draft;
+    if (b.approve && a.draft.optimization)
+      check(
+        s.fighters.find((x) => x.id === fid)?.versions.length ===
+          a.draft.optimization.v,
+        "版本已变化，请重新分析",
+        409,
+      );
+    if (b.approve && a.draft.tree) {
+      check(
+        Array.isArray(b.branches) &&
+          b.branches.length === 3 &&
+          b.branches.every(
+            (k) => typeof k === "string" && Object.hasOwn(effects, k),
+          ),
+        "请为技能 1、2、3 各选一个有效分支",
+        400,
+      );
+      if (b.deliveries !== undefined) {
+        check(
+          Array.isArray(b.deliveries) &&
+            b.deliveries.length === 3 &&
+            b.deliveries.every(
+              (k) => typeof k === "string" && Object.hasOwn(baseDelivery, k),
+            ),
+          "请选择三种有效攻击方式",
+          400,
+        );
+        config = {
+          ...config,
+          skills: config.skills.map((skill, i) => ({
+            ...skill,
+            delivery: b.deliveries[i],
+          })),
+        };
+      }
+      if (b.guardStyle !== undefined) {
+        check(
+          typeof b.guardStyle === "string" &&
+            Object.hasOwn(guardStyles, b.guardStyle),
+          "请选择有效的防守风格",
+          400,
+        );
+        config = { ...config, guardStyle: b.guardStyle };
+      }
+      if (b.rules !== undefined) config = { ...config, rules: b.rules };
+      config = develop(config, b.branches);
+      validate(config);
+    }
+    delete a.draft;
+    if (!b.approve) return { rejected: true };
+    const f = s.fighters.find((f) => f.id === fid);
+    if (f) f.versions.push(config);
+    else
+      s.fighters.push({
+        owner: user,
+        agent: a.id,
+        id: fid,
+        elo: 1000,
+        versions: [config],
+      });
+    return { id: fid };
+  },
+);
+function stage(agent, config, fid) {
+  const tree = !!config && config.skills?.[0]?.effect === undefined;
+  const stats = tree ? checkNew(config) : validate(config);
+  agent.draft = { config, fid, id: randomUUID(), tree };
+  return { pending: true, tree, id: fid, stats };
+}
+post(
+  "fighters/:id/tactics",
+  {
+    points: allocation,
+    restore: { type: "integer", minimum: 1 },
+    v: { type: "integer", minimum: 1 },
+    guardStyle: schema.properties.guardStyle,
+    rules: schema.properties.rules,
+  },
+  ({ user, s, id, b, fighter }) => {
+    const f = fighter(id);
+    check(user && f && user === f.owner);
+    check(
+      f.versions.length === b.v,
+      "角色已经更新，请重新打开配点与战术面板",
+      409,
+    );
+    check(
+      !f.draft && !s.agents.find((a) => a.id === f.agent)?.draft,
+      "请先在接入页处理已有草稿，避免覆盖战术",
+      409,
+    );
+    if (b.restore !== undefined) {
+      check(
+        Number.isInteger(b.restore) && b.restore >= 1 && b.restore < b.v,
+        "请选择已有历史方案",
+        400,
+      );
+      const saved = f.versions[b.restore - 1];
+      validate(saved);
+      f.versions.push(structuredClone(saved));
+      return { id, v: f.versions.length };
+    }
+    check(
+      typeof b.guardStyle === "string" &&
+        Object.hasOwn(guardStyles, b.guardStyle) &&
+        Array.isArray(b.rules) &&
+        b.rules.length <= 12,
+      "请选择有效防守风格，规则最多 12 条",
+      400,
+    );
+    const config = {
+      ...repoint(f.versions.at(-1), b.points),
+      rules: b.rules,
+      guardStyle: b.guardStyle,
+    };
+    validate(config);
+    f.versions.push(config);
+    return { id, v: f.versions.length };
+  },
+);
+post("fighters/:id/respec", {}, ({ user, s, fighter, id }) => {
+  const f = fighter(id);
+  check(user && f && f.owner === user);
+  const holder = s.agents.find((x) => x.id === f.agent) ?? f;
+  check(!holder.draft, "已有待发布草稿，请先处理", 409);
+  const config = basicConfig(f.versions.at(-1));
+  check(
+    validNew(config),
+    "旧版招式不支持重新分支，请由 Agent 更新基础招式",
+    400,
+  );
+  return stage(holder, config, id);
+});
+post("fighters", schema, ({ s, agent, b }) => {
+  check(agent);
+  check(
+    !s.fighters.some((f) => f.agent === agent.id),
+    "已有角色，请提交新版本",
+    409,
+  );
+  checkNew(b);
+  return stage(agent, b, randomUUID());
+});
+for (const rollback of [false, true])
+  post(
+    "fighters/:id/" + (rollback ? "rollback" : "versions"),
+    rollback ? { v: { type: "integer" } } : schema,
+    ({ fighter, id, owns, b, s }) => {
+      const f = fighter(id);
+      check(owns(f));
+      if (!rollback) checkNew(b);
+      const config = rollback ? f.versions[b.v - 1] : b;
+      return stage(s.agents.find((a) => a.id === f.agent) ?? f, config, id);
+    },
+  );
+post(
+  "matches",
+  {
+    fighter: field,
+    opponent: field,
+    map: { type: "integer", minimum: 0, maximum: arenas.length - 1 },
+    plan: { enum: Object.keys(plans) },
+    signal: { enum: [...signals, "weekly"] },
+    trialEffect: { enum: Object.keys(effects) },
+    mix: {
+      type: "array",
+      minItems: 3,
+      maxItems: 3,
+      items: { enum: Object.keys(baseDelivery) },
+    },
+
+    focus: {
+      type: "array",
+      items: { type: "integer", minimum: -1, maximum: 5 },
+    },
+  },
+  ({ s, b, fighter, owns }) => {
+    check(
+      b.manual === undefined || b.manual === false,
+      "手动模式已取消，请刷新后选择战术",
+      400,
+    );
+    const bot = (id: string) =>
+      /^bot[0-5]$/.test(id) ? { id, versions: [presets[+id[3]]] } : null;
+    const a = bot(b.fighter) || fighter(b.fighter);
+    check(a && (!a.owner || owns(a)));
+    const pool = s.fighters.filter((f) => f.owner !== a.owner);
+    check(
+      b.signal === undefined || [...signals, "weekly"].includes(b.signal),
+      "请选择已有场地效果",
+      400,
+    );
+    check(
+      b.plan === undefined || Object.hasOwn(plans, b.plan),
+      "未知战术",
+      400,
+    );
+    const signal = b.signal === "weekly" ? weekly(Date.now()) : b.signal;
+    const ranked = !!(a.owner && !b.opponent && pool.length && !signal);
+    check(
+      b.map === undefined || (Number.isInteger(b.map) && !!arenas[b.map]),
+      "地图不存在",
+      400,
+    );
+    const map = ranked ? 0 : (b.map ?? 0);
+    const eligible = ranked ? candidates(pool, a, s.history) : pool;
+    const other = b.opponent
+      ? bot(b.opponent) || fighter(b.opponent)
+      : ranked
+        ? eligible[randomInt(eligible.length)]
+        : bot(
+            a.owner
+              ? "bot" + randomInt(6)
+              : "bot" + ((Number(a.id[3]) + 1 + randomInt(5)) % 6),
+          );
+    check(
+      other && a.id !== other.id && (a.owner || !other.owner),
+      "请选择其他对手或登录",
+      400,
+    );
+    check(
+      !b.focus ||
+        (Array.isArray(b.focus) &&
+          b.focus.length === 2 &&
+          b.focus.every((k) => Number.isInteger(k) && k >= -1 && k <= 5)),
+      "无效配点",
+      400,
+    );
+    check(
+      b.kit == null || (!a.owner && Number.isInteger(b.kit) && kits[b.kit]),
+      "无效试玩技能",
+      400,
+    );
+    check(
+      b.mix === undefined ||
+        (!a.owner &&
+          !b.kit &&
+          Array.isArray(b.mix) &&
+          b.mix.length === 3 &&
+          b.mix.every(
+            (k) => typeof k === "string" && Object.hasOwn(baseDelivery, k),
+          )),
+      "请选择三种合法的试玩攻击方式",
+      400,
+    );
+    check(
+      b.trialEffect === undefined ||
+        (!a.owner &&
+          !b.mix &&
+          !b.kit &&
+          typeof b.trialEffect === "string" &&
+          Object.hasOwn(effects, b.trialEffect)),
+      "仅预设战士试玩可更换技能 1 效果",
+      400,
+    );
+    const pair = [a, other],
+      input = pair.map((f, i) =>
+        specialize(
+          trial(
+            equip(f.versions.at(-1), i ? 0 : b.kit, i ? undefined : b.mix),
+            i ? "" : b.trialEffect,
+          ),
+          a.owner ? undefined : b.focus?.[i],
+        ),
+      ),
+      seed = randomInt(4294967296);
+    input[0] = strategy(input[0], b.plan);
+    const result = simulate(input, seed, true, signal, map);
+    const gap = other.elo - a.elo;
+    const delta = ranked
+      ? Math.round(
+          24 *
+            ((result.winner < 0 ? 0.5 : 1 - result.winner) -
+              1 / (1 + 10 ** ((other.elo - a.elo) / 400))),
+        )
+      : 0;
+    if (ranked) {
+      a.elo += delta;
+      other.elo -= delta;
+    }
+    const summary = {
+      id: randomUUID(),
+      ids: pair.map((f) => f.id),
+      versions: pair.map((f) => f.versions.length),
+      map,
+      names: result.input.map((c) => c.name),
+      winner: result.winner,
+      at: Date.now(),
+      gained: [[], []] as string[][],
+      mode: signal
+        ? "异象试炼 · " + omens[signal][0] + " · 非排位"
+        : ranked
+          ? "排位赛"
+          : !other.owner
+            ? "机器人训练赛 · 非排位"
+            : "指定挑战 · 非排位",
+      delta,
+    };
+    if (ranked) {
+      const match = { ...summary, ...result };
+      summary.gained = pair.map((f, i) => {
+        const rival = f.career?.rivals?.[pair[1 - i].id];
+        if (
+          rival?.day === new Date(summary.at).toISOString().slice(0, 10) &&
+          rival.count >= 5
+        )
+          return [];
+        return award(f, pair[1 - i], match, i, i ? -gap : gap, summary.at);
+      });
+      other.inbox = [
+        {
+          id: summary.id,
+          vs: summary.names[0],
+          delta: -delta,
+          winner: summary.winner,
+          gained: summary.gained[1],
+        },
+        ...(other.inbox ?? []),
+      ].slice(0, 30);
+    }
+    if (a.owner) s.history.unshift(summary);
+    return { ...summary, ...result };
+  },
+);
+get("matches/:id/replay", ({ m }) => m);
+get("matches/:id/report", ({ m }) => ({
+  ...m.report,
+  counts: labeledCounts(m),
+  input: readableInput(m),
+  ids: m.ids,
+  versions: m.versions,
+  map: m.map,
+  winner: m.winner,
+  hp: m.hp,
+  t: m.t,
+}));
+get("matches/:id", ({ m }) => {
+  const { frames, events, report, ...info } = m;
+  return info;
+});
+app.get("/openapi.json", () => ({
+  openapi: "3.1.0",
+  info: { title: "Agent Brawl", version: "1" },
+  components: {
+    securitySchemes: { bearer: { type: "http", scheme: "bearer" } },
+  },
+  security: [{ bearer: [] }, {}],
+  paths: routes,
+}));
+app.get("/art.md", (_, res) =>
+  res.type("text/plain; charset=utf-8").send(readFileSync("art.md")),
+);
+app.get("/skill.md", (_, res) =>
+  res.type("text/plain; charset=utf-8").send(readFileSync("skill.md")),
+);
+if (existsSync("dist")) await app.register(serve, { root: resolve("dist") });
+if (!test)
+  await app.listen({
+    port: Number(env.PORT || 3210),
+    host: prod ? "0.0.0.0" : "127.0.0.1",
+  });
+export default app;

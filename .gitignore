@@ -1,0 +1,14 @@
+node_modules
+dist
+.local
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.sql
+*.dump
+.npmrc
+*.log
+*.png

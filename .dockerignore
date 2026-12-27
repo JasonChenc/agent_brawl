@@ -1,0 +1,13 @@
+node_modules
+dist
+.local
+.env*
+.git
+.npmrc
+*.pem
+*.key
+*.p12
+*.sql
+*.dump
+*.png
+*.log
