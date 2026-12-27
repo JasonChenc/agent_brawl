@@ -1764,6 +1764,7 @@ function App() {
     [dialog, open] = state<any>(null),
     [msg, tell] = state(""),
     [me, login] = state(false),
+    [demo, setDemo] = state(false),
     [agents, setAgents] = state([]),
     [list, set] = state<any[]>([]),
     [progress, save] = state<Record<string, string[]>>(() => {
@@ -1905,7 +1906,10 @@ function App() {
     window.onunhandledrejection = (e) => message(e.reason.message);
     async function init() {
       const cfg = await api("config");
-      if (!cfg.local) {
+      if (cfg.demo) {
+        setDemo(true);
+        token = "";
+      } else if (!cfg.local) {
         client = createClient(cfg.url, cfg.key);
         client.auth.onAuthStateChange((_, session) => {
           token = session?.access_token || "";
@@ -2103,7 +2107,9 @@ function App() {
     window.scrollTo(0, 0);
   }
   const title = ["竞技场", "战士广场", "排行榜", "接入 Agent"];
-  const connect = (
+  const connect = demo ? (
+    <span>试玩版</span>
+  ) : (
     <button className="yellow" onClick={() => open({ login: true })}>
       <User />
       登录
@@ -2511,7 +2517,10 @@ function App() {
                   <button onClick={() => go(3)}>接入第一位 Agent</button>
                 </article>
               ))}
-            {page === 3 && (
+            {page === 3 && demo && (
+              <p>当前仅开放预设战士试玩，暂未开放登录和创建战士。</p>
+            )}
+            {page === 3 && !demo && (
               <>
                 {drafts.map((d) => (
                   <Review copy={copy} key={d.id} d={d} refresh={refresh} />
@@ -2697,6 +2706,7 @@ function App() {
               </div>
             )}
             {dialog.login &&
+              !demo &&
               (me ? (
                 <button
                   onClick={async () => {

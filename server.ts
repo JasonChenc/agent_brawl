@@ -43,6 +43,7 @@ import {
 } from "./engine";
 const env = process.env,
   prod = env.NODE_ENV === "production",
+  demo = prod && env.BRAWL_DEMO === "1",
   test = env.TEST_LOCAL === "1" && !prod;
 const url = env.SUPABASE_URL,
   key = env.SUPABASE_ANON_KEY;
@@ -55,7 +56,9 @@ const db = test
     ? new PrismaClient()
     : null;
 
-if (prod && (!auth || !db))
+if (demo && (url || key || db))
+  throw Error("Use the full stack for persistent accounts");
+if (prod && !demo && (!auth || !db))
   throw Error("Production requires database and Supabase");
 const app = Fastify({ bodyLimit: 262144 });
 app.addHook("onClose", async () => {
@@ -64,7 +67,7 @@ app.addHook("onClose", async () => {
 const digest = (s: string) => createHash("sha256").update(s).digest("hex");
 const initial = { fighters: [], codes: [], agents: [], history: [] };
 let memory: any = initial;
-if (!test && !db) mkdirSync(".local", { recursive: true });
+if (!demo && !test && !db) mkdirSync(".local", { recursive: true });
 function file(id: string) {
   return ".local/" + digest(id) + ".json";
 }
@@ -97,11 +100,17 @@ async function run(mut: boolean, fn: (s: any) => any) {
       }
       return out;
     });
-  const s = structuredClone(test ? memory : (read("state") ?? initial)),
+  const s = structuredClone(test || demo ? memory : (read("state") ?? initial)),
     out = fn(s);
   if (mut) {
-    if (out.frames) test ? replays.set(out.id, out) : write(out.id, out);
-    if (test) memory = s;
+    if (out.frames) {
+      if (demo || test) {
+        replays.set(out.id, out);
+        if (demo && replays.size > 50)
+          replays.delete(replays.keys().next().value);
+      } else write(out.id, out);
+    }
+    if (test || demo) memory = s;
     else write("state", s);
   }
   return out;
@@ -163,7 +172,7 @@ function route(method: "GET" | "POST", path: string, handler: any, body?: any) {
         check(/^[a-f0-9-]{36}$/.test(args.id), "无效对局", 404);
         const m = db
           ? (await db.recordKV.findUnique({ where: { id: args.id } }))?.data
-          : test
+          : test || demo
             ? replays.get(args.id)
             : read(args.id);
         check(m, "对局不存在", 404);
@@ -203,7 +212,7 @@ const post = (p: string, properties: any, h: any) =>
     properties === schema ? schema : { type: "object", properties },
   );
 const get = (p: string, h: any) => route("GET", p, h);
-get("config", () => ({ url, key, local: !auth }));
+get("config", () => ({ url, key, local: !auth && !prod, demo }));
 get("catalog", () => {
   const { attacks, effect: costs, ...rest } = catalog;
   return {
