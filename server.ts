@@ -229,12 +229,27 @@ function route(method: "GET" | "POST", path: string, handler: any, body?: any) {
               entry.score += i ? h.delta : -h.delta;
             });
           }
+        for (const f of s.fighters)
+          if (!f.botWins)
+            f.botWins = [
+              ...new Set(
+                s.history
+                  .filter(
+                    (h) =>
+                      h.ids[0] === f.id &&
+                      h.winner === 0 &&
+                      /^bot[0-5]$/.test(h.ids[1]),
+                  )
+                  .map((h) => h.ids[1]),
+              ),
+            ];
         const list = s.fighters.map((f: any) => ({
           id: f.id,
           elo: f.elo,
           rank: rank(f.elo),
           unlockedTier: f.unlockedTier,
           outfit: f.outfit ?? -1,
+          botWins: f.botWins,
           pins: f.career?.pins ?? [],
           title: f.career?.title ?? "",
           style: f.career?.style,
@@ -265,7 +280,34 @@ const mail = !!(
   env.SMTP_PASS &&
   env.SMTP_FROM
 );
-get("config", ({ user }) => ({
+function publicName(a: {
+  id: string;
+  username: string;
+  nickname?: string;
+  providerName?: string;
+}) {
+  return (
+    a.nickname ||
+    (a.username.startsWith("github:")
+      ? a.providerName
+      : !a.username.includes(":")
+        ? a.username
+        : null) ||
+    "玩家" + digest(a.id).slice(0, 6)
+  );
+}
+async function creators(fighters: any[]) {
+  const ids = [...new Set(fighters.map((f) => f.owner as string))];
+  if (!db || test)
+    return new Map(ids.map((id) => [id, id === "local" ? "本地用户" : id]));
+  const rows = await db.account.findMany({
+    where: { id: { in: ids } },
+    select: { id: true, username: true, nickname: true, providerName: true },
+  });
+  return new Map(rows.map((a) => [a.id, publicName(a)]));
+}
+get("config", async ({ user }) => ({
+  displayName: user ? (await creators([{ owner: user }])).get(user) : undefined,
   mail,
   providers,
   site: providers.length ? env.SITE_URL : undefined,
@@ -348,8 +390,26 @@ if (db && !test) {
   }
   app.get("/api/v1/auth/account", async (req, res) => {
     res.header("Cache-Control", "no-store");
-    const { username, email } = await account(req.headers.cookie);
-    return { username, email };
+    const a = await account(req.headers.cookie);
+    return {
+      username: a.username,
+      email: a.email,
+      providerName: a.providerName,
+      displayName: publicName(a),
+    };
+  });
+  app.post("/api/v1/auth/nickname", { bodyLimit: 1024 }, async (req) => {
+    const a = await account(req.headers.cookie);
+    const raw = (req.body as any)?.nickname;
+    const nickname =
+      typeof raw === "string" ? raw.normalize("NFKC").trim() : "";
+    check(
+      /^[\p{L}\p{N}_-][\p{L}\p{N}\p{M}_ .-]{0,38}$/u.test(nickname),
+      "昵称限 1–39 个文字、数字、空格、点、短横线或下划线",
+      400,
+    );
+    await db.account.update({ where: { id: a.id }, data: { nickname } });
+    return { ok: true };
   });
   for (const action of ["bind", "verify", "forgot", "backup"]) {
     app.post(
@@ -660,11 +720,20 @@ get("rules", () => ({
   arenas,
 }));
 get("fighters", ({ list }) => list);
-get("leaderboard", ({ list }) => list.sort((a, b) => b.elo - a.elo));
-get("fighters/:id", ({ fighter, id, s }) => {
+get("leaderboard", async ({ list, s }) => {
+  const names = await creators(s.fighters);
+  return list
+    .map((x, i) => ({
+      ...x,
+      creator: names.get(s.fighters[i].owner) ?? "玩家",
+    }))
+    .sort((a, b) => b.elo - a.elo);
+});
+get("fighters/:id", async ({ fighter, id, s }) => {
   const f = fighter(id);
   check(f, "找不到战士", 404);
   return {
+    creator: (await creators([f])).get(f.owner) ?? "玩家",
     career: career(f),
     versions: f.versions,
     history: s.history.filter((h) => h.ids.includes(id)),
@@ -677,7 +746,9 @@ post(
     const f = fighter(id);
     check(user && f?.owner === user);
     check(
-      Number.isInteger(b.tier) && b.tier >= -1 && b.tier <= f.unlockedTier,
+      Number.isInteger(b.tier) &&
+        b.tier >= -1 &&
+        (b.tier <= f.unlockedTier || (b.tier === 8 && f.botWins.length === 6)),
       "尚未解锁该外观",
       400,
     );
@@ -1365,6 +1436,13 @@ post(
         ...(other.inbox ?? []),
       ].slice(0, 30);
     }
+    if (
+      a.owner &&
+      !other.owner &&
+      result.winner === 0 &&
+      !a.botWins.includes(other.id)
+    )
+      a.botWins.push(other.id);
     if (a.owner) s.history.unshift(summary);
     return { ...summary, ...result };
   },

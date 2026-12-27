@@ -133,10 +133,37 @@ function AccountForm({ member = false }) {
   if (mode === "account")
     return (
       <div className="grid gap-3">
-        <h2>账户安全</h2>
+        <h2>我的账户</h2>
+        {user.displayName && (
+          <form
+            className="grid gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              submit("nickname", {
+                nickname: new FormData(e.currentTarget).get("nickname"),
+              });
+            }}
+          >
+            <label>
+              公开昵称
+              <input
+                className="block w-full mt-2 rounded-lg bg-black/30 p-3 text-white"
+                name="nickname"
+                required
+                maxLength={39}
+                defaultValue={user.displayName}
+              />
+            </label>
+            <small>会显示在你创建的所有战士旁边</small>
+            <button disabled={busy}>保存昵称</button>
+          </form>
+        )}
         {user.username &&
           (user.username.includes(":") ? (
-            <p>使用第三方账号管理登录</p>
+            <p>
+              {user.username.startsWith("github:") ? "GitHub" : "Google"} ·{" "}
+              {user.providerName || "重新登录同步名称"}
+            </p>
           ) : (
             <>
               <b>{user.username}</b>
@@ -290,14 +317,15 @@ function AccountForm({ member = false }) {
 const bots = presets.map((config, i) => ({ config, id: "bot" + i }));
 function RankGallery({ fighter, create = null, item, equip }) {
   const high = item?.unlockedTier ?? -1;
+  const wins = item?.botWins ?? [];
   const worn = item?.outfit ?? -1;
-  const [tier, preview] = state(worn >= 0 ? worn : high >= 0 ? high : 7);
+  const [tier, preview] = state(worn >= 0 ? worn : high >= 0 ? high : 8);
   return (
     <div className="wingPreview">
-      <h2>排位外观</h2>
+      <h2>战士外观</h2>
       <WingedAvatar f={fighter} tier={tier} />
       <b style={{ color: tones[tier] }}>
-        {ranks[tier]} · {regalia[tier]}
+        {ranks[tier] ?? "擂台挑战"} · {regalia[tier]}
       </b>
       <div
         style={{
@@ -306,6 +334,17 @@ function RankGallery({ fighter, create = null, item, equip }) {
           margin: "14px 0",
         }}
       >
+        <button
+          style={{
+            gridColumn: "1/-1",
+            color: tones[8],
+            outline: tier === 8 ? "1px solid currentColor" : "none",
+          }}
+          aria-pressed={tier === 8}
+          onClick={() => preview(8)}
+        >
+          苍穹光翼 {worn === 8 ? "✓" : wins.length + "/6"}
+        </button>
         {ranks.map((name, i) => (
           <button
             key={name}
@@ -323,20 +362,34 @@ function RankGallery({ fighter, create = null, item, equip }) {
         ))}
       </div>
       <small>
-        {tier <= high
-          ? tier === worn
-            ? "已佩戴"
-            : "已解锁"
-          : "自创战士完成排位赛" +
-            (tier > 0 ? "，结算达到 " + thresholds[tier - 1] + " 分" : "") +
-            " 即可解锁"}
+        {tier === 8
+          ? wins.length === 6
+            ? "已解锁"
+            : "用同一名自创战士击败六名预设对手，无需连胜"
+          : tier <= high
+            ? tier === worn
+              ? "已佩戴"
+              : "已解锁"
+            : tier === 1 && high < 0
+              ? "完成首场排位，结算分 ≥ 900 即可解锁青铜和黑铁"
+              : "自创战士完成排位赛" +
+                (tier > 0 ? "，结算达到 " + thresholds[tier - 1] + " 分" : "") +
+                " 即可解锁"}
       </small>
       {item?.mine && (
         <>
           <small>
-            当前 {item.elo} 分 · 已解锁 {high + 1}/8 · 掉段保留
+            {tier === 8
+              ? "擂台挑战 · 无需排位"
+              : high < 0
+                ? "初始 " + item.elo + " 分 · 首场排位结算后发放外观"
+                : "当前 " +
+                  item.elo +
+                  " 分 · 已解锁 " +
+                  (high + 1) +
+                  "/8 · 掉段保留"}
           </small>
-          {tier <= high && (
+          {(tier <= high || (tier === 8 && wins.length === 6)) && (
             <button
               className="yellow"
               onClick={() => equip(item, tier === worn ? -1 : tier)}
@@ -622,7 +675,8 @@ function Stage({ suspended, m, open, copy, play, finish, next }) {
             (tier, i) =>
               tier >= 0 && (
                 <p key={i} style={{ color: tones[tier] }}>
-                  {m.input[i].name} 解锁了 {ranks[tier]} · {regalia[tier]}
+                  {m.input[i].name} 解锁了 {ranks[tier] ?? "擂台挑战"} ·{" "}
+                  {regalia[tier]}
                 </p>
               ),
           )}
@@ -1330,7 +1384,14 @@ function Detail({ f, item, refresh, edit, sync, wing }) {
             <Avatar f={f} size={180} />
           )}
         </div>
-        <h2>{f.name}</h2>
+        <h2>
+          {f.name}
+          {item?.creator && (
+            <small className="block truncate max-w-36" title={item.creator}>
+              创建者 · {item.creator}
+            </small>
+          )}
+        </h2>
         <div>
           {weapons[f.weapon]}　·　{guardStyles[f.guardStyle ?? "balanced"][0]}型
         </div>
@@ -2117,6 +2178,9 @@ function App() {
               {x.mine ? "已拥有" : x.v ? "玩家创建" : "系统预设"}
             </small>
           )}
+          {x.creator && (
+            <small className="block break-all">创建者 · {x.creator}</small>
+          )}{" "}
           <p>
             {x.v
               ? schemeName(x.v) +
@@ -2248,7 +2312,9 @@ function App() {
           {me ? (
             <button onClick={() => open({ login: true })}>
               <User />
-              {localMode ? "本地用户" : "账户"}
+              <span className="truncate max-w-28">
+                {localMode ? "本地用户" : authOptions.displayName || "账户"}
+              </span>
             </button>
           ) : (
             connect
@@ -2337,7 +2403,7 @@ function App() {
                   className="wingReward"
                   onClick={() => open({ gallery: true })}
                 >
-                  <span aria-hidden="true">✦</span> 排位外观
+                  <span aria-hidden="true">✦</span> 战士外观
                   <small>
                     {active.mine
                       ? active.outfit >= 0

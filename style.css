@@ -2489,3 +2489,9 @@ nav > .yellow {
 .sheetBody .wingPreview .wingPortrait {
   width: min(180px, 60%);
 }
+
+@media(max-width: 700px){
+ .codexCard .portrait {padding-block:6px}
+ .codexCard .portrait small {letter-spacing:0}
+ .codexCard .sheetBody {padding-block:6px}
+}

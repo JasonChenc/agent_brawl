@@ -1,3 +1,4 @@
+import { lightWings } from "./pixel";
 export const regalia = [
   "铁星余烬",
   "熔铜印",
@@ -7,6 +8,7 @@ export const regalia = [
   "冰晶羽阵",
   "紫夜星环",
   "日蚀王冠",
+  "苍穹光翼",
 ];
 export const tones = [
   "#93a1bf",
@@ -17,8 +19,10 @@ export const tones = [
   "#69bfff",
   "#c782ff",
   "#ffcd54",
+  "#70beff",
 ];
 export function rankArt(c: CanvasRenderingContext2D, t: number, time: number) {
+  if (t === 8) return lightWings(c, time * 30);
   const tone = tones[t];
   c.save();
   c.strokeStyle = c.shadowColor = c.fillStyle = tone;

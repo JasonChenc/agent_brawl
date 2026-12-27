@@ -91,14 +91,23 @@ export function oauth(
             signal: AbortSignal.timeout(10000),
           },
         );
-        const id = (await profile.json())[github ? "id" : "sub"];
+        const info = await profile.json();
+        const id = info[github ? "id" : "sub"];
+        const raw = github ? info.login : info.name;
+        const providerName =
+          typeof raw === "string"
+            ? raw
+                .replace(/[\p{C}]/gu, "")
+                .trim()
+                .slice(0, 80)
+            : undefined;
         if (!profile.ok || !id) throw Error();
         // The colon is reserved and cannot occur in a local username.
         const username = p + ":" + id;
         const account = await db.account.upsert({
           where: { username },
-          update: {},
-          create: { username, salt: "", passwordHash: "" },
+          update: { providerName },
+          create: { username, providerName, salt: "", passwordHash: "" },
         });
         res.header("Set-Cookie", await login(account.id, cookie));
         return res.redirect("/");
