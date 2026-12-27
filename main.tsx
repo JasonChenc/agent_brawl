@@ -1,10 +1,11 @@
+import { regalia, tones, rankArt } from "./rankArt";
 import { schemeName } from "./controls";
 import { readableInput, labeledCounts } from "./analysis-data";
 import { skyline } from "./skyline";
 import { arenas } from "./maps";
 import { skillLabels, actionLabel } from "./controls";
 import { Glory, Medal } from "./Glory";
-import { badge, ranks } from "./career";
+import { badge, ranks, thresholds } from "./career";
 import { plans, omens } from "./arena";
 import { unlock, getSound, setSound, silence } from "./sound";
 import { Tactics, conditions } from "./Tactics";
@@ -42,7 +43,7 @@ import {
   BarChart3,
 } from "lucide-react";
 import { mount, sprite } from "./art";
-import { lightWings, tips, aura } from "./pixel";
+import { tips, aura } from "./pixel";
 import {
   basicNames,
   catalog,
@@ -287,105 +288,13 @@ function AccountForm({ member = false }) {
   );
 }
 const bots = presets.map((config, i) => ({ config, id: "bot" + i }));
-const regalia = [
-  "铁星余烬",
-  "熔铜印",
-  "银月刃",
-  "烈阳羽",
-  "极光双翼",
-  "冰晶羽阵",
-  "紫夜星环",
-  "日蚀王冠",
-];
-const tones = [
-  "#93a1bf",
-  "#ef9051",
-  "#d6eeff",
-  "#ffc340",
-  "#46ffdc",
-  "#69bfff",
-  "#c782ff",
-  "#ffcd54",
-];
-function rankArt(c: CanvasRenderingContext2D, t: number, time: number) {
-  const tone = tones[t];
-  c.save();
-  c.strokeStyle = c.shadowColor = c.fillStyle = tone;
-  c.shadowBlur = 6;
-  c.lineWidth = 1.3;
-  c.beginPath();
-  c.ellipse(0, 42, 35 + t * 3, 6, 0, 0, Math.PI * 2);
-  c.stroke();
-  if (t >= 6) {
-    c.save();
-    c.translate(0, -15);
-    c.rotate(time * 0.3);
-    for (const radius of [48, 53]) {
-      c.beginPath();
-      c.arc(0, 0, radius, 0, Math.PI * 2);
-      c.stroke();
-    }
-    for (let i = 0; i < 24; i++) {
-      c.rotate(Math.PI / 12);
-      c.fillRect(49, -1, i % 3 ? 3 : 10, 2);
-    }
-    c.restore();
-  }
-  for (const sign of [-1, 1]) {
-    c.save();
-    c.scale(sign, 1);
-    for (let j = 0; j < t - 1; j++) {
-      const x = 35 + t * 6 + Math.sin(j * 0.9) * 10 - j * 2;
-      const y = -10 - t * 9 + j * 17 + Math.sin(time * 2 + j * 0.45) * 4;
-      const gradient = c.createLinearGradient(14, 0, x, y);
-      gradient.addColorStop(0, "#191734");
-      gradient.addColorStop(0.55, t === 7 ? "#ff4926" : tone);
-      gradient.addColorStop(1, "#fff");
-      c.fillStyle = gradient;
-      c.beginPath();
-      c.moveTo(7, 9);
-      c.quadraticCurveTo(x * 0.75, y * 0.3 + 10, x, y);
-      c.lineTo(x * 0.62, y * 0.56 - 5);
-      c.lineTo(x * 0.7, y * 0.65 - 8);
-      c.closePath();
-      c.fill();
-      c.stroke();
-    }
-    c.restore();
-  }
-  for (let j = 0; j < 5 + t * 5; j++) {
-    const a = (j * 0.618 + time * 0.27) % 1;
-    c.globalAlpha = Math.sin(a * Math.PI);
-    c.fillRect(
-      Math.sin(17 * j + a) * (34 + t * 7),
-      40 - a * (48 + t * 10),
-      2,
-      2,
-    );
-  }
-  if (t === 7) {
-    c.globalAlpha = 1;
-    c.fillStyle = "#ffda61";
-    c.beginPath();
-    c.moveTo(-15, -58);
-    c.lineTo(-20, -75);
-    c.lineTo(-8, -66);
-    c.lineTo(0, -82);
-    c.lineTo(8, -66);
-    c.lineTo(20, -75);
-    c.lineTo(15, -58);
-    c.closePath();
-    c.fill();
-    c.fillStyle = "#ff4621";
-    c.fillRect(-3, -68, 6, 7);
-  }
-  c.restore();
-}
-function RankGallery({ fighter, create }) {
-  const [tier, preview] = state(7);
+function RankGallery({ fighter, create = null, item, equip }) {
+  const high = item?.unlockedTier ?? -1;
+  const worn = item?.outfit ?? -1;
+  const [tier, preview] = state(worn >= 0 ? worn : high >= 0 ? high : 7);
   return (
     <div className="wingPreview">
-      <h2>排位外观预览</h2>
+      <h2>排位外观</h2>
       <WingedAvatar f={fighter} tier={tier} />
       <b style={{ color: tones[tier] }}>
         {ranks[tier]} · {regalia[tier]}
@@ -409,10 +318,34 @@ function RankGallery({ fighter, create }) {
             onClick={() => preview(i)}
           >
             {name}
+            {i === worn ? " ✓" : ""}
           </button>
         ))}
       </div>
-      <small>自创战士排位外观设计 · 仅预览，暂未发放</small>
+      <small>
+        {tier <= high
+          ? tier === worn
+            ? "已佩戴"
+            : "已解锁"
+          : "自创战士完成排位赛" +
+            (tier > 0 ? "，结算达到 " + thresholds[tier - 1] + " 分" : "") +
+            " 即可解锁"}
+      </small>
+      {item?.mine && (
+        <>
+          <small>
+            当前 {item.elo} 分 · 已解锁 {high + 1}/8 · 掉段保留
+          </small>
+          {tier <= high && (
+            <button
+              className="yellow"
+              onClick={() => equip(item, tier === worn ? -1 : tier)}
+            >
+              {tier === worn ? "卸下外观" : "佩戴外观"}
+            </button>
+          )}
+        </>
+      )}
       {create && (
         <button className="yellow" onClick={create}>
           创建我的战士
@@ -421,7 +354,7 @@ function RankGallery({ fighter, create }) {
     </div>
   );
 }
-function WingedAvatar({ f, wings = false, tier = -1 }) {
+function WingedAvatar({ f, tier = -1 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   effect(() => {
     const c = ref.current!.getContext("2d")!,
@@ -440,7 +373,6 @@ function WingedAvatar({ f, wings = false, tier = -1 }) {
       c.scale(0.55, 0.78);
       c.imageSmoothingEnabled = true;
       if (tier >= 0) rankArt(c, tier, now / 1000);
-      if (wings) lightWings(c, now * 0.03);
       c.restore();
       c.imageSmoothingEnabled = false;
       c.drawImage(body, 28, 32);
@@ -449,7 +381,7 @@ function WingedAvatar({ f, wings = false, tier = -1 }) {
     }
     draw(0);
     return () => cancelAnimationFrame(id);
-  }, [f, wings, tier]);
+  }, [f, tier]);
   return (
     <div className="wingPortrait">
       <canvas ref={ref} width={384} height={336} />
@@ -686,6 +618,14 @@ function Stage({ suspended, m, open, copy, play, finish, next }) {
             {m.winner < 0 ? "平局" : m.input[m.winner].name + " 获胜"}
           </strong>
           <div className="summaryLine">{insight(m)}</div>
+          {m.newTiers?.map(
+            (tier, i) =>
+              tier >= 0 && (
+                <p key={i} style={{ color: tones[tier] }}>
+                  {m.input[i].name} 解锁了 {ranks[tier]} · {regalia[tier]}
+                </p>
+              ),
+          )}
           {m.gained?.some((g) => g.length > 0) && (
             <small>
               {m.gained
@@ -1384,8 +1324,8 @@ function Detail({ f, item, refresh, edit, sync, wing }) {
             : "ARENA  /  预设战士"}
         </small>
         <div className="effigy">
-          {wing?.on ? (
-            <WingedAvatar f={f} wings />
+          {item?.outfit >= 0 ? (
+            <WingedAvatar f={f} tier={item.outfit} />
           ) : (
             <Avatar f={f} size={180} />
           )}
@@ -1424,23 +1364,7 @@ function Detail({ f, item, refresh, edit, sync, wing }) {
         </div>
         <div ref={pane} className="sheetBody">
           {wing && tab === "外观" && (
-            <div className="wingPreview">
-              <h3>
-                苍穹光翼 · {wing.on ? "已佩戴" : wing.ready ? "已解锁" : "试穿"}
-              </h3>
-              <WingedAvatar f={f} wings />
-              {wing.ready ? (
-                <button className="yellow" onClick={wing.toggle}>
-                  {wing.on ? "卸下光翼" : "佩戴光翼"}
-                </button>
-              ) : (
-                <p>
-                  擂台征服者 · 已击败 {wing.count}/{bots.length} 名预设对手
-                  <br />用{f.name}击败全部预设对手即可解锁。
-                </p>
-              )}
-              <small>进度和佩戴状态保存在本机浏览器</small>
-            </div>
+            <RankGallery fighter={f} item={item} equip={wing} />
           )}
           {tab === "概览" && (
             <>
@@ -2030,32 +1954,11 @@ function App() {
   const wins = rivals
     .filter((x) => victories(active.id).has(x.id))
     .map((x) => x.id);
-  const unlocked = active.mine && wins.length === rivals.length;
-  const [equipped, wear] = state<string[]>(() => {
-    try {
-      const ids = JSON.parse(localStorage.getItem("brawl.wings") || "[]");
-      return Array.isArray(ids) ? ids : [];
-    } catch {
-      return [];
-    }
-  });
-  const hasWings = (id: string) =>
-    !id.startsWith("bot") &&
-    equipped.includes(id) &&
-    bots.every((b) => b.id === id || victories(id).has(b.id));
-  function toggleWings(fighter = active) {
-    if (!fighter.mine || !bots.every((b) => victories(fighter.id).has(b.id)))
-      return;
-    const ids = hasWings(fighter.id)
-      ? equipped.filter((id) => id !== fighter.id)
-      : [...equipped, fighter.id];
-    wear(ids);
-    try {
-      localStorage.setItem("brawl.wings", JSON.stringify(ids));
-    } catch {
-      message("本次佩戴仅在当前页面生效");
-    }
-    if (dialog?.wings) open(null);
+  async function equip(item, tier) {
+    await api("fighters/" + item.id + "/outfit", { tier });
+    await refresh();
+    open(null);
+    message(tier === -1 ? "已卸下外观" : "已佩戴 " + regalia[tier]);
   }
   const q = trial(active.config, mods[active.id]).skills[0];
   const finish = () => {
@@ -2070,12 +1973,6 @@ function App() {
     if (progress[k]?.includes(m.ids[1])) return;
     const updated = { ...progress, [k]: [...(progress[k] ?? []), m.ids[1]] };
     save(updated);
-    if (
-      !unlocked &&
-      k === key &&
-      rivals.every((x) => victories(active.id, updated).has(x.id))
-    )
-      message("达成「擂台征服者」！返回竞技场可佩戴苍穹光翼");
     try {
       localStorage.setItem("brawl.wins", JSON.stringify(updated));
     } catch {}
@@ -2146,7 +2043,7 @@ function App() {
       if (id) {
         const replay = await api("matches/" + id + "/replay");
         if (new URLSearchParams(location.search).get("match") !== id) return;
-        show({ ...replay, wings: replay.ids?.map(hasWings) });
+        show(replay);
         setMap(replay.map ?? 0);
       }
     }
@@ -2183,7 +2080,7 @@ function App() {
     });
     show({
       ...result,
-      wings: result.ids.map(hasWings),
+
       localRun:
         fighter + "@" + (fighter.startsWith("bot") ? 0 : result.versions[0]),
     });
@@ -2372,7 +2269,7 @@ function App() {
                       <div className="contender" key={i}>
                         <WingedAvatar
                           f={config}
-                          wings={hasWings(choices[i].id)}
+                          tier={choices[i].outfit ?? -1}
                         />
                         <strong>{config.name}</strong>
                       </div>
@@ -2405,7 +2302,7 @@ function App() {
                       {mine.length ? (
                         <button onClick={() => play(active.id, null)}>
                           <Shuffle />
-                          匹配对手
+                          排位匹配
                         </button>
                       ) : (
                         <button onClick={() => go(3)}>
@@ -2438,22 +2335,17 @@ function App() {
                 </div>
                 <button
                   className="wingReward"
-                  onClick={() =>
-                    open(active.mine ? { wings: true } : { gallery: true })
-                  }
+                  onClick={() => open({ gallery: true })}
                 >
-                  <span aria-hidden="true">✦</span>{" "}
-                  {active.mine ? "苍穹光翼" : "排位外观"}
+                  <span aria-hidden="true">✦</span> 排位外观
                   <small>
-                    {!active.mine
-                      ? "自创战士专属"
-                      : unlocked
-                        ? hasWings(active.id)
-                          ? "已佩戴"
-                          : "已解锁"
-                        : "擂台奖励 " + wins.length + "/" + rivals.length}
+                    {active.mine
+                      ? active.outfit >= 0
+                        ? regalia[active.outfit]
+                        : "已解锁 " + (active.unlockedTier + 1) + "/8"
+                      : "自创战士专属"}
                   </small>
-                  <b>{!active.mine ? "预览" : unlocked ? "管理" : "试穿"} ›</b>
+                  <b>{active.mine ? "管理" : "预览"} ›</b>
                 </button>
                 <div className="lineup">
                   {roster.map((x) => (
@@ -2815,6 +2707,8 @@ function App() {
             {dialog.gallery && (
               <RankGallery
                 fighter={active.config}
+                item={active}
+                equip={equip}
                 create={
                   mine.length
                     ? null
@@ -2824,38 +2718,6 @@ function App() {
                       }
                 }
               />
-            )}
-            {dialog.wings && (
-              <div className="wingPreview">
-                <h2>苍穹光翼</h2>
-                <button onClick={() => open({ gallery: true })}>
-                  预览排位外观 →
-                </button>
-                <WingedAvatar f={active.config} wings />
-                <b>
-                  {active.config.name} · 擂台征服者 {wins.length}/
-                  {rivals.length}
-                </b>
-                <p>
-                  {unlocked
-                    ? "已解锁，佩戴后在竞技场和战斗中展示。"
-                    : "用同一名战士击败全部预设对手即可解锁，无需连胜。"}
-                </p>
-                {unlocked ? (
-                  <button className="yellow" onClick={() => toggleWings()}>
-                    {hasWings(active.id) ? "卸下光翼" : "佩戴光翼"}
-                  </button>
-                ) : (
-                  rivals
-                    .filter((x) => !wins.includes(x.id))
-                    .map((x) => (
-                      <button key={x.id} onClick={() => play(active.id, x.id)}>
-                        挑战{x.config.name}
-                      </button>
-                    ))
-                )}
-                <small>进度保存在本机浏览器 · 仅改变外观</small>
-              </div>
             )}
             {dialog.battle && (
               <div className="modePick">
@@ -2979,20 +2841,7 @@ function App() {
             )}
             {dialog.f && (
               <Detail
-                wing={
-                  dialog.item?.mine
-                    ? {
-                        on: hasWings(dialog.item.id),
-                        count: bots.filter((b) =>
-                          victories(dialog.item.id).has(b.id),
-                        ).length,
-                        ready: bots.every((b) =>
-                          victories(dialog.item.id).has(b.id),
-                        ),
-                        toggle: () => toggleWings(dialog.item),
-                      }
-                    : null
-                }
+                wing={dialog.item?.mine ? equip : null}
                 sync={refresh}
                 edit={(item) => open({ tactics: item })}
                 {...dialog}

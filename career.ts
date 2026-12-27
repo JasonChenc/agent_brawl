@@ -8,10 +8,9 @@ export const ranks = [
   "大师",
   "传说",
 ];
+export const thresholds = [900, 1000, 1100, 1200, 1350, 1500, 1700];
 export function rank(elo: number) {
-  return ranks[
-    [900, 1000, 1100, 1200, 1350, 1500, 1700].filter((n) => elo >= n).length
-  ];
+  return ranks[thresholds.filter((n) => elo >= n).length];
 }
 export const weaponNames = ["长剑", "法杖", "战斧", "臂炮", "长弓", "匕首"];
 export const badges = [

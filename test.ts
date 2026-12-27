@@ -339,9 +339,19 @@ assert(
     .filter((e) => e.type === "cast" && e.i === 1 && e.j === 3)
     .every((e) => e.reach === 110),
 );
+const outfit = "fighters/" + a.fighter + "/outfit";
+await call(outfit, "one", { tier: 0 }, 400);
 const next = await call("matches", b.token, { fighter: b.fighter });
 assert.deepEqual(next.versions, [1, 2]);
 assert.equal(next.mode, "排位赛");
+assert(next.newTiers.every((t) => t >= 1));
+await call(outfit, "two", { tier: 0 }, 403);
+await call(outfit, "one", { tier: 7 }, 400);
+await call(outfit, "one", { tier: 0 });
+assert.equal(
+  (await call("leaderboard")).find((f) => f.id === a.fighter).outfit,
+  0,
+);
 assert.equal(
   (await call("leaderboard")).reduce((v, f) => v + f.elo, 0),
   2000,

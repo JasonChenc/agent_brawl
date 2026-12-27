@@ -1,9 +1,10 @@
+import { rankArt } from "./rankArt";
 import { arenas, replayObstacles, intercept } from "./maps";
 import { battleAudio, silence } from "./sound";
 import { shapes, areas, flying } from "./attacks";
 import Phaser from "phaser";
 import { colors, sides, bounds } from "./engine";
-import { sheet, sprite, lightWings, aura, tips } from "./pixel";
+import { sheet, sprite, aura, tips } from "./pixel";
 export { sprite };
 import { ground } from "./grounds";
 export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
@@ -408,11 +409,11 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
           const body = swing
             ? arms[i].body[phase < 0.45 ? 0 : 1]
             : sprites[i][pose];
-          if (hp && m.wings?.[i]) {
+          if (hp && m.outfits?.[i] >= 0) {
             c.save();
-            c.translate(-5, -43);
-            c.scale(0.83 + thrust * 0.1, 0.83 + thrust * 0.1);
-            lightWings(c, time + i * 11);
+            c.translate(0, -42);
+            c.scale(0.86, 1);
+            rankArt(c, m.outfits[i], time / 30);
             c.restore();
           }
           c.drawImage(

@@ -306,6 +306,15 @@ try {
     .first()
     .waitFor();
   await a.p.locator("section button").first().click();
+  await a.p.goto(base);
+  await a.p.locator(".wingReward").click();
+  await a.p.getByText("佩戴外观",{exact:true}).click();
+  await a.p.locator(".wingPreview").waitFor({state:"hidden"});
+  await a.p.reload();
+  await a.p.locator(".wingReward").click();
+  await a.p.getByText("卸下外观",{exact:true}).click();
+  await a.p.locator(".wingPreview").waitFor({state:"hidden"});
+  await a.p.getByText("接入 Agent",{exact:true}).click();
   a.p.once("dialog", (d) => d.accept());
   await a.p.getByText("删除角色").click();
   await a.p.getByText("删除角色").waitFor({ state: "hidden" });

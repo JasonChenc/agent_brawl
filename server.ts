@@ -3,7 +3,7 @@ import { oauth, providers } from "./oauth";
 import { readableRules, readableInput, labeledCounts } from "./analysis-data";
 import { skillLabels, skillActions } from "./controls";
 import { arenas } from "./maps";
-import { award, career, candidates, rank } from "./career";
+import { award, career, candidates, ranks, rank } from "./career";
 import { weekly, signals, omens, plans, strategy } from "./arena";
 import { ronin } from "./costume";
 import { parts, artSchema } from "./engine";
@@ -209,10 +209,32 @@ function route(method: "GET" | "POST", path: string, handler: any, body?: any) {
         if (token.startsWith("ab_")) check(agent, "凭据已撤销", 401);
         const owns = (f: any) =>
           !!f && (agent ? agent.id === f.agent : !!user && user === f.owner);
+        // Reconstruct prior post-match scores from newest-first ranked history once.
+        const missing = new Map<string, any>();
+        for (const f of s.fighters)
+          if (f.unlockedTier === undefined) {
+            f.unlockedTier = -1;
+            missing.set(f.id, { f, score: f.elo });
+          }
+        if (missing.size)
+          for (const h of s.history) {
+            if (h.mode !== "排位赛") continue;
+            h.ids.forEach((id, i) => {
+              const entry = missing.get(id);
+              if (!entry) return;
+              entry.f.unlockedTier = Math.max(
+                entry.f.unlockedTier,
+                ranks.indexOf(rank(entry.score)),
+              );
+              entry.score += i ? h.delta : -h.delta;
+            });
+          }
         const list = s.fighters.map((f: any) => ({
           id: f.id,
           elo: f.elo,
           rank: rank(f.elo),
+          unlockedTier: f.unlockedTier,
+          outfit: f.outfit ?? -1,
           pins: f.career?.pins ?? [],
           title: f.career?.title ?? "",
           style: f.career?.style,
@@ -648,6 +670,21 @@ get("fighters/:id", ({ fighter, id, s }) => {
     history: s.history.filter((h) => h.ids.includes(id)),
   };
 });
+post(
+  "fighters/:id/outfit",
+  { tier: { type: "integer" } },
+  ({ user, id, fighter, b }) => {
+    const f = fighter(id);
+    check(user && f?.owner === user);
+    check(
+      Number.isInteger(b.tier) && b.tier >= -1 && b.tier <= f.unlockedTier,
+      "尚未解锁该外观",
+      400,
+    );
+    f.outfit = b.tier;
+    return { outfit: f.outfit };
+  },
+);
 get("arena", () => ({ omens, weekly: weekly(Date.now()), plans }));
 post(
   "fighters/:id/honors",
@@ -1057,6 +1094,7 @@ post(
         agent: a.id,
         id: fid,
         elo: 1000,
+        unlockedTier: -1,
         versions: [config],
       });
     return { id: fid };
@@ -1280,6 +1318,14 @@ post(
       other.elo -= delta;
     }
     const summary = {
+      outfits: pair.map((f) => f.outfit ?? -1),
+      newTiers: pair.map((f) => {
+        if (!ranked) return -1;
+        const tier = ranks.indexOf(rank(f.elo));
+        if (tier <= f.unlockedTier) return -1;
+        f.unlockedTier = tier;
+        return tier;
+      }),
       id: randomUUID(),
       ids: pair.map((f) => f.id),
       versions: pair.map((f) => f.versions.length),
