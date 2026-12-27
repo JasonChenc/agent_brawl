@@ -322,88 +322,94 @@ function RankGallery({ fighter, create = null, item, equip }) {
   const [tier, preview] = state(worn >= 0 ? worn : high >= 0 ? high : 8);
   return (
     <div className="wingPreview">
-      <h2>战士外观</h2>
-      <WingedAvatar f={fighter} tier={tier} />
-      <b style={{ color: tones[tier] }}>
-        {ranks[tier] ?? "擂台挑战"} · {regalia[tier]}
-      </b>
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(4,1fr)",
-          margin: "14px 0",
-        }}
-      >
-        <button
+      <div className="outfitChoices">
+        <h2>战士外观</h2>
+        <WingedAvatar f={fighter} tier={tier} />
+        <b style={{ color: tones[tier] }}>
+          {ranks[tier] ?? "擂台挑战"} · {regalia[tier]}
+        </b>
+        <div
           style={{
-            gridColumn: "1/-1",
-            color: tones[8],
-            outline: tier === 8 ? "1px solid currentColor" : "none",
+            display: "grid",
+            gridTemplateColumns: "repeat(4,1fr)",
+            margin: "14px 0",
           }}
-          aria-pressed={tier === 8}
-          onClick={() => preview(8)}
         >
-          苍穹光翼 {worn === 8 ? "✓" : wins.length + "/6"}
-        </button>
-        {ranks.map((name, i) => (
           <button
-            key={name}
-            aria-pressed={tier === i}
             style={{
-              padding: "8px 2px",
-              color: tones[i],
-              outline: tier === i ? "1px solid currentColor" : "none",
+              gridColumn: "1/-1",
+              color: tones[8],
+              outline: tier === 8 ? "1px solid currentColor" : "none",
             }}
-            onClick={() => preview(i)}
+            aria-pressed={tier === 8}
+            onClick={() => preview(8)}
           >
-            {name}
-            {i === worn ? " ✓" : ""}
+            苍穹光翼 {worn === 8 ? "✓" : wins.length + "/6"}
           </button>
-        ))}
-      </div>
-      <small>
-        {tier === 8
-          ? wins.length === 6
-            ? "已解锁"
-            : "用同一名自创战士击败六名预设对手，无需连胜"
-          : tier <= high
-            ? tier === worn
-              ? "已佩戴"
-              : "已解锁"
-            : tier === 1 && high < 0
-              ? "完成首场排位，结算分 ≥ 900 即可解锁青铜和黑铁"
-              : "自创战士完成排位赛" +
-                (tier > 0 ? "，结算达到 " + thresholds[tier - 1] + " 分" : "") +
-                " 即可解锁"}
-      </small>
-      {item?.mine && (
-        <>
-          <small>
-            {tier === 8
-              ? "擂台挑战 · 无需排位"
-              : high < 0
-                ? "初始 " + item.elo + " 分 · 首场排位结算后发放外观"
-                : "当前 " +
-                  item.elo +
-                  " 分 · 已解锁 " +
-                  (high + 1) +
-                  "/8 · 掉段保留"}
-          </small>
-          {(tier <= high || (tier === 8 && wins.length === 6)) && (
+          {ranks.map((name, i) => (
             <button
-              className="yellow"
-              onClick={() => equip(item, tier === worn ? -1 : tier)}
+              key={name}
+              aria-pressed={tier === i}
+              style={{
+                padding: "8px 2px",
+                color: tones[i],
+                outline: tier === i ? "1px solid currentColor" : "none",
+              }}
+              onClick={() => preview(i)}
             >
-              {tier === worn ? "卸下外观" : "佩戴外观"}
+              {name}
+              {i === worn ? " ✓" : ""}
             </button>
-          )}
-        </>
-      )}
-      {create && (
-        <button className="yellow" onClick={create}>
-          创建我的战士
-        </button>
-      )}
+          ))}
+        </div>
+      </div>
+      <div className="outfitActions">
+        <small>
+          {tier === 8
+            ? wins.length === 6
+              ? "已解锁"
+              : "用同一名自创战士击败六名预设对手，无需连胜"
+            : tier <= high
+              ? tier === worn
+                ? "已佩戴"
+                : "已解锁"
+              : tier === 1 && high < 0
+                ? "完成首场排位，结算分 ≥ 900 即可解锁青铜和黑铁"
+                : "自创战士完成排位赛" +
+                  (tier > 0
+                    ? "，结算达到 " + thresholds[tier - 1] + " 分"
+                    : "") +
+                  " 即可解锁"}
+        </small>
+        {item?.mine && (
+          <>
+            <small>
+              {tier === 8
+                ? "擂台挑战 · 无需排位"
+                : high < 0
+                  ? "初始 " + item.elo + " 分 · 首场排位结算后发放外观"
+                  : "当前 " +
+                    item.elo +
+                    " 分 · 已解锁 " +
+                    (high + 1) +
+                    "/8 · 掉段保留"}
+            </small>
+            {(tier <= high || (tier === 8 && wins.length === 6)) && (
+              <button
+                className="yellow"
+                onClick={() => equip(item, tier === worn ? -1 : tier)}
+              >
+                {tier === worn ? "卸下外观" : "佩戴外观"}
+              </button>
+            )}
+          </>
+        )}
+        {create && (
+          <button className="yellow" onClick={create}>
+            创建我的战士
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -1397,8 +1403,7 @@ function Detail({ f, item, refresh, edit, sync, wing }) {
         </div>
         {career && (
           <div className="regalia">
-            {career.rank} ·{" "}
-            {badge(career.title)?.name || career.style || "初登擂台"}
+            {career.rank} · {career.style || "初登擂台"}
             <div>
               {career.pins.map((id) => (
                 <Medal key={id} id={id} />
@@ -2017,8 +2022,12 @@ function App() {
     .map((x) => x.id);
   async function equip(item, tier) {
     await api("fighters/" + item.id + "/outfit", { tier });
+    open((current) =>
+      current?.item?.id === item.id
+        ? { ...current, item: { ...current.item, outfit: tier } }
+        : current,
+    );
     await refresh();
-    open(null);
     message(tier === -1 ? "已卸下外观" : "已佩戴 " + regalia[tier]);
   }
   const q = trial(active.config, mods[active.id]).skills[0];
@@ -2191,7 +2200,6 @@ function App() {
                 (x.style ? " · " + x.style : "")
               : x.config.bio}
           </p>
-          {x.title && <b>「{badge(x.title)?.name}」</b>}
           {x.pins?.map((id) => (
             <Medal id={id} key={id} />
           ))}

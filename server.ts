@@ -733,6 +733,7 @@ get("fighters/:id", async ({ fighter, id, s }) => {
   const f = fighter(id);
   check(f, "找不到战士", 404);
   return {
+    unlockedTier:f.unlockedTier, outfit:f.outfit??-1, botWins:f.botWins,
     creator: (await creators([f])).get(f.owner) ?? "玩家",
     career: career(f),
     versions: f.versions,

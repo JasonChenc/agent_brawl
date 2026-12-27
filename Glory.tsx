@@ -41,7 +41,8 @@ export function Medal({ id }) {
   );
 }
 export function Glory({ item, api, refresh, tab, c, set }) {
-  const [page, turn] = useState(0),
+  const [only, filter] = useState(false),
+    [page, turn] = useState(0),
     [scores, result] = useState<any[]>([]),
     [plan, choose] = useState("default"),
     [busy, wait] = useState(false);
@@ -50,10 +51,14 @@ export function Glory({ item, api, refresh, tab, c, set }) {
     (a, b) => b[1].games - a[1].games,
   )[0];
   const earned = badges.filter((b) => c.earned[b.id]);
-  async function wear(pins, title) {
+  const groups = badges.filter(
+    (b) => !b.tier && (!only || earned.some((g) => g.stat === b.stat)),
+  );
+  const pages = Math.ceil(groups.length / 3);
+  async function wear(pins) {
     wait(true);
     try {
-      set(await api(base + "/honors", { pins, title }));
+      set(await api(base + "/honors", { pins, title: "" }));
       refresh();
     } finally {
       wait(false);
@@ -94,53 +99,51 @@ export function Glory({ item, api, refresh, tab, c, set }) {
           <div className="folio vaultHead">
             <b>徽章收藏</b>
             已获 {earned.length} / {badges.length}
-            <button disabled={!page} onClick={() => turn(page - 1)}>
-              上一页
-            </button>
-            {page + 1} / {Math.ceil(badges.length / 9)}
             <button
-              disabled={(page + 1) * 9 >= badges.length}
-              onClick={() => turn(page + 1)}
+              aria-pressed={only}
+              className={only ? "yellow" : ""}
+              onClick={() => {
+                filter(!only);
+                turn(0);
+              }}
             >
-              下一页
+              只看已获得
             </button>
+            {pages > 1 && (
+              <>
+                <button disabled={!page} onClick={() => turn(page - 1)}>
+                  上一页
+                </button>
+                {page + 1} / {pages}
+                <button
+                  disabled={page + 1 >= pages}
+                  onClick={() => turn(page + 1)}
+                >
+                  下一页
+                </button>
+              </>
+            )}
           </div>
           <small className="vaultHint">
             每日 UTC 零点重置 · 同一对手每日前 5 场排位计入进度
           </small>
-          {item.mine && earned.length > 0 && (
-            <label>
-              称号{" "}
-              <select
-                disabled={busy}
-                value={c.title}
-                onChange={(e) => wear(c.pins, e.target.value)}
-              >
-                <option value="">不展示</option>
-                {earned.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+          {only && !earned.length && (
+            <p>尚未获得徽章，参加排位赛可积累进度。</p>
           )}
-          {badges
-            .filter((b) => !b.tier)
-            .slice(page * 3, page * 3 + 3)
-            .map((b) => {
-              const group = badges.filter((g) => g.stat === b.stat);
-              const value = c.stats[b.stat] || 0;
-              const goal = (group.find((g) => !c.earned[g.id]) ?? group[2])
-                .goal;
-              return (
-                <div className="honorRow" key={b.stat}>
-                  <small>
-                    {b.desc}　{value} / {goal}
-                  </small>
-                  <progress value={value} max={goal} />
-                  <div className="honorList">
-                    {group.map((g) => {
+          {groups.slice(page * 3, page * 3 + 3).map((b) => {
+            const group = badges.filter((g) => g.stat === b.stat);
+            const value = c.stats[b.stat] || 0;
+            const goal = (group.find((g) => !c.earned[g.id]) ?? group[2]).goal;
+            return (
+              <div className="honorRow" key={b.stat}>
+                <small>
+                  {b.desc}　{value} / {goal}
+                </small>
+                <progress value={value} max={goal} />
+                <div className="honorList">
+                  {group
+                    .filter((g) => !only || c.earned[g.id])
+                    .map((g) => {
                       const info = c.earned[g.id],
                         on = c.pins.includes(g.id);
                       return (
@@ -167,7 +170,6 @@ export function Glory({ item, api, refresh, tab, c, set }) {
                                       on
                                         ? c.pins.filter((k) => k !== g.id)
                                         : [...c.pins, g.id],
-                                      c.title,
                                     )
                                   }
                                 >
@@ -181,10 +183,10 @@ export function Glory({ item, api, refresh, tab, c, set }) {
                         </div>
                       );
                     })}
-                  </div>
                 </div>
-              );
-            })}
+              </div>
+            );
+          })}
         </>
       )}
       {item.mine && tab === "平行训练场" && (

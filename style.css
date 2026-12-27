@@ -2495,3 +2495,46 @@ nav > .yellow {
  .codexCard .portrait small {letter-spacing:0}
  .codexCard .sheetBody {padding-block:6px}
 }
+
+.sheetBody:has(> .wingPreview) {
+  overflow: hidden;
+  padding: 0;
+}
+.sheetBody .wingPreview {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  height: 100%;
+}
+.sheetBody .outfitChoices {
+  overflow: auto;
+  padding: 0 4%;
+  align-content: center;
+  scrollbar-width: thin;
+}
+.sheetBody .outfitChoices h2 { display: none; }
+.sheetBody .outfitChoices .wingPortrait {
+  width: clamp(90px, 19dvh, 156px);
+  margin: 24px auto 6px;
+}
+.sheetBody .outfitChoices button {
+  margin: 3px;
+  min-height: 36px;
+  padding-block: 6px;
+}
+.sheetBody .outfitActions {
+  display: grid;
+  align-items: center;
+  text-align: left;
+  gap: 3px 12px;
+  padding: 10px 4%;
+  background: #19192e;
+  border-top: 1px solid #383955;
+}
+.sheetBody .outfitActions small { margin: 0; line-height: 1.4; }
+.sheetBody .outfitActions small:first-child { color: #fff; }
+.sheetBody .outfitActions button {
+  grid-area: 1 / 2 / 3;
+  justify-self: end;
+  margin: 0;
+  white-space: nowrap;
+}

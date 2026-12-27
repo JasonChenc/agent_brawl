@@ -291,7 +291,21 @@ try {
   await card.screenshot({ path: "profile-mobile.png", animations: "disabled" });
   assert(await fits());
   await a.p.setViewportSize({ width: 1280, height: 720 });
+  await card.getByText("外观", { exact: true }).click();
+  for (const [width, height] of [[1280,720],[390,844],[375,667]]) {
+    await a.p.setViewportSize({width,height});
+    const action = card.locator(".outfitActions button");
+    await action.waitFor();
+    assert(await action.evaluate(el=>{
+      const r=el.getBoundingClientRect();
+      return r.bottom<=innerHeight && r.top>=0 &&
+        document.elementFromPoint(r.left+r.width/2,r.bottom-3)===el;
+    }));
+  }
+  await a.p.setViewportSize({width:1280,height:720});
   await a.p.getByText(/荣耀殿堂/).click();
+  await card.getByText("只看已获得").click();
+  assert.equal(await card.locator(".locked").count(),0);
   await a.p.getByText("佩戴", { exact: true }).first().click();
   await a.p.getByText("卸下", { exact: true }).first().waitFor();
   await a.p.getByText(/荣耀殿堂/).click();
@@ -309,11 +323,12 @@ try {
   await a.p.goto(base);
   await a.p.locator(".wingReward").click();
   await a.p.getByText("佩戴外观",{exact:true}).click();
-  await a.p.locator(".wingPreview").waitFor({state:"hidden"});
+  await a.p.getByText("卸下外观",{exact:true}).waitFor();
   await a.p.reload();
   await a.p.locator(".wingReward").click();
   await a.p.getByText("卸下外观",{exact:true}).click();
-  await a.p.locator(".wingPreview").waitFor({state:"hidden"});
+  await a.p.getByText("佩戴外观",{exact:true}).waitFor();
+  await a.p.getByLabel("关闭",{exact:true}).click();
   await a.p.getByText("接入 Agent",{exact:true}).click();
   a.p.once("dialog", (d) => d.accept());
   await a.p.getByText("删除角色").click();
