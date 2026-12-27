@@ -68,10 +68,98 @@ async function api(p, b?: any) {
   if (!res.ok) throw Error(data.error);
   return data;
 }
-function AccountForm() {
-  const [register, toggle] = state(false),
-    [error, showError] = state(""),
-    [busy, setBusy] = state(false);
+let authOptions: any = {};
+function AccountForm({ member = false }) {
+  const [mode, go] = state(member ? "account" : "login"),
+    [user, setUser] = state<any>({}),
+    [notice, say] = state(""),
+    [backup, save] = state(""),
+    [busy, wait] = state(false);
+  effect(() => {
+    if (member)
+      api("auth/account")
+        .then(setUser)
+        .catch((e) => say(e.message));
+  }, []);
+  const titles = {
+    login: "登录竞技场",
+    register: "创建账号",
+    reset: "重置密码",
+    change: "修改密码",
+    account: "账户安全",
+    bind: "绑定邮箱",
+    verify: "验证邮箱",
+  };
+  function change(next) {
+    say("");
+    go(next);
+  }
+  async function submit(action, data: any = {}) {
+    if (busy) return;
+    wait(true);
+    say("");
+    try {
+      const result = await api("auth/" + action, {
+        ...data,
+        username: user.username || data.username,
+      });
+      if (result.recovery) save(result.recovery);
+      else if (action === "forgot")
+        say("若已绑定邮箱，验证码将发至该邮箱，10 分钟内有效。");
+      else if (action === "bind") {
+        setUser({ ...user, pending: data.email });
+        change("verify");
+      } else location.reload();
+    } catch (e) {
+      say(e.message);
+    } finally {
+      wait(false);
+    }
+  }
+  if (backup)
+    return (
+      <div className="grid gap-4">
+        <h2>保存一次性恢复码</h2>
+        <p>忘记密码时可用它重置。请保存在安全的地方，旧码已失效。</p>
+        <code className="select-all break-all text-cyan-300">{backup}</code>
+        <button className="yellow" onClick={() => location.reload()}>
+          {["change", "reset"].includes(mode)
+            ? "已保存，重新登录"
+            : "已保存，继续"}
+        </button>
+      </div>
+    );
+  if (mode === "account")
+    return (
+      <div className="grid gap-3">
+        <h2>账户安全</h2>
+        {user.username &&
+          (user.username.includes(":") ? (
+            <p>使用第三方账号管理登录</p>
+          ) : (
+            <>
+              <b>{user.username}</b>
+              {user.email && <p>{user.email}</p>}
+              {authOptions.mail && (
+                <button onClick={() => change("bind")}>
+                  {user.email ? "更换邮箱" : "绑定邮箱"}
+                </button>
+              )}
+              <button onClick={() => change("change")}>修改密码</button>
+              <button
+                disabled={busy}
+                onClick={() => {
+                  if (confirm("生成新恢复码后旧码会失效，继续吗？"))
+                    submit("backup");
+                }}
+              >
+                生成新恢复码
+              </button>
+            </>
+          ))}
+        <p role="status">{notice}</p>
+      </div>
+    );
   if (localMode)
     return (
       <>
@@ -86,66 +174,115 @@ function AccountForm() {
         </button>
       </>
     );
+
+  const field = (name, label, type = "text", auto = "off") => (
+    <label>
+      {label}
+      <input
+        className="block w-full mt-2 rounded-lg bg-black/30 p-3 text-white"
+        name={name}
+        type={type}
+        autoComplete={auto}
+        required
+        minLength={type === "password" ? 8 : 1}
+        maxLength={name === "username" ? 24 : 254}
+      />
+    </label>
+  );
   return (
     <form
-      className="grid gap-4"
-      onSubmit={async (e) => {
+      key={mode}
+      className="grid gap-3"
+      onSubmit={(e) => {
         e.preventDefault();
-        if (busy) return;
-        setBusy(true);
-        showError("");
-        try {
-          await api(
-            register ? "auth/register" : "auth/login",
-            Object.fromEntries(new FormData(e.currentTarget)),
-          );
-          location.reload();
-        } catch (err) {
-          showError(err.message);
-          setBusy(false);
-        }
+        submit(mode, {
+          email: user.pending,
+          ...Object.fromEntries(new FormData(e.currentTarget)),
+        });
       }}
     >
-      <h2>{register ? "创建账号" : "登录竞技场"}</h2>
-      <label>
-        用户名
-        <input
-          className="block w-full mt-2 rounded-lg bg-black/30 p-3 text-white"
-          name="username"
-          autoComplete="username"
-          required
-          minLength={2}
-          maxLength={24}
-          placeholder="2–24 个字符"
-        />
-      </label>
-      <label>
-        密码
-        <input
-          className="block w-full mt-2 rounded-lg bg-black/30 p-3 text-white"
-          name="password"
-          type="password"
-          autoComplete={register ? "new-password" : "current-password"}
-          required
-          minLength={8}
-          maxLength={128}
-          placeholder="至少 8 位"
-        />
-      </label>
-      {error && <p role="alert">{error}</p>}
-      <button disabled={busy} className="yellow">
-        {busy ? "请稍候…" : register ? "注册并登录" : "登录"}
+      <h2>{titles[mode]}</h2>
+      {!member && field("username", "用户名", "text", "username")}
+      {mode === "bind" && field("email", "邮箱地址", "email", "email")}
+      {mode === "verify" && <p>验证码已发至 {user.pending}，10 分钟内有效。</p>}
+      {mode === "reset" && authOptions.mail && (
+        <button
+          disabled={busy}
+          type="button"
+          onClick={(e) =>
+            submit("forgot", {
+              username: new FormData(e.currentTarget.form).get("username"),
+            })
+          }
+        >
+          向绑定邮箱发送验证码
+        </button>
+      )}
+      {["verify", "reset"].includes(mode) &&
+        field(
+          "code",
+          mode === "verify"
+            ? "邮箱验证码"
+            : authOptions.mail
+              ? "邮箱验证码或恢复码"
+              : "一次性恢复码",
+          "text",
+          "one-time-code",
+        )}
+      {mode === "change" &&
+        field("old", "当前密码", "password", "current-password")}
+      {!["verify", "bind"].includes(mode) &&
+        field(
+          "password",
+          mode === "login" ? "密码" : "新密码（至少 8 位）",
+          "password",
+          mode === "login" ? "current-password" : "new-password",
+        )}
+      {notice && <p role="status">{notice}</p>}
+      <button className="yellow" disabled={busy}>
+        {busy
+          ? "请稍候…"
+          : mode === "bind"
+            ? "发送验证码"
+            : mode === "login"
+              ? "登录"
+              : titles[mode]}
       </button>
-      <button
-        disabled={busy}
-        type="button"
-        onClick={() => {
-          toggle(!register);
-          showError("");
-        }}
-      >
-        {register ? "已有账号？去登录" : "没有账号？立即注册"}
-      </button>
+      {mode === "login" ? (
+        <>
+          <div className="flex justify-between">
+            <button type="button" onClick={() => change("reset")}>
+              忘记密码？
+            </button>
+            <button type="button" onClick={() => change("register")}>
+              注册账号
+            </button>
+          </div>
+          {authOptions.providers?.length > 0 && (
+            <>
+              <small>首次使用第三方登录会创建独立账号</small>
+              {authOptions.providers.map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() =>
+                    location.assign(authOptions.site + "/api/v1/auth/" + p)
+                  }
+                >
+                  {p === "github" ? "GitHub" : "Google"} 一键登录
+                </button>
+              ))}
+            </>
+          )}
+        </>
+      ) : (
+        <button
+          type="button"
+          onClick={() => change(member ? "account" : "login")}
+        >
+          返回{member ? "账户" : "登录"}
+        </button>
+      )}
     </form>
   );
 }
@@ -1988,6 +2125,11 @@ function App() {
     window.onunhandledrejection = (e) => message(e.reason.message);
     async function init() {
       const cfg = await api("config");
+      authOptions = cfg;
+      if (new URLSearchParams(location.search).get("oauth") === "failed") {
+        message("第三方登录未完成，请重试");
+        history.replaceState(null, "", "/");
+      }
       if (cfg.demo) {
         setDemo(true);
         token = "";
@@ -2649,27 +2791,7 @@ function App() {
                     </a>
                   </details>
                 </article>
-                {!drafts.length && (
-                  <details className="guide">
-                    <summary>技能树 · 查看 6 种附加效果</summary>
-                    <EffectList />
-                  </details>
-                )}
-
                 {mine.map(row)}
-                {agents.map((id) => (
-                  <article key={id}>
-                    Agent · {id}{" "}
-                    <button
-                      onClick={async () => {
-                        await api("agents/" + id + "/revoke", {});
-                        refresh();
-                      }}
-                    >
-                      撤销凭据
-                    </button>
-                  </article>
-                ))}
               </>
             )}
           </>
@@ -2775,15 +2897,48 @@ function App() {
             {dialog.login &&
               !demo &&
               (me ? (
-                <button
-                  onClick={async () => {
-                    sessionStorage.removeItem("user");
-                    if (!localMode) await api("auth/logout", {});
-                    location.reload();
-                  }}
-                >
-                  退出登录
-                </button>
+                <>
+                  {" "}
+                  {!localMode && <AccountForm member />}
+                  {agents.length > 0 && (
+                    <details className="my-4">
+                      <summary>已连接的 Agent（{agents.length}）</summary>
+                      {agents.map((id, i) => (
+                        <div
+                          className="flex items-center justify-between gap-2"
+                          key={id}
+                        >
+                          <span>
+                            Agent {i + 1} · {id.slice(-6)}
+                          </span>
+                          <button
+                            onClick={async () => {
+                              if (
+                                !confirm(
+                                  "断开后，这个 Agent 将无法继续更新战士，未发布的草稿可能无法继续使用。确认断开？",
+                                )
+                              )
+                                return;
+                              await api("agents/" + id + "/revoke", {});
+                              await refresh();
+                            }}
+                          >
+                            断开连接
+                          </button>
+                        </div>
+                      ))}
+                    </details>
+                  )}
+                  <button
+                    onClick={async () => {
+                      sessionStorage.removeItem("user");
+                      if (!localMode) await api("auth/logout", {});
+                      location.reload();
+                    }}
+                  >
+                    退出登录
+                  </button>
+                </>
               ) : (
                 <AccountForm />
               ))}

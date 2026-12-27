@@ -52,7 +52,7 @@ try {
     await p.goto(base);
     await p.getByText("接入 Agent", { exact: true }).click();
     assert.equal(await p.locator("select").count(), 0);
-    assert.equal(await p.locator(".effectList>div").count(), 6);
+    assert.equal(await p.locator(".effectList>div").count(), 0);
     await p.getByText("一键复制接入提示").click();
     await p.getByText("已复制到剪贴板").waitFor();
     const prompt = await p.evaluate(() => navigator.clipboard.readText());

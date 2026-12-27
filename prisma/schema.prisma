@@ -16,6 +16,10 @@ model Account {
  username String @unique
  salt String
  passwordHash String
+ email String?
+ recovery String?
+ challenge String?
+ expires DateTime?
  sessions Session[]
 }
 

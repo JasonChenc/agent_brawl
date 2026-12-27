@@ -1,3 +1,5 @@
+import nodemailer from "nodemailer";
+import { oauth, providers } from "./oauth";
 import { readableRules, readableInput, labeledCounts } from "./analysis-data";
 import { skillLabels, skillActions } from "./controls";
 import { arenas } from "./maps";
@@ -235,7 +237,16 @@ const post = (p: string, properties: any, h: any) =>
   );
 const get = (p: string, h: any) => route("GET", p, h);
 
+const mail = !!(
+  env.SMTP_HOST &&
+  env.SMTP_USER &&
+  env.SMTP_PASS &&
+  env.SMTP_FROM
+);
 get("config", ({ user }) => ({
+  mail,
+  providers,
+  site: providers.length ? env.SITE_URL : undefined,
   loggedIn: !!user,
   local: test || (!db && !prod),
   demo,
@@ -261,6 +272,35 @@ function cookieValue(value: string) {
   );
 }
 if (db && !test) {
+  async function login(accountId: string, cookie: string) {
+    const value = randomBytes(32).toString("hex");
+    await db.$transaction([
+      db.session.deleteMany({
+        where: {
+          OR: [
+            { expiresAt: { lte: new Date() } },
+            { hash: sessionHash(cookie) },
+          ],
+        },
+      }),
+      db.session.create({
+        data: {
+          hash: digest(value),
+          accountId,
+          expiresAt: new Date(Date.now() + lifetime * 1000),
+        },
+      }),
+    ]);
+    return cookieValue(value);
+  }
+  oauth(app, db, login);
+  const transport = nodemailer.createTransport({
+    host: env.SMTP_HOST,
+    port: Number(env.SMTP_PORT || 587),
+    secure: env.SMTP_PORT === "465",
+    requireTLS: true,
+    auth: { user: env.SMTP_USER, pass: env.SMTP_PASS },
+  });
   const attempts = new Map<string, number>();
   setInterval(() => attempts.clear(), 60000).unref();
   let busy = 0;
@@ -270,7 +310,109 @@ if (db && !test) {
     res.header("Set-Cookie", cookieValue(""));
     return { ok: true };
   });
-  for (const action of ["register", "login"]) {
+
+  function limit(key: string, max: number) {
+    const count = attempts.get(key) || 0;
+    check(count < max, "操作过于频繁，请稍后再试", 429);
+    attempts.set(key, count + 1);
+  }
+  async function account(cookie: string) {
+    const session = await db.session.findFirst({
+      where: { hash: sessionHash(cookie), expiresAt: { gt: new Date() } },
+      include: { account: true },
+    });
+    check(session, "请重新登录", 401);
+    return session.account;
+  }
+  app.get("/api/v1/auth/account", async (req, res) => {
+    res.header("Cache-Control", "no-store");
+    const { username, email } = await account(req.headers.cookie);
+    return { username, email };
+  });
+  for (const action of ["bind", "verify", "forgot", "backup"]) {
+    app.post(
+      "/api/v1/auth/" + action,
+      { bodyLimit: 2048 },
+      async (req, res) => {
+        res.header("Cache-Control", "no-store");
+        const body = req.body as any;
+        const forgot = action === "forgot";
+        const username = String(body?.username || "")
+          .normalize("NFKC")
+          .trim()
+          .toLowerCase();
+        const user = forgot
+          ? await db.account.findUnique({ where: { username } })
+          : await account(req.headers.cookie);
+        limit("action:" + action + ":" + req.ip, 40);
+        limit(
+          action + ":" + (user?.id || username),
+          action === "verify" ? 6 : 2,
+        );
+        if (forgot && !user?.email) return { ok: true };
+        check(user?.passwordHash, "请使用第三方账号登录");
+        if (action === "backup") {
+          const recovery = randomBytes(16).toString("hex");
+          await db.account.update({
+            where: { id: user.id },
+            data: { recovery: digest(recovery) },
+          });
+          return { recovery };
+        }
+        check(mail, "邮件服务未配置", 503);
+        const email = forgot
+          ? user.email
+          : String(body.email || "")
+              .trim()
+              .toLowerCase();
+        check(
+          email.length <= 254 &&
+            /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email),
+          "请填写有效邮箱",
+          400,
+        );
+        if (action === "verify") {
+          const result = await db.account.updateMany({
+            where: {
+              id: user.id,
+              challenge: digest("bind:" + email + ":" + body.code),
+              expires: { gt: new Date() },
+            },
+            data: { email, challenge: null, expires: null },
+          });
+          check(result.count, "验证码错误或已过期", 400);
+          return { ok: true };
+        }
+        limit("send:" + email, 3);
+        const code = randomBytes(5).toString("hex");
+        await db.account.update({
+          where: { id: user.id },
+          data: {
+            challenge: digest(
+              (forgot ? "reset:" : "bind:") + email + ":" + code,
+            ),
+            expires: new Date(Date.now() + 600000),
+          },
+        });
+        const sending = transport.sendMail({
+          from: env.SMTP_FROM,
+          to: email,
+          subject: "Agent Brawl · " + (forgot ? "重置密码" : "绑定邮箱"),
+          text:
+            "验证码 " +
+            code +
+            " ，10 分钟内有效。请勿分享，如非本人操作请忽略。",
+        });
+        if (forgot)
+          void sending.catch(() =>
+            console.error("Reset email delivery failed"),
+          );
+        else await sending;
+        return { ok: true };
+      },
+    );
+  }
+  for (const action of ["register", "login", "reset", "change"]) {
     app.post(
       "/api/v1/auth/" + action,
       { bodyLimit: 2048 },
@@ -306,22 +448,79 @@ if (db && !test) {
         busy++;
         try {
           const existing = await db.account.findUnique({ where: { username } });
-          const salt = existing?.salt ?? randomBytes(16).toString("hex");
-          const key = await new Promise<Buffer>((resolve, reject) =>
-            scrypt(
-              password,
-              salt,
-              64,
-              { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 },
-              (err, result) => (err ? reject(err) : resolve(result)),
-            ),
-          );
+          const changing = action === "reset" || action === "change";
+          const recovery = randomBytes(16).toString("hex");
+          const salt = changing
+            ? randomBytes(16).toString("hex")
+            : (existing?.salt ?? randomBytes(16).toString("hex"));
+          const derive = (password: string, salt: string) =>
+            new Promise<Buffer>((resolve, reject) =>
+              scrypt(
+                password,
+                salt,
+                64,
+                { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 },
+                (err, result) => (err ? reject(err) : resolve(result)),
+              ),
+            );
+          const key = await derive(password, salt);
+          if (changing) {
+            check(existing, "验证失败", 400);
+            let proof: any;
+            if (action === "change") {
+              const current = await account(req.headers.cookie);
+              check(
+                current.id === existing.id &&
+                  typeof body.old === "string" &&
+                  timingSafeEqual(
+                    await derive(body.old, current.salt),
+                    Buffer.from(current.passwordHash, "hex"),
+                  ),
+                "原密码错误",
+                400,
+              );
+              proof = { passwordHash: current.passwordHash };
+            } else {
+              const code = String(body.code || "").trim();
+              proof = {
+                OR: [
+                  { recovery: digest(code) },
+                  {
+                    challenge: digest("reset:" + existing.email + ":" + code),
+                    expires: { gt: new Date() },
+                  },
+                ],
+              };
+            }
+            await db.$transaction(async (tx) => {
+              const result = await tx.account.updateMany({
+                where: { id: existing.id, ...proof },
+                data: {
+                  salt,
+                  passwordHash: key.toString("hex"),
+                  recovery: digest(recovery),
+                  challenge: null,
+                  expires: null,
+                },
+              });
+              check(result.count, "验证码或恢复码无效", 400);
+              await tx.session.deleteMany({
+                where: { accountId: existing.id },
+              });
+            });
+            return { recovery };
+          }
           let accountId: string;
           if (action === "register") {
             try {
               accountId = (
                 await db.account.create({
-                  data: { username, salt, passwordHash: key.toString("hex") },
+                  data: {
+                    username,
+                    salt,
+                    recovery: digest(recovery),
+                    passwordHash: key.toString("hex"),
+                  },
                 })
               ).id;
             } catch (e) {
@@ -337,25 +536,8 @@ if (db && !test) {
             );
             accountId = existing.id;
           }
-          const value = randomBytes(32).toString("hex");
-          await db.$transaction([
-            db.session.deleteMany({
-              where: {
-                OR: [
-                  { expiresAt: { lte: new Date() } },
-                  { hash: sessionHash(req.headers.cookie) },
-                ],
-              },
-            }),
-            db.session.create({
-              data: {
-                hash: digest(value),
-                accountId,
-                expiresAt: new Date(Date.now() + lifetime * 1000),
-              },
-            }),
-          ]);
-          res.header("Set-Cookie", cookieValue(value));
+          res.header("Set-Cookie", await login(accountId, req.headers.cookie));
+          if (action === "register") return { recovery };
           return { ok: true };
         } finally {
           busy--;
