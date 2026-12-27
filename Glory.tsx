@@ -1,3 +1,4 @@
+import { titles } from "./career";
 import { schemeName } from "./controls";
 import React, { useState } from "react";
 import { badges, badge } from "./career";
@@ -55,10 +56,10 @@ export function Glory({ item, api, refresh, tab, c, set }) {
     (b) => !b.tier && (!only || earned.some((g) => g.stat === b.stat)),
   );
   const pages = Math.ceil(groups.length / 3);
-  async function wear(pins) {
+  async function wear(pins, title = c.title) {
     wait(true);
     try {
-      set(await api(base + "/honors", { pins, title: "" }));
+      set(await api(base + "/honors", { pins, title }));
       refresh();
     } finally {
       wait(false);
@@ -96,6 +97,31 @@ export function Glory({ item, api, refresh, tab, c, set }) {
             </p>
           )}
 
+          {item.mine && (
+            <label>
+              战士称号　
+              <select
+                className="max-w-full"
+                value={c.title}
+                disabled={busy || !c.stats.games}
+                onChange={(e) => wear(c.pins, e.target.value)}
+              >
+                <option value="">
+                  {c.stats.games ? "不佩戴称号" : "完成首场排位解锁"}
+                </option>
+                {titles.map((t) => (
+                  <option
+                    key={t.name}
+                    value={t.name}
+                    disabled={!t.ready(c.stats)}
+                  >
+                    {t.name}
+                    {!t.ready(c.stats) ? " · " + t.goal : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <div className="folio vaultHead">
             <b>徽章收藏</b>
             已获 {earned.length} / {badges.length}

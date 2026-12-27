@@ -1,3 +1,4 @@
+import { titles, currentTitle } from "./career";
 import nodemailer from "nodemailer";
 import { oauth, providers } from "./oauth";
 import { readableRules, readableInput, labeledCounts } from "./analysis-data";
@@ -251,7 +252,7 @@ function route(method: "GET" | "POST", path: string, handler: any, body?: any) {
           outfit: f.outfit ?? -1,
           botWins: f.botWins,
           pins: f.career?.pins ?? [],
-          title: f.career?.title ?? "",
+          title: currentTitle(f.career),
           style: f.career?.style,
           ...(owns(f) ? { inbox: f.inbox ?? [] } : {}),
           v: f.versions.length,
@@ -733,7 +734,9 @@ get("fighters/:id", async ({ fighter, id, s }) => {
   const f = fighter(id);
   check(f, "找不到战士", 404);
   return {
-    unlockedTier:f.unlockedTier, outfit:f.outfit??-1, botWins:f.botWins,
+    unlockedTier: f.unlockedTier,
+    outfit: f.outfit ?? -1,
+    botWins: f.botWins,
     creator: (await creators([f])).get(f.owner) ?? "玩家",
     career: career(f),
     versions: f.versions,
@@ -774,7 +777,9 @@ post(
         b.pins.length <= 3 &&
         new Set(b.pins).size === b.pins.length &&
         typeof b.title === "string" &&
-        [...b.pins, ...(b.title ? [b.title] : [])].every(
+        (!b.title ||
+          titles.some((t) => t.name === b.title && t.ready(c.stats))) &&
+        b.pins.every(
           (k) => typeof k === "string" && Object.hasOwn(c.earned, k),
         ),
       "只能佩戴已获得的称号和最多三枚不同徽章",

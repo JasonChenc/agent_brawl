@@ -2538,3 +2538,17 @@ nav > .yellow {
   margin: 0;
   white-space: nowrap;
 }
+
+.botChecklist {
+ grid-column: 1/-1;
+ display:grid;
+ grid-template-columns:repeat(3,minmax(0,1fr));
+ gap:5px;
+ margin:4px;
+ font-size:12px;
+}
+.botChecklist span {background:#24253b;border-radius:6px;padding:6px 2px}
+.botChecklist strong {color:#ffd25c}
+.botChecklist [data-won=true] strong {color:#68eac2}
+@media(max-width:540px){.botChecklist strong{display:block}}
+.wingPreview:has(.botChecklist) .wingPortrait {width:min(145px,18dvh);margin:26px auto 8px}

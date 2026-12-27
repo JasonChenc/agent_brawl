@@ -58,10 +58,34 @@ export function candidates(pool: any[], a: any, history: any[]) {
   const fresh = nearby.filter((f) => !last?.ids.includes(f.id));
   return fresh.length ? fresh : nearby;
 }
+export const titles = [
+  { name: "踏入风暴", goal: "完成 1 场排位", ready: (s) => s.games >= 1 },
+  { name: "破阵先锋", goal: "赢下 2 场排位", ready: (s) => s.wins >= 2 },
+  {
+    name: "逆风执剑者",
+    goal: "击败高出 100 分的对手",
+    ready: (s) => s.underdog >= 1,
+  },
+  {
+    name: "不落壁垒",
+    goal: "精准格挡 15 次且反击 5 次",
+    ready: (s) => s.perfect >= 15 && s.counters >= 5,
+  },
+  { name: "绝境之刃", goal: "残血获胜 2 次", ready: (s) => s.close >= 2 },
+  {
+    name: "风暴主宰",
+    goal: "连胜 5 场且累计获胜 10 场",
+    ready: (s) => s.streak >= 5 && s.wins >= 10,
+  },
+];
+export function currentTitle(c) {
+  return titles.some((t) => t.name === c?.title) ? c.title : "";
+}
 export function career(f: any) {
   const c = f.career ?? { stats: {}, earned: {}, pins: [], title: "" };
   return {
     ...c,
+    title: currentTitle(c),
     rank: rank(f.elo),
     daily:
       c.daily?.day === new Date().toISOString().slice(0, 10)

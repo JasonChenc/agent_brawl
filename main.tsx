@@ -346,6 +346,18 @@ function RankGallery({ fighter, create = null, item, equip }) {
           >
             苍穹光翼 {worn === 8 ? "✓" : wins.length + "/6"}
           </button>
+          {tier === 8 && item?.mine && (
+            <div className="botChecklist">
+              {bots.map(({ id, config }) => {
+                const won = wins.includes(id);
+                return (
+                  <span key={id} data-won={won}>
+                    {config.name} <strong>{won ? "✓ 已击败" : "待挑战"}</strong>
+                  </span>
+                );
+              })}
+            </div>
+          )}
           {ranks.map((name, i) => (
             <button
               key={name}
@@ -1403,7 +1415,7 @@ function Detail({ f, item, refresh, edit, sync, wing }) {
         </div>
         {career && (
           <div className="regalia">
-            {career.rank} · {career.style || "初登擂台"}
+            {career.rank} · {career.title || career.style || "初登擂台"}
             <div>
               {career.pins.map((id) => (
                 <Medal key={id} id={id} />
@@ -2200,6 +2212,7 @@ function App() {
                 (x.style ? " · " + x.style : "")
               : x.config.bio}
           </p>
+          {x.title && <b>「{x.title}」</b>}
           {x.pins?.map((id) => (
             <Medal id={id} key={id} />
           ))}
@@ -2284,7 +2297,7 @@ function App() {
     go(0);
     window.scrollTo(0, 0);
   }
-  const title = ["竞技场", "战士广场", "排行榜", "接入 Agent"];
+  const title = ["竞技场", "战士广场", "排行榜", "接入 Agent", "排位"];
   const connect = demo ? (
     <span>试玩版</span>
   ) : (
@@ -2302,7 +2315,7 @@ function App() {
             AGENT <em>BRAWL</em>
           </button>
           <div className="links">
-            {[Gamepad2, Users, Trophy, Bot].map((Icon, i) => (
+            {[Gamepad2, Users, Trophy, Bot, Swords].map((Icon, i) => (
               <button
                 key={i}
                 className={page === i ? "active" : ""}
@@ -2460,37 +2473,6 @@ function App() {
                 </div>
               </>
             )}
-            {mine
-              .filter((x) => x.inbox?.length)
-              .map((x) => (
-                <details className="glory" key={x.id}>
-                  <summary>
-                    {x.config.name} · 收到 {x.inbox.length} 场排位挑战 ·{" "}
-                    {x.inbox.filter((h) => h.winner === 1).length} 胜 · 净积分{" "}
-                    {x.inbox.reduce((s, h) => s + h.delta, 0)}
-                  </summary>
-                  {x.inbox.map((h) => (
-                    <div key={h.id}>
-                      <a href={"/?match=" + h.id}>
-                        对阵 {h.vs} ·{" "}
-                        {h.winner < 0 ? "平局" : h.winner === 1 ? "胜" : "负"}　
-                        {h.delta} 分 ↗
-                      </a>
-                      {h.gained.map((id) => (
-                        <Medal key={id} id={id} />
-                      ))}
-                    </div>
-                  ))}
-                  <button
-                    onClick={async () => {
-                      await api("fighters/" + x.id + "/read", {});
-                      refresh();
-                    }}
-                  >
-                    标为已读
-                  </button>
-                </details>
-              ))}
             {m.mode !== "待出战" && (
               <Stage
                 suspended={dialog?.battle}
@@ -2664,6 +2646,77 @@ function App() {
         ) : (
           <>
             <h1>{title[page]}</h1>
+            {page === 4 &&
+              ready &&
+              (!me ? (
+                <article>
+                  <p>登录后查看战士的排位挑战。</p>
+                  {connect}
+                </article>
+              ) : !mine.length ? (
+                <button className="yellow" onClick={() => go(3)}>
+                  创建我的战士
+                </button>
+              ) : (
+                <>
+                  {mine.map((x) => (
+                    <article
+                      key={x.id}
+                      className="flex flex-wrap items-center gap-3"
+                    >
+                      <Avatar f={x.config} />
+                      <b>{x.config.name}</b>
+                      <span className="grow">
+                        {x.rank} · {x.elo} 分
+                      </span>
+                      <button onClick={() => detail(x)}>详情</button>
+                      <button
+                        className="yellow"
+                        onClick={() => play(x.id, null)}
+                      >
+                        排位匹配
+                      </button>
+                    </article>
+                  ))}
+                  <h2>收到的挑战</h2>
+                  {!mine.some((x) => x.inbox?.length) && <p>暂无未读挑战</p>}
+                  {mine
+                    .filter((x) => x.inbox?.length)
+                    .map((x) => (
+                      <details className="glory" key={x.id}>
+                        <summary>
+                          {x.config.name} · 收到 {x.inbox.length} 场排位挑战 ·{" "}
+                          {x.inbox.filter((h) => h.winner === 1).length} 胜 ·
+                          净积分 {x.inbox.reduce((s, h) => s + h.delta, 0)}
+                        </summary>
+                        {x.inbox.map((h) => (
+                          <div key={h.id}>
+                            <a href={"/?match=" + h.id}>
+                              对阵 {h.vs} ·{" "}
+                              {h.winner < 0
+                                ? "平局"
+                                : h.winner === 1
+                                  ? "胜"
+                                  : "负"}
+                              　{h.delta} 分 ↗
+                            </a>
+                            {h.gained.map((id) => (
+                              <Medal key={id} id={id} />
+                            ))}
+                          </div>
+                        ))}
+                        <button
+                          onClick={async () => {
+                            await api("fighters/" + x.id + "/read", {});
+                            refresh();
+                          }}
+                        >
+                          标为已读
+                        </button>
+                      </details>
+                    ))}
+                </>
+              ))}
             {page === 1 && ready && (
               <div className="plaza">
                 {mine.length > 0 && (

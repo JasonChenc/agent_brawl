@@ -303,6 +303,8 @@ try {
     }));
   }
   await a.p.setViewportSize({width:1280,height:720});
+  await card.getByText(/苍穹光翼/).last().click();
+  assert.equal(await card.locator(".botChecklist span").count(),6);
   await a.p.getByText(/荣耀殿堂/).click();
   await card.getByText("只看已获得").click();
   assert.equal(await card.locator(".locked").count(),0);
