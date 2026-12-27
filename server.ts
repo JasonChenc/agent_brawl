@@ -8,7 +8,7 @@ import { parts, artSchema } from "./engine";
 import Fastify from "fastify";
 import serve from "@fastify/static";
 import { PrismaClient } from "@prisma/client";
-import { createClient } from "@supabase/supabase-js";
+import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { createHash, randomUUID, randomInt } from "node:crypto";
 import {
   existsSync,
@@ -45,9 +45,6 @@ const env = process.env,
   prod = env.NODE_ENV === "production",
   demo = prod && env.BRAWL_DEMO === "1",
   test = env.TEST_LOCAL === "1" && !prod;
-const url = env.SUPABASE_URL,
-  key = env.SUPABASE_ANON_KEY;
-const auth = url && key && !test ? createClient(url, key) : null;
 const db = test
   ? env.TEST_DB_URL
     ? new PrismaClient({ datasourceUrl: env.TEST_DB_URL })
@@ -56,10 +53,8 @@ const db = test
     ? new PrismaClient()
     : null;
 
-if (demo && (url || key || db))
-  throw Error("Use the full stack for persistent accounts");
-if (prod && !demo && (!auth || !db))
-  throw Error("Production requires database and Supabase");
+if (demo && db) throw Error("Use the full stack for persistent accounts");
+if (prod && !demo && !db) throw Error("Production requires database");
 const app = Fastify({ bodyLimit: 262144 });
 app.addHook("onClose", async () => {
   await db?.$disconnect();
@@ -123,6 +118,24 @@ app.setErrorHandler((e: any, req, res) => {
     .status(e.statusCode || 500)
     .send({ error: e.statusCode ? e.message : "服务器错误" });
 });
+app.addHook("onRequest", async (req) => {
+  if (
+    req.method === "POST" &&
+    (req.headers.cookie || req.url.startsWith("/api/v1/auth/"))
+  ) {
+    check(
+      !req.headers["sec-fetch-site"] ||
+        ["same-origin", "none"].includes(String(req.headers["sec-fetch-site"])),
+      "跨站请求",
+      403,
+    );
+    check(
+      req.headers["content-type"]?.split(";")[0] === "application/json",
+      "需要 JSON",
+      415,
+    );
+  }
+});
 const routes: any = {};
 const field = { type: "string" };
 function route(method: "GET" | "POST", path: string, handler: any, body?: any) {
@@ -154,13 +167,22 @@ function route(method: "GET" | "POST", path: string, handler: any, body?: any) {
       const token = req.headers.authorization?.replace(/^Bearer /, "") || "";
       let user = "";
       if (token && !token.startsWith("ab_")) {
-        if (auth) user = (await auth.auth.getUser(token)).data.user?.id || "";
-        else if (
+        if (
           (test && ["one", "two"].includes(token)) ||
-          (!auth && !prod && token === "local")
+          (!db && !prod && token === "local")
         )
           user = token;
         check(user, "登录已失效", 401);
+      } else if (!token && db && !test) {
+        const hash = sessionHash(req.headers.cookie);
+        if (hash)
+          user =
+            (
+              await db.session.findFirst({
+                where: { hash, expiresAt: { gt: new Date() } },
+                select: { accountId: true },
+              })
+            )?.accountId || "";
       }
       const args = {
         b: req.body ?? {},
@@ -212,7 +234,137 @@ const post = (p: string, properties: any, h: any) =>
     properties === schema ? schema : { type: "object", properties },
   );
 const get = (p: string, h: any) => route("GET", p, h);
-get("config", () => ({ url, key, local: !auth && !prod, demo }));
+
+get("config", ({ user }) => ({
+  loggedIn: !!user,
+  local: test || (!db && !prod),
+  demo,
+}));
+const cookieName = prod ? "__Host-brawl" : "brawl";
+function sessionHash(cookie = "") {
+  const value = cookie
+    .split(";")
+    .map((v) => v.trim())
+    .find((v) => v.startsWith(cookieName + "="))
+    ?.slice(cookieName.length + 1);
+  return value ? digest(value) : "";
+}
+const lifetime = 14 * 86400;
+function cookieValue(value: string) {
+  return (
+    cookieName +
+    "=" +
+    value +
+    "; Path=/; HttpOnly; SameSite=Lax; Max-Age=" +
+    (value ? lifetime : 0) +
+    (prod ? "; Secure" : "")
+  );
+}
+if (db && !test) {
+  const attempts = new Map<string, number>();
+  setInterval(() => attempts.clear(), 60000).unref();
+  let busy = 0;
+  app.post("/api/v1/auth/logout", async (req, res) => {
+    const hash = sessionHash(req.headers.cookie);
+    if (hash) await db.session.deleteMany({ where: { hash } });
+    res.header("Set-Cookie", cookieValue(""));
+    return { ok: true };
+  });
+  for (const action of ["register", "login"]) {
+    app.post(
+      "/api/v1/auth/" + action,
+      { bodyLimit: 2048 },
+      async (req, res) => {
+        res.header("Cache-Control", "no-store");
+        const body = req.body as any;
+        const username =
+          typeof body?.username === "string"
+            ? body.username.normalize("NFKC").trim().toLowerCase()
+            : "";
+        const password = body?.password;
+        check(
+          /^[\p{L}\p{N}_-]{2,24}$/u.test(username),
+          "用户名需为 2–24 个文字、数字、下划线或短横线",
+          400,
+        );
+        check(
+          typeof password === "string" &&
+            password.length >= 8 &&
+            password.length <= 128,
+          "密码需为 8–128 位",
+          400,
+        );
+        for (const [key, max] of [
+          ["user:" + username, 8],
+          ["ip:" + req.ip, 120],
+        ] as const) {
+          const count = attempts.get(key) || 0;
+          check(count < max, "尝试过多，请一分钟后再试", 429);
+          attempts.set(key, count + 1);
+        }
+        check(busy < 3, "登录繁忙，请稍后再试", 429);
+        busy++;
+        try {
+          const existing = await db.account.findUnique({ where: { username } });
+          const salt = existing?.salt ?? randomBytes(16).toString("hex");
+          const key = await new Promise<Buffer>((resolve, reject) =>
+            scrypt(
+              password,
+              salt,
+              64,
+              { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 },
+              (err, result) => (err ? reject(err) : resolve(result)),
+            ),
+          );
+          let accountId: string;
+          if (action === "register") {
+            try {
+              accountId = (
+                await db.account.create({
+                  data: { username, salt, passwordHash: key.toString("hex") },
+                })
+              ).id;
+            } catch (e) {
+              check(e.code !== "P2002", "用户名已被使用", 409);
+              throw e;
+            }
+          } else {
+            check(
+              existing &&
+                timingSafeEqual(key, Buffer.from(existing.passwordHash, "hex")),
+              "用户名或密码错误",
+              401,
+            );
+            accountId = existing.id;
+          }
+          const value = randomBytes(32).toString("hex");
+          await db.$transaction([
+            db.session.deleteMany({
+              where: {
+                OR: [
+                  { expiresAt: { lte: new Date() } },
+                  { hash: sessionHash(req.headers.cookie) },
+                ],
+              },
+            }),
+            db.session.create({
+              data: {
+                hash: digest(value),
+                accountId,
+                expiresAt: new Date(Date.now() + lifetime * 1000),
+              },
+            }),
+          ]);
+          res.header("Set-Cookie", cookieValue(value));
+          return { ok: true };
+        } finally {
+          busy--;
+        }
+      },
+    );
+  }
+}
+
 get("catalog", () => {
   const { attacks, effect: costs, ...rest } = catalog;
   return {

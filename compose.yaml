@@ -1,10 +1,45 @@
-# Public demo. Use compose.coolify.yaml for persistent accounts.
 services:
+  db:
+    image: postgres:16
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        umask 077
+        if [ ! -s /credentials/password ]; then
+          od -An -N32 -tx1 /dev/urandom | tr -d '[:space:]' > /credentials/password.tmp
+          test -s /credentials/password.tmp
+          mv /credentials/password.tmp /credentials/password
+        fi
+        exec docker-entrypoint.sh postgres
+    environment:
+      POSTGRES_USER: arena
+      POSTGRES_PASSWORD_FILE: /credentials/password
+      POSTGRES_DB: arena
+    volumes:
+      - credentials:/credentials
+      - data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -h 127.0.0.1 -U arena"]
+      interval: 4s
+      timeout: 3s
+      retries: 20
   web:
     build: .
-    command: ["node", "--import", "tsx", "server.ts"]
     expose:
       - "3210"
-    environment:
-      NODE_ENV: production
-      BRAWL_DEMO: "1"
+    volumes:
+      - credentials:/credentials:ro
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        export DATABASE_URL="postgresql://arena:$$(cat /credentials/password)@db:5432/arena"
+        ./node_modules/.bin/prisma db push --skip-generate
+        exec node --import tsx server.ts
+    depends_on:
+      db:
+        condition: service_healthy
+volumes:
+  data: {}
+  credentials: {}

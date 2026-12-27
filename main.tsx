@@ -21,7 +21,7 @@ import {
 } from "./engine";
 import React, { useState as state, useEffect as effect, useRef } from "react";
 import { createRoot } from "react-dom/client";
-import { createClient } from "@supabase/supabase-js";
+
 import {
   Volume2,
   VolumeX,
@@ -54,7 +54,8 @@ import {
 } from "./engine";
 import "./style.css";
 let token = "",
-  client: any;
+  localMode = false,
+  signedIn = false;
 async function api(p, b?: any) {
   const res = await fetch("/api/v1/" + p, {
     headers: {
@@ -66,6 +67,87 @@ async function api(p, b?: any) {
   const data = await res.json();
   if (!res.ok) throw Error(data.error);
   return data;
+}
+function AccountForm() {
+  const [register, toggle] = state(false),
+    [error, showError] = state(""),
+    [busy, setBusy] = state(false);
+  if (localMode)
+    return (
+      <>
+        <p>本地开发模式 · 仅限本机共享测试身份</p>
+        <button
+          onClick={() => {
+            sessionStorage.setItem("user", "local");
+            location.reload();
+          }}
+        >
+          本地体验 登录
+        </button>
+      </>
+    );
+  return (
+    <form
+      className="grid gap-4"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (busy) return;
+        setBusy(true);
+        showError("");
+        try {
+          await api(
+            register ? "auth/register" : "auth/login",
+            Object.fromEntries(new FormData(e.currentTarget)),
+          );
+          location.reload();
+        } catch (err) {
+          showError(err.message);
+          setBusy(false);
+        }
+      }}
+    >
+      <h2>{register ? "创建账号" : "登录竞技场"}</h2>
+      <label>
+        用户名
+        <input
+          className="block w-full mt-2 rounded-lg bg-black/30 p-3 text-white"
+          name="username"
+          autoComplete="username"
+          required
+          minLength={2}
+          maxLength={24}
+          placeholder="2–24 个字符"
+        />
+      </label>
+      <label>
+        密码
+        <input
+          className="block w-full mt-2 rounded-lg bg-black/30 p-3 text-white"
+          name="password"
+          type="password"
+          autoComplete={register ? "new-password" : "current-password"}
+          required
+          minLength={8}
+          maxLength={128}
+          placeholder="至少 8 位"
+        />
+      </label>
+      {error && <p role="alert">{error}</p>}
+      <button disabled={busy} className="yellow">
+        {busy ? "请稍候…" : register ? "注册并登录" : "登录"}
+      </button>
+      <button
+        disabled={busy}
+        type="button"
+        onClick={() => {
+          toggle(!register);
+          showError("");
+        }}
+      >
+        {register ? "已有账号？去登录" : "没有账号？立即注册"}
+      </button>
+    </form>
+  );
 }
 const bots = presets.map((config, i) => ({ config, id: "bot" + i }));
 const regalia = [
@@ -1897,7 +1979,7 @@ function App() {
     if (current !== token) return;
     set(fighters);
     setReady(true);
-    if (token) {
+    if (token || signedIn) {
       setAgents(await api("me"));
       setDrafts(await api("drafts"));
     }
@@ -1910,13 +1992,10 @@ function App() {
         setDemo(true);
         token = "";
       } else if (!cfg.local) {
-        client = createClient(cfg.url, cfg.key);
-        client.auth.onAuthStateChange((_, session) => {
-          token = session?.access_token || "";
-          login(!!token);
-          void refresh();
-        });
+        signedIn = cfg.loggedIn;
+        login(signedIn);
       } else {
+        localMode = true;
         token = sessionStorage.getItem("user") || "";
         login(!!token);
       }
@@ -1978,18 +2057,6 @@ function App() {
       f: x.config,
       item: x.v ? { ...x, ...(await api("fighters/" + x.id)) } : x,
     });
-  }
-  async function sign(provider) {
-    if (client) {
-      const { error } = await client.auth.signInWithOAuth({
-        provider,
-        options: { redirectTo: location.origin },
-      });
-      if (error) throw error;
-    } else {
-      sessionStorage.setItem("user", "local");
-      location.reload();
-    }
   }
   function row(x, i) {
     return (
@@ -2142,7 +2209,7 @@ function App() {
           {me ? (
             <button onClick={() => open({ login: true })}>
               <User />
-              {client ? "账户" : "本地用户"}
+              {localMode ? "本地用户" : "账户"}
             </button>
           ) : (
             connect
@@ -2711,26 +2778,14 @@ function App() {
                 <button
                   onClick={async () => {
                     sessionStorage.removeItem("user");
-                    await client?.auth.signOut();
+                    if (!localMode) await api("auth/logout", {});
                     location.reload();
                   }}
                 >
                   退出登录
                 </button>
               ) : (
-                <>
-                  <h2>登录竞技场</h2>
-                  <p>
-                    {client
-                      ? "选择登录方式"
-                      : "本地开发模式 · 仅限本机共享测试身份"}
-                  </p>
-                  {(client ? ["github", "google"] : ["本地体验"]).map((p) => (
-                    <button key={p} onClick={() => sign(p)}>
-                      {p} 登录
-                    </button>
-                  ))}
-                </>
+                <AccountForm />
               ))}
             {dialog.report && (
               <Report

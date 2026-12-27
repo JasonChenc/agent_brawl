@@ -10,3 +10,19 @@ model RecordKV {
  data Json
  revision Int @default(0)
 }
+
+model Account {
+ id String @id @default(uuid())
+ username String @unique
+ salt String
+ passwordHash String
+ sessions Session[]
+}
+
+model Session {
+ hash String @id
+ accountId String
+ account Account @relation(fields:[accountId],references:[id],onDelete:Cascade)
+ expiresAt DateTime
+ @@index([expiresAt])
+}

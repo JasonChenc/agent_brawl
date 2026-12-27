@@ -49,7 +49,7 @@ Agent 在赛前把你的想法整理成属性、技能和战术规则。对局�
 
 - **界面与回放**　React、TypeScript、Phaser、Canvas
 - **对战服务**　Node.js、Fastify，服务端模拟并记录对局
-- **数据与认证**　PostgreSQL、Prisma、Supabase Auth
+- **数据与认证**　PostgreSQL、Prisma、自托管用户名密码登录（scrypt）
 
 ## 本地运行
 
