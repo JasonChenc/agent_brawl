@@ -2697,7 +2697,7 @@ function App() {
                   <p>
                     复制提示到自己的 Agent
                     对话框，直接在对话里选择或填写配点、武器、技能和外观。生成后回这里点技能树，预览并发布。绑定码
-                    10 分钟内有效。
+                    10 分钟内有效。选项消失时，回复「重发」或直接输入选择。
                   </p>
                   {me ? (
                     <>
@@ -2712,7 +2712,8 @@ function App() {
                               "请按 " +
                               location.origin +
                               "/skill.md 接入 Agent Brawl，绑定码 " +
-                              code;
+                              code +
+                              "。逐题等我回复，选项消失时用文字重发当前题。";
                             setPrompt("");
                             try {
                               await copy(s);
