@@ -153,25 +153,26 @@ function plumage(t: number, frame: number) {
     c.save();
     c.scale(side, 1);
     if (t === 8) {
-      // Three tall arcs and two low streams, with stepped bands of blue light.
-      for (let j = 0; j < 5; j++) {
-        const low = j < 2,
-          end = [43, 46, 42, 37, 33][j];
-        const height = [11, 21, 31, 37, 43][j] + 3 * Math.sin(phase - j * 0.24);
-        for (let x = 9; x <= end; x++) {
-          const u = (x - 9) / (end - 9);
+      // Three independently swaying ribbons with stepped light falloff.
+      for (const [length, root, rise, bow, lag] of [
+        [30, -7, 24, 19, 0],
+        [34, 0, 13, 13, 0.45],
+        [31, 7, 4, 8, 0.9],
+      ]) {
+        for (let n = 0; n <= length; n++) {
+          const u = n / length,
+            x = 13 + n;
           const y = round(
-            (low ? 10 : 3) * (1 - u) -
-              height * u * u * (3 - 2 * u) +
-              (low ? 8 : 5) * Math.sin(Math.PI * u) +
-              9 * Math.pow(u, 9),
+            root -
+              rise * u -
+              bow * Math.sin(Math.PI * u) +
+              4 * u * Math.sin(phase - 2 * u + lag),
           );
-          const w = round(3 * Math.sin(Math.PI * u));
-          r(dark, x, y - w - 1, 1, 2 * w + 4);
-          r(mid, x, y - w, 1, 2 * w + 2);
-          r("#52dfff", x, y - 1, 1, 3);
-          r("#efffff", x, y, 1, 1);
-          if (x === end - 3) star(x, y - 4, 1);
+          const w = round(3 * (1 - u ** 3));
+          r("#447cff42", x, y - w - 3, 1, 2 * w + 7);
+          r("#508bff9c", x, y - w - 1, 1, 2 * w + 3);
+          r("#81ecff", x, y - w, 1, 2 * w + 1);
+          if (w) r("#ffffff", x, y - w + 1, 1, 2 * w - 1);
         }
       }
     } else {
@@ -230,7 +231,7 @@ function plumage(t: number, frame: number) {
       p(mid, 16, y, 24, y - 5, 26, y - 4, 24, y + 2, 16, y + 7);
       star(24, y - 3, 1);
     }
-    for (let j = 0; j < 3 + t; j++) {
+    for (let j = 0; j < (t === 8 ? 0 : 3 + t); j++) {
       const u = ((frame + 23 * j) % 72) / 72;
       const x = round(20 + ((j * 17) % (10 + t * 3)) + 4 * Math.sin(phase + j));
       const y = round(20 - u * (38 + t * 5));

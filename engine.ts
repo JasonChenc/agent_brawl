@@ -852,6 +852,31 @@ export function simulate(
           moves[i].x += a;
           moves[i].y += b;
         };
+        // Choose a legal landing before spending movement. Keep the original
+        // heading in open space, and turn along the wall near a corner.
+        const clearance = (u:number,v:number) =>
+          Math.min(u-left,1080-left-u,v-top,520-top-v);
+        const steer = (a:number,b:number,dodge=false) => {
+          const length=Math.hypot(a,b);
+          const room=clearance(p.x,p.y);
+          if(!length || (room>55 && clearance(p.x+a,p.y+b)>24))return move(a,b);
+          const heading=Math.atan2(b,a);
+          let best=-Infinity, ax=0,ay=0;
+          for(let k=0;k<24;k++){
+            const angle=heading+k*Math.PI/12;
+            const u=length*Math.cos(angle),v=length*Math.sin(angle);
+            const gap=clearance(p.x+u,p.y+v);
+            if(gap<0)continue;
+            const dist=Math.hypot(dx-u,(dy-v)*.72);
+            const forward=(a*u+b*v)/length;
+            const score=forward*(dodge?.35:1)
+              +Math.min(64,gap)*(dodge?1.5:1.7)
+              -Math.max(0,96-dist)*3
+              +(dodge?Math.abs(x*v-y*u)*.65:0);
+            if(score>best){best=score;ax=u;ay=v}
+          }
+          move(ax,ay);
+        };
         for (const rule of [
           ...((counter || punish) && canStrike
             ? [{ when: "always", action: "attack" }]
@@ -895,7 +920,7 @@ export function simulate(
               (rng() < 0.5 ? -1 : 1) * (85 + Math.max(0, p.speed - 300) * 0.25);
             if (p.mobility) p.boostUntil = t + 45;
             emit("dodge", i, { x: p.x, y: p.y });
-            move(-y * k, x * k);
+            steer(-y * k, x * k,true);
             p.ready[4] = t + 90;
             break;
           }
@@ -905,7 +930,7 @@ export function simulate(
               (input[i].weapon === 4 && r < 185 ? 0.1 : 0.06) *
               (p.slow > t ? 0.75 : 1);
             const flank = p.y < top + 55 ? 1 : p.y > 465 - top ? -1 : p.dir;
-            move(-x * v, (-y + 0.48 * flank) * v);
+            steer(-x * v, (-y + 0.48 * flank) * v);
             if (record && t % 15 === 0) emit("retreat", i, {});
             break;
           }
@@ -926,7 +951,7 @@ export function simulate(
                   )
                 : v;
             const orbit = v * 0.32 * p.dir;
-            move(approach * x - orbit * y, approach * y + orbit * x);
+            steer(approach * x - orbit * y, approach * y + orbit * x);
             if (record && t % 15 === 0) emit(a, i, {});
             break;
           }
@@ -1350,7 +1375,7 @@ export function simulate(
     seed,
     map,
     ...(signal ? { signal } : {}),
-    version: 23,
+    version: 24,
     input,
     frames,
     events,
