@@ -82,9 +82,6 @@ export function tr(value: unknown) {
   )
     return translated;
   return value
-    .replace(/第 (\d+) 套方案/g, (_, n) =>
-      language === "en" ? "Build " + n : "第 " + n + " 套方案",
-    )
     .replace(
       /技能 (\d+)/g,
       (_, n) => (language === "en" ? "Skill " : "技能 ") + n,

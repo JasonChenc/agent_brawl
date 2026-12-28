@@ -6,5 +6,5 @@ export const actionLabel = (action: string) =>
   action;
 
 export function schemeName(v?: number) {
-  return !v ? "当时的方案" : v === 1 ? "初始方案" : "第 " + v + " 套方案";
+  return !v ? "当时的方案" : "Build " + v;
 }

@@ -228,7 +228,7 @@ try {
         "",
       );
       await p.getByText(/查看草稿 →/).click();
-      await p.getByText(/方案优化 · 初始方案/).waitFor();
+      await p.getByText(/方案优化 · Build 1/).waitFor();
       await p.getByRole("button", { name: "确认发布", exact: true }).click();
       await p.locator(".review").waitFor({ state: "hidden" });
       const updated = await (
@@ -275,7 +275,7 @@ try {
   await a.p.getByLabel("上移第2条").click();
 
   await a.p.getByText("保存并启用新方案").click();
-  await a.p.getByText(/第 3 套方案.*排位分/).waitFor();
+  await a.p.getByText(/Build 3.*排位分/).waitFor();
   const saved = (await (await fetch(base + "/api/v1/fighters/" + a.id)).json())
     .versions;
   assert.deepEqual(saved[2].points, [0, 80, 0, 0, 0, 0]);
