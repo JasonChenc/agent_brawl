@@ -1,3 +1,4 @@
+import { codeMail, languageOf, translate } from "./locale";
 import { titles, currentTitle } from "./career";
 import nodemailer from "nodemailer";
 import { oauth, providers } from "./oauth";
@@ -119,7 +120,7 @@ function check(ok: any, msg = "没有操作权限", status = 403) {
 app.setErrorHandler((e: any, req, res) => {
   res
     .status(e.statusCode || 500)
-    .send({ error: e.statusCode ? e.message : "服务器错误" });
+    .send({ error: translate(e.statusCode ? e.message : "服务器错误", languageOf(req.headers["accept-language"])) });
 });
 app.addHook("onRequest", async (req) => {
   if (
@@ -434,8 +435,7 @@ if (db && !test) {
     await db.registrationCode.upsert({ where: { email }, create: { email, ...data }, update: data });
     try {
       await transport.sendMail({
-        from: env.SMTP_FROM, to: email, subject: "Agent Brawl · 注册账号",
-        text: "注册验证码 " + code + "，10 分钟内有效。请勿分享，如非本人操作请忽略。",
+        from: env.SMTP_FROM, to: email, ...codeMail(req.headers["accept-language"], "创建账号", code),
       });
     } catch {
       await db.registrationCode.deleteMany({ where: { email, challenge: data.challenge } });
@@ -513,11 +513,7 @@ if (db && !test) {
         const sending = transport.sendMail({
           from: env.SMTP_FROM,
           to: email,
-          subject: "Agent Brawl · " + (forgot ? "重置密码" : "绑定邮箱"),
-          text:
-            "验证码 " +
-            code +
-            " ，10 分钟内有效。请勿分享，如非本人操作请忽略。",
+          ...codeMail(req.headers["accept-language"], forgot ? "重置密码" : "绑定邮箱", code),
         });
         if (forgot)
           void sending.catch(() =>

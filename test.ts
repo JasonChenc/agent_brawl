@@ -4,6 +4,20 @@ import { sounds, sampleRate } from "./soundBank";
 import { cue } from "./sound";
 import { attacks } from "./attacks";
 import assert from "node:assert/strict";
+import { codeMail, dictionaries, languageOf, translate } from "./locale";
+assert.deepEqual(Object.keys(dictionaries.en).sort(), Object.keys(dictionaries["zh-TW"]).sort());
+assert.equal(languageOf("zh-Hant-HK"), "zh-TW");
+assert.equal(languageOf("zh-Hans"), "zh-CN");
+assert.equal(languageOf("ja,en-US;q=0.9,zh;q=0.5"), "en");
+assert.equal(languageOf("fr"), "zh-CN");
+assert.equal(translate("验证码错误或已过期", "en"), "Invalid or expired code");
+for (const purpose of ["创建账号", "绑定邮箱", "重置密码"]) {
+  const mail = codeMail("en", purpose, "012345");
+  assert.doesNotMatch(mail.subject + mail.text, /\p{Script=Han}/u);
+  assert.match(mail.text, /012345.*10 minutes/);
+  assert.match(codeMail("zh-TW", purpose, "012345").text, /驗證碼 012345/);
+  assert.match(codeMail("zh-CN", purpose, "012345").text, /验证码 012345/);
+}
 import { basicConfig, develop, equip, presets, simulate } from "./engine";
 for (let w = 0; w < 6; w++) {
   const weapon = ["sword", "staff", "axe", "cannon", "bow", "knife"][w];

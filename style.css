@@ -2552,3 +2552,30 @@ nav > .yellow {
 .botChecklist [data-won=true] strong {color:#68eac2}
 @media(max-width:540px){.botChecklist strong{display:block}}
 .wingPreview:has(.botChecklist) .wingPortrait {width:min(145px,18dvh);margin:26px auto 8px}
+
+.languagePicker {
+  color: #e2defa;
+  background: #252639;
+  border: 1px solid #484562;
+  border-radius: 7px;
+  padding: 7px 5px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.languagePicker option { background: #252639; }
+html:lang(en) .invitation h1 {font-size:clamp(30px,4vw,54px);letter-spacing:-1px}
+html:lang(en) .links button {padding-inline:8px}
+@media(max-width:1020px) {
+  nav {flex-wrap:wrap;height:auto;padding-block:7px}
+  .links {order:3;width:100%;height:42px;justify-content:space-around}
+}
+@media(max-width:600px) {
+  nav {gap:4px}
+  nav .logo {font-size:15px;padding-inline:2px}
+  nav .logo svg, nav > button:not(.logo) svg {display:none}
+  nav > button span {max-width:18vw}
+  .languagePicker {font-size:12px;max-width:85px}
+  html:lang(en) .links button {font-size:12px;padding-inline:3px}
+  html:lang(en) .invitation h1 {font-size:29px}
+  html:lang(en) button {white-space:normal;overflow-wrap:anywhere}
+}

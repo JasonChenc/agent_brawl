@@ -5,6 +5,25 @@ const app = (await import("./server")).default;
 const base = await app.listen({ host: "127.0.0.1", port: 0 });
 const browser = await chromium.launch({ channel: "chrome" });
 try {
+  const localized = await browser.newPage({
+    locale: "en-US",
+    viewport: { width: 390, height: 844 },
+  });
+  localized.setDefaultTimeout(5000);
+  await localized.goto(base);
+  await localized.getByText("Play now", { exact: true }).waitFor();
+  for (const tab of await localized.locator(".links button").all()) {
+    await tab.click();
+    assert.doesNotMatch(await localized.locator("main").innerText(), /\p{Script=Han}/u);
+    assert(await localized.evaluate(() => document.body.scrollWidth <= innerWidth));
+  }
+  await localized.locator(".languagePicker").selectOption("zh-TW");
+  await localized.getByText("排位", { exact: true }).first().waitFor();
+  await localized.reload();
+  await localized.getByText("立即試玩", { exact: true }).waitFor();
+  await localized.locator(".languagePicker").selectOption("zh-CN");
+  await localized.getByText("立即试玩", { exact: true }).waitFor();
+  await localized.close();
   const users = [];
   async function pickSkills(p) {
     const publish = p.getByRole("button", { name: "确认发布", exact: true });
@@ -44,14 +63,14 @@ try {
     await publish.click();
   }
   for (const name of ["one", "two"]) {
-    const p = await browser.newPage({
+    const p = await browser.newPage({locale:"zh-CN",
       permissions: ["clipboard-read", "clipboard-write"],
     });
     p.setDefaultTimeout(5000);
     await p.addInitScript((user) => sessionStorage.setItem("user", user), name);
     await p.goto(base);
     await p.getByText("接入 Agent", { exact: true }).click();
-    assert.equal(await p.locator("select").count(), 0);
+    assert.equal(await p.locator("main select").count(), 0);
     assert.equal(await p.locator(".effectList>div").count(), 0);
     await p.getByText("一键复制接入提示").click();
     await p.getByText("已复制到剪贴板").waitFor();
@@ -61,7 +80,7 @@ try {
         prompt.includes("/skill.md") &&
         !prompt.includes("配点"),
     );
-    const picker = await browser.newPage({
+    const picker = await browser.newPage({locale:"zh-CN",
       permissions: ["clipboard-read", "clipboard-write"],
     });
     picker.setDefaultTimeout(4000);
@@ -130,7 +149,7 @@ try {
     { fighter: "bot0", opponent: "bot1" },
     a.token,
   );
-  const spectator = await browser.newPage();
+  const spectator = await browser.newPage({locale:"zh-CN"});
   await spectator.addInitScript(() => sessionStorage.setItem("user", "one"));
   spectator.setDefaultTimeout(5000);
   await spectator.goto(base + "/?match=" + exhibition.id);
@@ -138,7 +157,7 @@ try {
   await spectator.getByText(/战斗复盘/).waitFor();
   assert.equal(await spectator.locator("section .coach").count(), 0);
   await spectator.close();
-  const arena = await browser.newPage({viewport:{width:390,height:844}});
+  const arena = await browser.newPage({locale:"zh-CN",viewport:{width:390,height:844}});
   arena.setDefaultTimeout(5000);
   await arena.addInitScript(()=>sessionStorage.setItem("user","one"));
   await arena.goto(base);

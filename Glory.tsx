@@ -1,3 +1,4 @@
+import { tr, language } from "./i18n";
 import { titles } from "./career";
 import { schemeName } from "./controls";
 import React, { useState } from "react";
@@ -37,7 +38,7 @@ export function Medal({ id }) {
         />
         <path fill="#fff7c5" d="M2 4h8v1H2zM2 5h1v5H2z" />
       </svg>
-      {b.name}
+      {tr(b.name)}
     </span>
   );
 }
@@ -74,15 +75,25 @@ export function Glory({ item, api, refresh, tab, c, set }) {
       {tab === "生涯" && (
         <>
           <h3>
-            {c.rank} · 排位分 {item.elo}　{c.style ?? "初登擂台"}
+            {tr(c.rank)}
+            {tr(" · 排位分 ")}
+            {item.elo}　{tr(c.style ?? "初登擂台")}
           </h3>
           <p>
-            计入生涯 {c.stats.games || 0} 场 · 胜 {c.stats.wins || 0} · 最高{" "}
-            {c.stats.streak || 0} 连胜
+            {tr("计入生涯 ")}
+            {c.stats.games || 0}
+            {tr(" 场 · 胜 ")}
+            {c.stats.wins || 0}
+            {tr(" · 最高")} {c.stats.streak || 0}
+            {tr(" 连胜")}
           </p>
           {rival && (
             <p>
-              交手最多 · {rival[1].name}　{rival[1].games} 场 {rival[1].wins} 胜
+              {tr("交手最多 · ")}
+              {rival[1].name}　{rival[1].games}
+              {tr(" 场 ")}
+              {rival[1].wins}
+              {tr(" 胜")}
             </p>
           )}
         </>
@@ -91,15 +102,17 @@ export function Glory({ item, api, refresh, tab, c, set }) {
         <>
           {item.mine && (
             <p>
-              今日排位 · 对战 {Math.min(daily.games, 2)}/2　格挡{" "}
-              {Math.min(daily.blocks, 3)}/3　对手武器{" "}
-              {Math.min(daily.weapons.length, 2)}/2 {daily.done ? "✓" : ""}
+              {tr("今日排位 · 对战 ")}
+              {Math.min(daily.games, 2)}
+              {tr("/2 格挡")} {Math.min(daily.blocks, 3)}
+              {tr("/3 对手武器")} {Math.min(daily.weapons.length, 2)}/2{" "}
+              {daily.done ? "✓" : ""}
             </p>
           )}
 
           {item.mine && (
             <label>
-              战士称号　
+              {tr("战士称号")}
               <select
                 className="max-w-full"
                 value={c.title}
@@ -107,7 +120,7 @@ export function Glory({ item, api, refresh, tab, c, set }) {
                 onChange={(e) => wear(c.pins, e.target.value)}
               >
                 <option value="">
-                  {c.stats.games ? "不佩戴称号" : "完成首场排位解锁"}
+                  {tr(c.stats.games ? "不佩戴称号" : "完成首场排位解锁")}
                 </option>
                 {titles.map((t) => (
                   <option
@@ -115,16 +128,17 @@ export function Glory({ item, api, refresh, tab, c, set }) {
                     value={t.name}
                     disabled={!t.ready(c.stats)}
                   >
-                    {t.name}
-                    {!t.ready(c.stats) ? " · " + t.goal : ""}
+                    {tr(t.name)}
+                    {tr(!t.ready(c.stats) ? " · " + t.goal : "")}
                   </option>
                 ))}
               </select>
             </label>
           )}
           <div className="folio vaultHead">
-            <b>徽章收藏</b>
-            已获 {earned.length} / {badges.length}
+            <b>{tr("徽章收藏")}</b>
+            {tr("已获 ")}
+            {earned.length} / {badges.length}
             <button
               aria-pressed={only}
               className={only ? "yellow" : ""}
@@ -133,28 +147,28 @@ export function Glory({ item, api, refresh, tab, c, set }) {
                 turn(0);
               }}
             >
-              只看已获得
+              {tr("只看已获得")}
             </button>
             {pages > 1 && (
               <>
                 <button disabled={!page} onClick={() => turn(page - 1)}>
-                  上一页
+                  {tr("上一页")}
                 </button>
                 {page + 1} / {pages}
                 <button
                   disabled={page + 1 >= pages}
                   onClick={() => turn(page + 1)}
                 >
-                  下一页
+                  {tr("下一页")}
                 </button>
               </>
             )}
           </div>
           <small className="vaultHint">
-            每日 UTC 零点重置 · 同一对手每日前 5 场排位计入进度
+            {tr("每日 UTC 零点重置 · 同一对手每日前 5 场排位计入进度")}
           </small>
           {only && !earned.length && (
-            <p>尚未获得徽章，参加排位赛可积累进度。</p>
+            <p>{tr("尚未获得徽章，参加排位赛可积累进度。")}</p>
           )}
           {groups.slice(page * 3, page * 3 + 3).map((b) => {
             const group = badges.filter((g) => g.stat === b.stat);
@@ -163,7 +177,7 @@ export function Glory({ item, api, refresh, tab, c, set }) {
             return (
               <div className="honorRow" key={b.stat}>
                 <small>
-                  {b.desc}　{value} / {goal}
+                  {tr(b.desc)}　{value} / {goal}
                 </small>
                 <progress value={value} max={goal} />
                 <div className="honorList">
@@ -183,10 +197,13 @@ export function Glory({ item, api, refresh, tab, c, set }) {
                           {info ? (
                             <>
                               <a
-                                title={new Date(info.at).toLocaleString()}
+                                title={tr(
+                                  new Date(info.at).toLocaleString(language),
+                                )}
                                 href={"/?match=" + info.match}
                               >
-                                {schemeName(info.version)} · 回放 ↗
+                                {tr(schemeName(info.version))}
+                                {tr(" · 回放 ↗")}
                               </a>
                               {item.mine && (
                                 <button
@@ -199,12 +216,15 @@ export function Glory({ item, api, refresh, tab, c, set }) {
                                     )
                                   }
                                 >
-                                  {on ? "卸下" : "佩戴"}
+                                  {tr(on ? "卸下" : "佩戴")}
                                 </button>
                               )}
                             </>
                           ) : (
-                            <small>{g.goal} 解锁</small>
+                            <small>
+                              {tr(g.goal)}
+                              {tr(" 解锁")}
+                            </small>
                           )}
                         </div>
                       );
@@ -217,10 +237,12 @@ export function Glory({ item, api, refresh, tab, c, set }) {
       )}
       {item.mine && tab === "平行训练场" && (
         <>
-          <h3>比较最近的战士方案</h3>
-          <p>每版轮换站位挑战六名预设各 20 场。相同种子，不计排位或徽章。</p>
+          <h3>{tr("比较最近的战士方案")}</h3>
+          <p>
+            {tr("每版轮换站位挑战六名预设各 20 场。相同种子，不计排位或徽章。")}
+          </p>
           <select
-            aria-label="训练策略"
+            aria-label={tr("训练策略")}
             value={plan}
             onChange={(e) => {
               choose(e.target.value);
@@ -230,7 +252,7 @@ export function Glory({ item, api, refresh, tab, c, set }) {
           >
             {Object.entries(plans).map(([k, v]) => (
               <option key={k} value={k}>
-                {v}
+                {tr(v)}
               </option>
             ))}
           </select>
@@ -253,17 +275,17 @@ export function Glory({ item, api, refresh, tab, c, set }) {
               }
             }}
           >
-            {busy ? "模拟中…" : "开始训练"}
+            {tr(busy ? "模拟中…" : "开始训练")}
           </button>
           {scores.length > 0 && (
             <table>
               <thead>
                 <tr>
-                  <th>得分率</th>
+                  <th>{tr("得分率")}</th>
                   {scores.map((s) => (
                     <th key={s.v}>
-                      {schemeName(s.v)}
-                      {s.v === item.v && <em> · 使用中</em>}
+                      {tr(schemeName(s.v))}
+                      {s.v === item.v && <em>{tr(" · 使用中")}</em>}
                     </th>
                   ))}
                 </tr>
@@ -272,7 +294,7 @@ export function Glory({ item, api, refresh, tab, c, set }) {
                 {[...presets.map((p) => p.name), "胜 / 平", "平均耗时"].map(
                   (label, i) => (
                     <tr key={i}>
-                      <td>{label}</td>
+                      <td>{tr(label)}</td>
                       {scores.map((s) => (
                         <td key={s.v}>
                           {i < presets.length
@@ -288,7 +310,7 @@ export function Glory({ item, api, refresh, tab, c, set }) {
               </tbody>
             </table>
           )}
-          <small>平局计半分</small>
+          <small>{tr("平局计半分")}</small>
         </>
       )}
     </div>

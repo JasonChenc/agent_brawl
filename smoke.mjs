@@ -2,7 +2,7 @@ import { chromium } from "playwright";
 import assert from "node:assert/strict";
 const b = await chromium.launch({ channel: "chrome" });
 try {
-  const p = await b.newPage({ viewport: { width: 1280, height: 950 } });
+  const p = await b.newPage({locale:"zh-CN", viewport: { width: 1280, height: 950 } });
   const errors = [];
   p.on("pageerror", (e) => {
     errors.push(e.message);

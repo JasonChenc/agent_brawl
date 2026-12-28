@@ -1,3 +1,4 @@
+import { tr } from "./i18n";
 import { skillLabels } from "./controls";
 import React from "react";
 import { guardStyles, isMelee } from "./engine";
@@ -52,9 +53,9 @@ export function Tactics({ f, value, onChange }) {
     ([, style, sequence]) => style === guardStyle && sequence === sequenceKey,
   )?.[0];
   const actions = {
-    Q: skillLabels[0] + " · " + f.skills[0].name,
-    W: skillLabels[1] + " · " + f.skills[1].name,
-    R: skillLabels[2] + " · " + f.skills[2].name,
+    Q: tr(skillLabels[0]) + " · " + f.skills[0].name,
+    W: tr(skillLabels[1]) + " · " + f.skills[1].name,
+    R: tr(skillLabels[2]) + " · " + f.skills[2].name,
     attack: "普攻",
     dodge: "闪避",
     chase: "追击",
@@ -71,7 +72,9 @@ export function Tactics({ f, value, onChange }) {
   function options(items) {
     return Object.entries(items).map(([k, v]) => (
       <option key={k} value={k}>
-        {String(v)}
+        {items === actions && ["Q", "W", "R"].includes(k)
+          ? String(v)
+          : tr(String(v))}
       </option>
     ));
   }
@@ -81,14 +84,14 @@ export function Tactics({ f, value, onChange }) {
   return (
     <div className="tactics">
       <div className="planHeading">
-        <b>战斗风格</b>
-        <small>选择一种打法即可开战，切换会重置防守和行动顺序</small>
+        <b>{tr("战斗风格")}</b>
+        <small>{tr("选择一种打法即可开战，切换会重置防守和行动顺序")}</small>
         <button
           onClick={() =>
             onChange({ guardStyle: f.guardStyle ?? "balanced", rules: f.rules })
           }
         >
-          恢复原方案
+          {tr("恢复原方案")}
         </button>
       </div>
       <div className="plans">
@@ -108,23 +111,26 @@ export function Tactics({ f, value, onChange }) {
               })
             }
           >
-            <strong>{name}</strong>
-            {recommended === style && <em>推荐</em>}
-            <small>{desc}</small>
+            <strong>{tr(name)}</strong>
+            {recommended === style && <em>{tr("推荐")}</em>}
+            <small>{tr(desc)}</small>
           </button>
         ))}
       </div>
       <p>
-        当前 · {active ?? "自定义战术"}　{guardStyles[guardStyle][1]}
+        {tr("当前 · ")}
+        {tr(active ?? "自定义战术")}　{tr(guardStyles[guardStyle][1])}
       </p>
       <details className="priority">
-        <summary>调整技能优先级与防守</summary>
+        <summary>{tr("调整技能优先级与防守")}</summary>
         <p>
-          拖动或用箭头调整常规技能。冷却中或打不到时跳过，普攻和追击自动处理。
+          {tr(
+            "拖动或用箭头调整常规技能。冷却中或打不到时跳过，普攻和追击自动处理。",
+          )}
         </p>
         {rules.some(
           (r) => r.when !== "always" && ["Q", "W", "R"].includes(r.action),
-        ) && <p>有条件的技能保留原优先级，可在高级战术中调整。</p>}
+        ) && <p>{tr("有条件的技能保留原优先级，可在高级战术中调整。")}</p>}
         <div className="skillOrder">
           {slots.map((slot, i) => {
             const name =
@@ -149,14 +155,14 @@ export function Tactics({ f, value, onChange }) {
                 <span>{name}</span>
                 <button
                   disabled={!i}
-                  aria-label={"提前" + name}
+                  aria-label={tr("提前") + " " + name}
                   onClick={() => move(i, i - 1)}
                 >
                   ←
                 </button>
                 <button
                   disabled={i === slots.length - 1}
-                  aria-label={"推迟" + name}
+                  aria-label={tr("推迟") + " " + name}
                   onClick={() => move(i, i + 1)}
                 >
                   →
@@ -166,7 +172,7 @@ export function Tactics({ f, value, onChange }) {
           })}
         </div>
         <div className="stances">
-          防守倾向
+          {tr("防守倾向")}
           {Object.entries({
             aggressive: "激进",
             balanced: "均衡",
@@ -177,42 +183,49 @@ export function Tactics({ f, value, onChange }) {
               aria-pressed={guardStyle === key}
               onClick={() => onChange({ ...value, guardStyle: key })}
             >
-              {label}
+              {tr(label)}
             </button>
           ))}
-          {guardStyle === "agile" && <small>当前优先闪避</small>}
+          {guardStyle === "agile" && <small>{tr("当前优先闪避")}</small>}
         </div>
       </details>
       {!!unused.length && (
         <p style={{ color: "#ffd077" }}>
-          未安排的技能不会释放 · {unused.map((k) => actions[k]).join(" / ")}
+          {tr("未安排的技能不会释放 · ")}
+          {unused.map((k) => actions[k]).join(" / ")}
         </p>
       )}
       <details className="fineTune">
-        <summary>高级战术（{rules.length} 条规则）</summary>
+        <summary>
+          {tr("高级战术（")}
+          {rules.length}
+          {tr(" 条规则）")}
+        </summary>
         <label className="guardChoice">
-          防守风格{" "}
+          {tr("防守风格")}{" "}
           <select
-            aria-label="防守风格"
+            aria-label={tr("防守风格")}
             value={guardStyle}
             onChange={(e) => onChange({ ...value, guardStyle: e.target.value })}
           >
             {Object.keys(guardStyles).map((k) => (
               <option key={k} value={k}>
-                {
+                {tr(
                   {
                     aggressive: "少格挡",
                     balanced: "重点防大招",
                     counter: "多格挡反击",
                     agile: "优先闪避",
-                  }[k]
-                }
+                  }[k],
+                )}
               </option>
             ))}
           </select>
         </label>
         <p>
-          先判断格挡和反击，再从上到下执行第一条可用规则。技能冷却或超出射程时跳到下一条。
+          {tr(
+            "先判断格挡和反击，再从上到下执行第一条可用规则。技能冷却或超出射程时跳到下一条。",
+          )}
         </p>
         {rules.map((r, i) => (
           <div className="ruleLine" key={i}>
@@ -220,9 +233,9 @@ export function Tactics({ f, value, onChange }) {
             {["when", "action"].map((k) => (
               <select
                 key={k}
-                aria-label={
-                  "第" + (i + 1) + "条" + (k === "when" ? "条件" : "动作")
-                }
+                aria-label={tr(
+                  "第" + (i + 1) + "条" + (k === "when" ? "条件" : "动作"),
+                )}
                 value={r[k]}
                 onChange={(e) =>
                   replace(
@@ -236,21 +249,21 @@ export function Tactics({ f, value, onChange }) {
               </select>
             ))}
             <button
-              aria-label={"上移第" + (i + 1) + "条"}
+              aria-label={tr("上移第" + (i + 1) + "条")}
               disabled={!i}
               onClick={() => shift(i, i - 1)}
             >
               ↑
             </button>
             <button
-              aria-label={"下移第" + (i + 1) + "条"}
+              aria-label={tr("下移第" + (i + 1) + "条")}
               disabled={i === rules.length - 1}
               onClick={() => shift(i, i + 1)}
             >
               ↓
             </button>
             <button
-              aria-label={"删除第" + (i + 1) + "条"}
+              aria-label={tr("删除第" + (i + 1) + "条")}
               onClick={() => replace(rules.filter((_, j) => j !== i))}
             >
               ×
@@ -264,7 +277,7 @@ export function Tactics({ f, value, onChange }) {
             ["chase", "retreat"].includes(r.action),
         ) && (
           <p style={{ color: "#ffd077" }}>
-            随时移动会挡住后面的规则，建议放到最后。
+            {tr("随时移动会挡住后面的规则，建议放到最后。")}
           </p>
         )}
         <button
@@ -273,9 +286,10 @@ export function Tactics({ f, value, onChange }) {
             replace([...rules, { when: "near", action: "attack" }])
           }
         >
-          ＋ 添加规则 {rules.length}/12
+          {tr("＋ 添加规则 ")}
+          {rules.length}/12
         </button>
-        <p>无可用规则时自动普攻或追击，远程武器会尝试拉开距离。</p>
+        <p>{tr("无可用规则时自动普攻或追击，远程武器会尝试拉开距离。")}</p>
       </details>
     </div>
   );

@@ -1,3 +1,4 @@
+import { tr } from "./i18n";
 import { rankArt } from "./rankArt";
 import { arenas, replayObstacles, intercept } from "./maps";
 import { battleAudio, silence } from "./sound";
@@ -66,6 +67,7 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
     c.stroke();
   }
   function label(str, x, y, col, size = 20) {
+    str = tr(str);
     c.font =
       "800 " +
       size +
@@ -1127,7 +1129,7 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
             r("#ed3244", -half * zoom, -35, 53, 31);
             c.font = '900 21px "PingFang SC","Microsoft YaHei",sans-serif';
             c.fillStyle = "#fff";
-            c.fillText("暴击", -half * zoom + 26, -12);
+            c.fillText(tr("暴击"), -half * zoom + 26, -12);
             c.restore();
             c.translate(25 / zoom, 0);
             c.strokeStyle = "#b02b15";
