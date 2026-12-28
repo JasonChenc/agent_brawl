@@ -389,7 +389,7 @@ export default function Lab({
                     })}
                 </small>
               </span>
-              <strong>{signed(points)}</strong>
+              {h.mode === "排位赛" && <strong>{signed(points)} {t("分","分","pts")}</strong>}
             </label>
           ))}
           {!shown.length && (
@@ -406,8 +406,8 @@ export default function Lab({
           {t("已选", "已選", "Selected")} {summary.games} · {summary.wins}
           {t("胜", "勝", "W")} {summary.losses}
           {t("负", "負", "L")} {summary.draws}
-          {t("平", "平", "D")} · {winRate} {summary.rate} ·{" "}
-          {signed(summary.points)}
+          {t("平", "平", "D")} · {winRate} {summary.rate}
+          {chosen.some(r=>r.ranked) && <> · {t("排位净积分","排位淨積分","Net ranked points")} {signed(summary.points)}</>}
         </div>
         {!!hidden && (
           <button

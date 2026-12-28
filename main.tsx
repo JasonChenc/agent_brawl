@@ -2344,8 +2344,10 @@ function App() {
     (x) => !wins.includes(x.id) && x.id !== m.ids?.[1],
   );
   const next =
-    m.localRun && m.queueRanked && mine.some(x => x.id === m.ids[0])
+    m.localRun && m.mode === "排位赛" && mine.some(x => x.id === m.ids[0])
       ? { label: "继续排位", run: () => play(m.ids[0], null) }
+      : m.localRun && m.queueRanked && m.mode === "机器人训练赛 · 非排位"
+      ? { label: "再练一场", run: () => play(m.ids[0], m.ids[1]) }
       : m.localRun && m.mode === "指定挑战 · 非排位"
       ? { label: "再次挑战", run: () => play(m.ids[0], m.ids[1]) }
       : m.mode === "好友擂台 · 非排位"
