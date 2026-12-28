@@ -13,6 +13,7 @@ export function battlePet(
   calm: boolean,
   ownerX: number,
   ownerY: number,
+  zoom: number,
 ) {
   const variant = ((seed + id * 17 + i * 31) >>> 0) % 3;
   const won = outro > 0 && winner === i;
@@ -30,11 +31,11 @@ export function battlePet(
     const u = calm ? 1 : Math.min(1, age / 17);
     const target = ownerX < 110 ? 1 : ownerX > 970 ? -1 : -side;
     const jump = Math.max(0, Math.sin((Math.PI * (age - 9)) / 21));
-    x += (ownerX + target * 80 - x) * (1 - (1 - u) ** 3);
+    x += (ownerX + target * 80 * zoom - x) * (1 - (1 - u) ** 3);
     y +=
-      (Math.max(161, Math.min(470, ownerY - 33)) - y) * u -
+      (Math.max(161, Math.min(470, ownerY - 33 * zoom)) - y) * u -
       32 * Math.sin(u * Math.PI) -
-      (calm ? 0 : jump * 28);
+      (calm ? 0 : jump * 28 * zoom);
     face = x < ownerX ? 1 : -1;
     mood = "joy";
     phase = age / 45;
@@ -68,14 +69,14 @@ export function battlePet(
             ? "heart"
             : "confetti";
       const hop = Math.sin(phase * Math.PI);
-      x += side * hop * (startle ? -5 : 3);
-      y -= hop * (startle ? 4 : 8);
+      x += side * hop * zoom * (startle ? -5 : 3);
+      y -= hop * zoom * (startle ? 4 : 8);
       if (phase < 0.8) mood = startle ? "idle" : "joy";
     }
   }
   c.save();
   c.translate(Math.round(x), Math.round(y));
-  c.scale(face, 1);
+  c.scale(face * zoom, zoom);
   c.drawImage(companion(id, calm ? 0 : time + outro, mood), -32, -32, 64, 64);
   const pixel = (a, b, w, h, col) => {
     c.fillStyle = col;

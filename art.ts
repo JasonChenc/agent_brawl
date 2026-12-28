@@ -141,7 +141,7 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
       if(id<0)return;
       const [x,y]=frame[i];
       battlePet(c,id,i,m.seed,m.winner,time,outro,highlights,calm,
-        540+(x-540)*zoom,342+(Y(y)-342)*zoom);
+        540+(x-540)*zoom,342+(Y(y)-342)*zoom,zoom);
     });
     if (!scene && !calm) for (let z = 0; z < 38; z++) {
       const u = (z * 143 + time * 0.61 + Math.sin(time * 0.05 + z) * 14) % 1080,
