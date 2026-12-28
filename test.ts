@@ -1,4 +1,4 @@
-import { candidates, badges, rank } from "./career";
+import { candidates, badges, rank, award, frameLevel } from "./career";
 import { readFileSync } from "node:fs";
 import { sounds, sampleRate } from "./soundBank";
 import { cue } from "./sound";
@@ -371,6 +371,29 @@ assert.equal(
   2000,
 );
 assert.equal(badges.length, 60);
+{
+  assert.deepEqual([0,1,2,3,6,7,13,14,29,30,90].map(frameLevel), [0,1,1,2,2,3,3,4,4,5,5]);
+  const fighter: any = { versions: [{}] };
+  function dailyRound(day: number, weapon: number) {
+    award(fighter, { id: "rival" }, {
+      events: [], winner: 1,
+      input: [{ weapon: 0 }, { weapon, name: "Rival" }],
+      report: { defense: [{ blocks: 2, perfect: 0, counters: 0 }],
+        counts: [Array(4).fill({damage: 0})] },
+    }, 0, 0, Date.UTC(2026, 11, day));
+  }
+  dailyRound(1, 1);
+  dailyRound(1, 1);
+  assert.equal(fighter.career.stats.days, 0);
+  dailyRound(1, 2);
+  dailyRound(1, 3);
+  assert.equal(fighter.career.stats.days, 1);
+  dailyRound(3, 1);
+  assert.equal(fighter.career.daily.done, false);
+  assert.equal(fighter.career.daily.games, 1);
+  dailyRound(3, 2);
+  assert.equal(fighter.career.stats.days, 2);
+}
 assert.equal(rank(1000), "白银");
 const peers = [
   { id: "near", elo: 1010 },

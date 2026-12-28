@@ -12,7 +12,7 @@ import { skyline } from "./skyline";
 import { arenas } from "./maps";
 import { skillLabels, actionLabel } from "./controls";
 import { Glory, Medal } from "./Glory";
-import { badge, ranks, thresholds } from "./career";
+import { dailyTasks, frameLevel, badge, ranks, thresholds } from "./career";
 import { plans, omens } from "./arena";
 import { unlock, getSound, setSound, silence } from "./sound";
 import { Tactics, conditions } from "./Tactics";
@@ -489,9 +489,13 @@ function WingedAvatar({ f, tier = -1 }) {
     </div>
   );
 }
-function Avatar({ f, size = 70 }) {
+function frameProps(days, glow) {
+  return { "data-frame": frameLevel(days) || undefined, "data-lit": glow || undefined };
+}
+function Avatar({ f, size = 70, owner = null }) {
   return (
     <img
+      {...frameProps(owner?.frameDays, owner?.glowDay === new Date().toISOString().slice(0, 10))}
       width={size}
       height={size}
       style={{ width: size, imageRendering: "pixelated" }}
@@ -1472,9 +1476,9 @@ function Pages({ count, page, set, size }) {
     </div>
   ) : null;
 }
-function Detail({ f, item, refresh, edit, sync, wing, play }) {
+function Detail({ initialTab = "概览", f, item, refresh, edit, sync, wing, play }) {
   const c = compile(f),
-    [tab, select] = state("概览"),
+    [tab, select] = state(initialTab),
     [page, set] = state(0),
     [career, update] = state(item?.career);
   const pane = useRef<HTMLDivElement>(null);
@@ -1498,7 +1502,7 @@ function Detail({ f, item, refresh, edit, sync, wing, play }) {
               : "ARENA  /  预设战士",
           )}
         </small>
-        <div className="effigy">
+        <div className="effigy" {...frameProps(career?.stats?.days, career?.daily?.done)}>
           {item?.outfit >= 0 ? (
             <WingedAvatar f={f} tier={item.outfit} />
           ) : (
@@ -2332,8 +2336,9 @@ function App() {
     window.scrollTo({ top: 0, behavior: "smooth" });
     refresh();
   }
-  async function detail(x) {
+  async function detail(x, initialTab = "概览") {
     open({
+      initialTab,
       f: x.config,
       item: x.v ? { ...x, ...(await api("fighters/" + x.id)) } : x,
     });
@@ -2348,7 +2353,7 @@ function App() {
         }
       >
         {page === 2 && <b>#{i + 1}</b>}
-        <Avatar f={x.config} />
+        <Avatar f={x.config} owner={x} />
         <div className="grow">
           <b>
             {fighterName(x.config, x.id)} {tr(x.mine ? "· 我的" : "")}
@@ -2596,6 +2601,13 @@ function App() {
                     {tr("更换对手")}
                   </button>
                 </div>
+                {active.mine && active.daily && (
+                  <button className="dayLink" onClick={() => detail(active, "荣耀殿堂")}>
+                    <b>✦ {tr("每日任务")}</b>
+                    <span>{active.daily.done ? tr("✓ 今日光效已激活") : tr("头像框奖励")}</span>
+                    <strong>{dailyTasks(active.daily).filter(t => t.value >= t.goal).length}/3 ›</strong>
+                  </button>
+                )}
                 <button
                   className="wingReward"
                   onClick={() => open({ gallery: true })}
@@ -2627,7 +2639,7 @@ function App() {
                         ]);
                       }}
                     >
-                      <Avatar f={x.config} size={62} />
+                      <Avatar f={x.config} owner={x} size={62} />
                       <span>
                         {fighterName(x.config, x.id)}
                         <small>

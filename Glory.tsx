@@ -2,7 +2,7 @@ import { tr } from "./i18n";
 
 import { schemeName } from "./controls";
 import React, { useState } from "react";
-import { badges, badge } from "./career";
+import { badges, badge, dailyTasks, frameDays } from "./career";
 import { plans } from "./arena";
 import { presets } from "./engine";
 
@@ -78,13 +78,33 @@ export function Glory({ item, api, refresh, tab, c, set }) {
       {tab === "荣耀殿堂" && (
         <>
           {item.mine && (
-            <p>
-              {tr("今日排位 · 对战 ")}
-              {Math.min(daily.games, 2)}
-              {tr("/2 格挡")} {Math.min(daily.blocks, 3)}
-              {tr("/3 对手武器")} {Math.min(daily.weapons.length, 2)}/2{" "}
-              {daily.done ? "✓" : ""}
-            </p>
+            <div className="dayCard">
+              <div className="dayHead">
+                <b>✦ {tr("每日任务")}</b>
+                <span>{tr(daily.done ? "✓ 今日光效已激活" : "全部完成点亮今日头像")}</span>
+              </div>
+              <div className="dayTasks">
+                {dailyTasks(daily).map(({name,value,goal}) => (
+                  <div key={name} data-complete={value >= goal}>
+                    <span>{tr(name)}</span>
+                    <b>{value >= goal && "✓ "}{Math.min(value,goal)}/{goal}</b>
+                    <i><em style={{width: Math.min(100, value / goal * 100) + "%"}} /></i>
+                  </div>
+                ))}
+              </div>
+              <div className="dayHead">
+                <b>{tr("永久头像框")}</b>
+                <span>{tr("累计完成")} {c.stats.days || 0} {tr("天")} · {tr("自动升级")}</span>
+              </div>
+              <div className="daySteps">
+                {frameDays.map((n,i) => (
+                  <div key={n} data-unlocked={c.stats.days >= n}>
+                    <i data-frame={i+1}>{c.stats.days >= n ? "✓" : "✦"}</i>
+                    {n} {tr("天")}
+                  </div>
+                ))}
+              </div>
+            </div>
           )}
 
           <div className="folio vaultHead">

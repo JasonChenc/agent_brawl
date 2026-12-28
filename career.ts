@@ -58,6 +58,15 @@ export function candidates(pool: any[], a: any, history: any[]) {
   const fresh = nearby.filter((f) => !last?.ids.includes(f.id));
   return fresh.length ? fresh : nearby;
 }
+export const frameDays = [1, 3, 7, 14, 30];
+export const frameLevel = (days = 0) => frameDays.filter(goal => days >= goal).length;
+export function dailyTasks(d) {
+  return [
+    { name: "排位对战", value: d.games, goal: 2 },
+    { name: "成功格挡", value: d.blocks, goal: 3 },
+    { name: "遭遇不同武器", value: d.weapons.length, goal: 2 },
+  ];
+}
 export function career(f: any) {
   const c = f.career ?? { stats: {}, earned: {}, pins: [] };
   return {
@@ -107,9 +116,7 @@ export function award(
   if (!today.weapons.includes(enemy)) today.weapons.push(enemy);
   const daily =
     !today.done &&
-    today.games >= 2 &&
-    today.blocks >= 3 &&
-    today.weapons.length >= 2;
+    dailyTasks(today).every(t => t.value >= t.goal);
   if (daily) today.done = true;
   const current = f.versions.length;
   const adds = {
