@@ -1,4 +1,4 @@
-import { tr, language } from "./i18n";
+import { tr } from "./i18n";
 
 import { schemeName } from "./controls";
 import React, { useState } from "react";
@@ -148,15 +148,6 @@ export function Glory({ item, api, refresh, tab, c, set }) {
                           <Medal id={g.id} />
                           {info ? (
                             <>
-                              <a
-                                title={tr(
-                                  new Date(info.at).toLocaleString(language),
-                                )}
-                                href={"/?match=" + info.match}
-                              >
-                                {tr(schemeName(info.version))}
-                                {tr(" · 回放 ↗")}
-                              </a>
                               {item.mine && (
                                 <button
                                   disabled={busy || (!on && c.pins.length >= 3)}

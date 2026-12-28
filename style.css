@@ -1078,10 +1078,6 @@ section:has(.tactics) .yellow {
   justify-items: start;
   align-content: start;
 }
-.honorList a {
-  font-size: 12px;
-  margin: 2px;
-}
 .glory progress {
   accent-color: #46d7ca;
   width: 55%;
