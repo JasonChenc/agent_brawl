@@ -2638,9 +2638,6 @@ function App() {
                     </button>
                   ))}
                 </div>
-                <button className="patchLink" onClick={() => open({ patches: true })}>
-                  <b>{releases[0].heading.split(" ")[0]}</b> {tr("更新日志")} ›
-                </button>
               </>
             ) : (
               <>
@@ -2837,6 +2834,11 @@ function App() {
                   </>
                 )}
               </details>
+            )}
+            {m.mode === "待出战" && (
+              <button className="patchLink" onClick={() => open({ patches: true })}>
+                <b>{releases[0].heading.split(" ")[0]}</b> {tr("更新日志")} ›
+              </button>
             )}
           </>
         ) : (
