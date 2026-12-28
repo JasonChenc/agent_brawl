@@ -412,17 +412,11 @@ for (let i = 0; i < 5; i++)
   await call("matches", b.token, { fighter: b.fighter });
 const rating = await call(hero);
 assert.equal(rating.career.stats.games, 5);
-assert(rating.career.earned["games-0"]);
-await call(hero + "/honors", "two", { pins: ["games-0"], title: "" }, 403);
-await call(
-  hero + "/honors",
-  "one",
-  { pins: ["games-0"], title: "games-0" },
-  400,
-);
-await call(hero + "/honors", "one", { pins: ["games-0"], title: "踏入风暴" });
-assert.equal((await call(hero)).career.title, "踏入风暴");
-assert.deepEqual((await call(hero)).career.pins, ["games-0"]);
+assert(!rating.career.earned["games-0"]);
+await call(hero + "/honors", "two", { pins: [] }, 403);
+await call(hero + "/honors", "one", { pins: ["games-0"] }, 400);
+await call(hero + "/honors", "one", { pins: [] });
+assert.equal((await call(hero)).career.title, undefined);
 const tacticsPath = "fighters/" + a.fighter + "/tactics";
 const plan = {
   guardStyle: "agile",

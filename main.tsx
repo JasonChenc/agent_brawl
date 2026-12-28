@@ -334,7 +334,7 @@ function AccountForm({ member = false }) {
   );
 }
 const bots = presets.map((config, i) => ({ config, id: "bot" + i }));
-function RankGallery({ fighter, create = null, item, equip }) {
+function RankGallery({ fighter, play, create = null, item, equip }) {
   const high = item?.unlockedTier ?? -1;
   const wins = item?.botWins ?? [];
   const worn = item?.outfit ?? -1;
@@ -371,10 +371,10 @@ function RankGallery({ fighter, create = null, item, equip }) {
               {bots.map(({ id, config }) => {
                 const won = wins.includes(id);
                 return (
-                  <span key={id} data-won={won}>
+                  <button key={id} data-won={won} onClick={() => play(item.id, id)}>
                     {tr(config.name)}{" "}
                     <strong>{tr(won ? "✓ 已击败" : "待挑战")}</strong>
-                  </span>
+                  </button>
                 );
               })}
             </div>
@@ -1467,7 +1467,7 @@ function Pages({ count, page, set, size }) {
     </div>
   ) : null;
 }
-function Detail({ f, item, refresh, edit, sync, wing }) {
+function Detail({ f, item, refresh, edit, sync, wing, play }) {
   const c = compile(f),
     [tab, select] = state("概览"),
     [page, set] = state(0),
@@ -1516,7 +1516,7 @@ function Detail({ f, item, refresh, edit, sync, wing }) {
         </div>
         {career && (
           <div className="regalia">
-            {tr(career.rank)} · {tr(career.title || career.style || "初登擂台")}
+            {tr(career.rank)} · {tr(career.style || "初登擂台")}
             <div>
               {career.pins.map((id) => (
                 <Medal key={id} id={id} />
@@ -1545,7 +1545,7 @@ function Detail({ f, item, refresh, edit, sync, wing }) {
         </div>
         <div ref={pane} className="sheetBody">
           {wing && tab === "外观" && (
-            <RankGallery fighter={f} item={item} equip={wing} />
+            <RankGallery play={play} fighter={f} item={item} equip={wing} />
           )}
           {tab === "概览" && (
             <>
@@ -2371,7 +2371,6 @@ function App() {
                 : x.config.bio,
             )}
           </p>
-          {x.title && <b>「{tr(x.title)}」</b>}
           {x.pins?.map((id) => (
             <Medal id={id} key={id} />
           ))}
@@ -3034,7 +3033,7 @@ function App() {
         <div className="overlay" onClick={() => open(null)}>
           <section
             className={
-              dialog.f ? "dossier" : dialog.report ? "matchReview" : undefined
+              dialog.login ? "accountPanel" : dialog.f ? "dossier" : dialog.report ? "matchReview" : undefined
             }
             onClick={(e) => e.stopPropagation()}
           >
@@ -3046,7 +3045,7 @@ function App() {
               <X />
             </button>
             {dialog.gallery && (
-              <RankGallery
+              <RankGallery play={play}
                 fighter={active.config}
                 item={active}
                 equip={equip}
@@ -3194,7 +3193,7 @@ function App() {
               />
             )}
             {dialog.f && (
-              <Detail
+              <Detail play={play}
                 wing={dialog.item?.mine ? equip : null}
                 sync={refresh}
                 edit={(item) => open({ tactics: item })}

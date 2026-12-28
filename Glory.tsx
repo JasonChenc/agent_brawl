@@ -1,5 +1,5 @@
 import { tr, language } from "./i18n";
-import { titles } from "./career";
+
 import { schemeName } from "./controls";
 import React, { useState } from "react";
 import { badges, badge } from "./career";
@@ -10,33 +10,10 @@ export function Medal({ id }) {
   const b = badge(id);
   if (!b) return null;
   const color = ["#f29468", "#88ddff", "#ffdf70"][b.tier];
-  const symbol = (badges.indexOf(b) / 3) | 0;
   return (
-    <span style={{ color }} className="honor">
-      <svg
-        width="23"
-        height="26"
-        viewBox="0 0 16 18"
-        shapeRendering="crispEdges"
-        aria-hidden="true"
-      >
-        <path fill="#6742a8" d="M2 0h5v5H2zm7 0h5v5H9z" />
-        <path fill={color} d="M1 4h14v8h-2v2h-3v2H6v-2H3v-2H1z" />
-        <path fill="#27213f" d="M3 6h10v5h-2v2H5v-2H3z" />
-        <path
-          fill={color}
-          d={
-            [
-              "M5 6h6v3H9v2h1v1H6v-1h1V9H5z",
-              "M5 6h6v4H9v2H7v-2H5z",
-              "M7 6h2v2h2v2H9v2H7v-2H5V8h2z",
-              "M8 5l4 4-4 4-4-4z",
-              "M5 6h2v2h3V6h2v5H5z",
-              "M7 5h2v4h2v1H9v2H7v-2H5V9h2z",
-            ][symbol % 6]
-          }
-        />
-        <path fill="#fff7c5" d="M2 4h8v1H2zM2 5h1v5H2z" />
+    <span style={{ color }} className="honor" data-tier={b.tier}>
+      <svg width="26" height="26" aria-hidden="true">
+        <use href={"/medals.svg#" + b.stat} />
       </svg>
       {tr(b.name)}
     </span>
@@ -57,10 +34,10 @@ export function Glory({ item, api, refresh, tab, c, set }) {
     (b) => !b.tier && (!only || earned.some((g) => g.stat === b.stat)),
   );
   const pages = Math.ceil(groups.length / 3);
-  async function wear(pins, title = c.title) {
+  async function wear(pins) {
     wait(true);
     try {
-      set(await api(base + "/honors", { pins, title }));
+      set(await api(base + "/honors", { pins }));
       refresh();
     } finally {
       wait(false);
@@ -110,31 +87,6 @@ export function Glory({ item, api, refresh, tab, c, set }) {
             </p>
           )}
 
-          {item.mine && (
-            <label>
-              {tr("战士称号")}
-              <select
-                className="max-w-full"
-                value={c.title}
-                disabled={busy || !c.stats.games}
-                onChange={(e) => wear(c.pins, e.target.value)}
-              >
-                <option value="">
-                  {tr(c.stats.games ? "不佩戴称号" : "完成首场排位解锁")}
-                </option>
-                {titles.map((t) => (
-                  <option
-                    key={t.name}
-                    value={t.name}
-                    disabled={!t.ready(c.stats)}
-                  >
-                    {tr(t.name)}
-                    {tr(!t.ready(c.stats) ? " · " + t.goal : "")}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
           <div className="folio vaultHead">
             <b>{tr("徽章收藏")}</b>
             {tr("已获 ")}

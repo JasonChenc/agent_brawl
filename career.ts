@@ -14,27 +14,27 @@ export function rank(elo: number) {
 }
 export const weaponNames = ["长剑", "法杖", "战斧", "臂炮", "长弓", "匕首"];
 export const badges = [
-  ["wins", "旗开得胜", "排位胜场", 1, 10, 50],
-  ["games", "百战不倦", "排位对战", 3, 30, 100],
-  ["blocks", "铜墙铁壁", "成功格挡", 5, 50, 250],
-  ["perfect", "看破", "精准格挡", 3, 30, 150],
-  ["counters", "反戈一击", "发动反击", 3, 30, 150],
-  ["breaks", "破阵", "击破架势", 3, 25, 100],
-  ["crits", "致命一击", "暴击命中", 10, 100, 500],
-  ["close", "绝地反击", "剩余 100 生命内获胜", 1, 5, 20],
-  ["underdog", "越级挑战", "战胜高出 100 分的对手", 1, 3, 10],
-  ["streak", "势如破竹", "最高连胜", 3, 5, 10],
-  ["extreme", "极端构筑", "单属性至少 65 点获胜", 1, 10, 30],
-  ["revenge", "不服再战", "换用新方案后击败上次输给的对手", 1, 3, 10],
-  ["defend", "独当一面", "被匹配时获胜", 1, 10, 30],
-  ["days", "常驻擂台", "完成每日目标的天数", 1, 7, 30],
+  ["wins", "旗开得胜", "排位胜场", 10, 60, 250],
+  ["games", "百战不倦", "排位对战", 20, 120, 500],
+  ["blocks", "铜墙铁壁", "成功格挡", 80, 500, 2500],
+  ["perfect", "看破", "精准格挡", 25, 180, 900],
+  ["counters", "反戈一击", "发动反击", 20, 150, 750],
+  ["breaks", "破阵", "击破架势", 15, 100, 500],
+  ["crits", "致命一击", "暴击命中", 100, 750, 3500],
+  ["close", "绝地反击", "剩余 100 生命内获胜", 5, 25, 100],
+  ["underdog", "越级挑战", "战胜高出 100 分的对手", 3, 15, 50],
+  ["streak", "势如破竹", "最高连胜", 5, 9, 15],
+  ["extreme", "极端构筑", "单属性至少 65 点获胜", 5, 30, 120],
+  ["revenge", "不服再战", "换用新方案后击败上次输给的对手", 3, 12, 40],
+  ["defend", "独当一面", "被匹配时获胜", 8, 50, 200],
+  ["days", "常驻擂台", "完成每日目标的天数", 3, 21, 90],
   ...weaponNames.map((w, i) => [
     "w" + i,
     ["剑心通明", "星轨术士", "开山者", "火力全开", "百步穿杨", "月下无影"][i],
     w + "排位胜场",
-    1,
-    10,
-    30,
+    8,
+    40,
+    160,
   ]),
 ].flatMap(([stat, name, desc, ...goals]) =>
   goals.map((goal, i) => ({
@@ -58,34 +58,11 @@ export function candidates(pool: any[], a: any, history: any[]) {
   const fresh = nearby.filter((f) => !last?.ids.includes(f.id));
   return fresh.length ? fresh : nearby;
 }
-export const titles = [
-  { name: "踏入风暴", goal: "完成 1 场排位", ready: (s) => s.games >= 1 },
-  { name: "破阵先锋", goal: "赢下 2 场排位", ready: (s) => s.wins >= 2 },
-  {
-    name: "逆风执剑者",
-    goal: "击败高出 100 分的对手",
-    ready: (s) => s.underdog >= 1,
-  },
-  {
-    name: "不落壁垒",
-    goal: "精准格挡 15 次且反击 5 次",
-    ready: (s) => s.perfect >= 15 && s.counters >= 5,
-  },
-  { name: "绝境之刃", goal: "残血获胜 2 次", ready: (s) => s.close >= 2 },
-  {
-    name: "风暴主宰",
-    goal: "连胜 5 场且累计获胜 10 场",
-    ready: (s) => s.streak >= 5 && s.wins >= 10,
-  },
-];
-export function currentTitle(c) {
-  return titles.some((t) => t.name === c?.title) ? c.title : "";
-}
 export function career(f: any) {
-  const c = f.career ?? { stats: {}, earned: {}, pins: [], title: "" };
+  const c = f.career ?? { stats: {}, earned: {}, pins: [] };
   return {
     ...c,
-    title: currentTitle(c),
+    title: undefined,
     rank: rank(f.elo),
     daily:
       c.daily?.day === new Date().toISOString().slice(0, 10)
@@ -106,7 +83,6 @@ export function award(
     stats: {},
     earned: {},
     pins: [],
-    title: "",
     rivals: {},
     recent: [],
   });

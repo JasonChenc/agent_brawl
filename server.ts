@@ -1,5 +1,4 @@
 import { codeMail, languageOf, translate } from "./locale";
-import { titles, currentTitle } from "./career";
 import nodemailer from "nodemailer";
 import { oauth, providers } from "./oauth";
 import { readableRules, readableInput, labeledCounts } from "./analysis-data";
@@ -253,7 +252,6 @@ function route(method: "GET" | "POST", path: string, handler: any, body?: any) {
           outfit: f.outfit ?? -1,
           botWins: f.botWins,
           pins: f.career?.pins ?? [],
-          title: currentTitle(f.career),
           style: f.career?.style,
           ...(owns(f) ? { inbox: f.inbox ?? [] } : {}),
           v: f.versions.length,
@@ -795,7 +793,6 @@ post(
   "fighters/:id/honors",
   {
     pins: { type: "array", maxItems: 3, uniqueItems: true, items: field },
-    title: field,
   },
   ({ id, b, user, fighter }) => {
     const f = fighter(id);
@@ -806,16 +803,12 @@ post(
         Array.isArray(b.pins) &&
         b.pins.length <= 3 &&
         new Set(b.pins).size === b.pins.length &&
-        typeof b.title === "string" &&
-        (!b.title ||
-          titles.some((t) => t.name === b.title && t.ready(c.stats))) &&
         b.pins.every(
           (k) => typeof k === "string" && Object.hasOwn(c.earned, k),
         ),
-      "只能佩戴已获得的称号和最多三枚不同徽章",
+      "只能佩戴最多三枚不同的已获得徽章",
       400,
     );
-    c.title = b.title;
     c.pins = b.pins;
     return career(f);
   },
