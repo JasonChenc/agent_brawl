@@ -10,6 +10,13 @@ import { schemeName } from "./controls";
 import { readableInput, labeledCounts } from "./analysis-data";
 import { skyline } from "./skyline";
 import { arenas } from "./maps";
+import { ground } from "./grounds";
+
+const thumbnails = new Map<number, string>();
+function mapPreview(i: number) {
+  if (!thumbnails.has(i)) thumbnails.set(i, ground(i).toDataURL());
+  return thumbnails.get(i);
+}
 import { skillLabels, actionLabel } from "./controls";
 import { Glory, Medal } from "./Glory";
 import { dailyTasks, frameLevel, badge, ranks, thresholds } from "./career";
@@ -2166,6 +2173,7 @@ function App() {
     [scene] = state(skyline),
     [drafts, setDrafts] = state<any[]>([]),
     [map, setMap] = state(0),
+    [previewMaps, enablePreviews] = state(false),
     [plan, setPlan] = state("default"),
     [binding, setBinding] = state(false),
     [prompt, setPrompt] = state("");
@@ -2677,7 +2685,7 @@ function App() {
               />
             )}
             {m.mode === "待出战" && (
-              <details className="setup">
+              <details className="setup" onToggle={e => { if (e.currentTarget.open) enablePreviews(true); }}>
                 <summary id="setup">
                   {tr(
                     mine.length
@@ -2701,6 +2709,15 @@ function App() {
                     </select>
                   </label>
                   {m.mode === "待出战" && <SoundControl />}
+                </div>
+                <div className="mapDeck">
+                  {arenas.map((g, i) => (
+                    <button key={g.name} aria-pressed={map === i} onClick={() => setMap(i)}>
+                      <img loading="lazy" src={previewMaps ? mapPreview(i) : undefined} alt="" />
+                      <span>{map === i && "✓ "}{tr(g.name)}</span>
+                      <small>{tr(g.style)}</small>
+                    </button>
+                  ))}
                 </div>
                 {mine.length ? (
                   <div className="opponents">
@@ -3106,9 +3123,10 @@ function App() {
                   ) ?? tr("随机对手")}
                 </h2>
                 <p>
-                  {tr(arenas[map].name)} · {tr(arenas[map].style)}
-                  {tr(" · 开局相距")} {arenas[map].gap}
-                  {tr(dialog.random ? "（排位固定暮色天守）" : "")}
+                  {dialog.random ? tr("排位随机地图 · 三种场地等概率") : (
+                    <>{tr(arenas[map].name)} · {tr(arenas[map].style)}
+                    {tr(" · 开局相距")} {arenas[map].gap}</>
+                  )}
                 </p>
                 <label>
                   {tr("本场战术")}

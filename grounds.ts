@@ -1,7 +1,9 @@
+import { landscape } from "./landscapes";
 import { garden } from "./garden";
 import { sheet } from "./pixel";
 export function ground(id: number) {
   if (!id) return garden();
+  if (id >= 3) return landscape(id);
   const ice = id === 1,
     { c, rect: r, poly: p } = sheet(540, 260);
   const light = ice ? "#80fffa" : "#ffb447",

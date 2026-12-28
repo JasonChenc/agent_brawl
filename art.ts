@@ -127,6 +127,19 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
         v = (z * 71 + time * 0.86) % 510;
       if (groundId === 1) r("#c6fbffbf", u, v, 2, 3);
       else if (groundId === 2) r("#ffae46bf", u, 510 - v, 2, 5);
+      else if (groundId === 3) r("#fff89cca", u, v + 9 * Math.sin(z + time * .12), 5, 2);
+      else if (groundId === 4) {
+        const y = 153 + (z * 131 % 282);
+        r("#d6ffff94", u, y, 5 + 5 * Math.cos(z + time * .13), 2);
+      } else if (groundId === 5) r("#ffd673cc", u, 510 - v, 3, 3);
+      else if (groundId === 6) {
+        r("#adfaff99", u, 510 - v, 4, 2);
+        r("#adfaff77", u - 2, 512 - v, 2, 3);
+        r("#adfaff77", u + 4, 512 - v, 2, 3);
+        r("#adfaff66", u, 515 - v, 4, 2);
+      } else if (groundId === 7) {
+        if (z < 12) r("#e5ddff", (u + time * 3) % 1080, z * 15, 9, 2);
+      } else if (groundId === 8) r("#ffe09e77", (u + time * 3) % 1080, 180 + z * 8, 13, 2);
       else r("#ffadc4aa", u, v, 4 + 2 * Math.cos(z + time * 0.08), 3);
     }
     c.translate(540, 342);

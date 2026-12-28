@@ -1344,7 +1344,7 @@ post(
       "地图不存在",
       400,
     );
-    const map = ranked ? 0 : (b.map ?? 0);
+    const map = ranked ? randomInt(arenas.length) : (b.map ?? 0);
     const eligible = ranked ? candidates(pool, a, s.history) : pool;
     const other = b.opponent
       ? bot(b.opponent) || fighter(b.opponent)

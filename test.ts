@@ -1,3 +1,4 @@
+import { arenas } from "./maps";
 import { candidates, badges, rank, award, frameLevel } from "./career";
 import { readFileSync } from "node:fs";
 import { sounds, sampleRate } from "./soundBank";
@@ -61,7 +62,7 @@ async function call(p: string, token = "", payload?: any, status = 200) {
   assert.equal(res.statusCode, status, p + " " + res.body.slice(0, 160));
   return res.json();
 }
-for (const map of [1, 2]) {
+for (const map of arenas.keys()) {
   const setup = { fighter: "bot1", opponent: "bot4", map };
   const match = await call("matches", "", setup);
   assert.equal(match.map, map);
@@ -71,7 +72,7 @@ for (const map of [1, 2]) {
   );
   assert.equal((await call("matches/" + match.id + "/replay")).map, map);
 }
-await call("matches", "", { fighter: "bot1", map: 3 }, 400);
+await call("matches", "", { fighter: "bot1", map: arenas.length }, 400);
 for (const key of Object.keys((await call("catalog")).delivery)) {
   const m = await call("matches", "", {
     fighter: "bot0",
@@ -358,6 +359,9 @@ await call(outfit, "one", { tier: 0 }, 400);
 const next = await call("matches", b.token, { fighter: b.fighter });
 assert.deepEqual(next.versions, [1, 2]);
 assert.equal(next.mode, "排位赛");
+assert(arenas[next.map]);
+assert.equal((await call("matches/" + next.id + "/replay")).map, next.map);
+assert.deepEqual(simulate(next.input, next.seed, true, undefined, next.map).events, next.events);
 assert(next.newTiers.every((t) => t >= 1));
 await call(outfit, "two", { tier: 0 }, 403);
 await call(outfit, "one", { tier: 7 }, 400);

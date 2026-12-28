@@ -1,4 +1,4 @@
-export const arenas = [
+const layouts = [
   {
     name: "暮色天守",
     style: "标准场",
@@ -23,6 +23,16 @@ export const arenas = [
     gap: 310,
     zoom: 1.28,
   },
+];
+// Append only: persisted replays reference this index.
+export const arenas = [
+  ...layouts,
+  { ...layouts[0], name: "风车花海" },
+  { ...layouts[1], name: "晴帆灯塔" },
+  { ...layouts[2], name: "流灯夜市" },
+  { ...layouts[0], name: "深蓝鲸庭" },
+  { ...layouts[1], name: "星环前哨" },
+  { ...layouts[2], name: "赤砂断谷" },
 ];
 export function bounds(t: number, map = 0) {
   const { width, height } = arenas[map];

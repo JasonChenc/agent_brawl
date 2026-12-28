@@ -2657,3 +2657,15 @@ main .dayLink {display:flex;width:100%;gap:10px;align-items:center;padding:11px 
  .dayHead b,.dayLink b {font-size:13px}
  .dayHead span,.dayLink span {font-size:11px}
 }
+.mapDeck {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:12px 0 20px}
+main .mapDeck button {display:grid;grid-template-columns:1fr auto;align-items:center;gap:5px;background:#191a30;color:#ebeaff;border:1px solid #3b3856;border-radius:9px;padding:4px 4px 7px;overflow:hidden;margin:0;text-align:left}
+.mapDeck img {width:100%;grid-column:1/-1;aspect-ratio:540/260;image-rendering:pixelated;border-radius:5px}
+.mapDeck span {padding-left:4px;font-size:14px}
+.mapDeck small {font-size:11px;color:#c0bfd8;padding-right:4px}
+main .mapDeck button:hover {border-color:#aaa1d4}
+main .mapDeck button[aria-pressed=true] {border-color:#ffce71;color:#ffda87;background:#3a2930}
+@media(max-width:760px){
+ .mapDeck {gap:5px}
+ main .mapDeck button {grid-template-columns:1fr;gap:3px;text-align:center}
+ .mapDeck span,.mapDeck small {padding:0;font-size:11px;white-space:normal}
+}
