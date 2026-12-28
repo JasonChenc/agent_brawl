@@ -215,6 +215,33 @@ try {
   await arena.locator(".matchReview").screenshot({path:"review-mobile.png"});
   await arena.getByText("只分析战报",{exact:true}).click();
   assert.equal(await arena.getByText("授权并复制优化指令").count(),0);
+  await arena.goto(base);
+  await arena.getByText("排位匹配",{exact:true}).click();
+  for(let round=0;round<2;round++){
+    const result=arena.waitForResponse(r=>r.url().endsWith("/matches") && r.request().method()==="POST");
+    await arena.getByRole("button",{name:/开始 Agent 对战/}).click();
+    const response=await result;
+    assert.equal(response.request().postDataJSON().opponent,undefined);
+    const ranked=await response.json();
+    assert.equal(ranked.mode,"排位赛");
+    assert.equal(ranked.ids[0],a.id);
+    await arena.waitForURL("**/?match="+ranked.id);
+    await arena.locator(".controls input").press("End");
+    await arena.getByText("继续排位",{exact:true}).click();
+  }
+  await arena.goto(base);
+  await arena.getByText("战士广场",{exact:true}).click();
+  await arena.locator("article").filter({hasText:"two"}).getByText("挑战",{exact:true}).click();
+  for(let round=0;round<2;round++){
+    const result=arena.waitForResponse(r=>r.url().endsWith("/matches") && r.request().method()==="POST");
+    await arena.getByRole("button",{name:/开始 Agent 对战/}).click();
+    const challenge=await (await result).json();
+    assert.equal(challenge.mode,"指定挑战 · 非排位");
+    assert.deepEqual(challenge.ids,[a.id,b.id]);
+    await arena.waitForURL("**/?match="+challenge.id);
+    await arena.locator(".controls input").press("End");
+    await arena.getByText("再次挑战",{exact:true}).click();
+  }
   await arena.close();
   for (const [i, user] of users.entries()) {
     const p = user.p;
@@ -250,6 +277,21 @@ try {
       assert.equal(info.input[1].guardStyle, "counter");
       assert.equal(info.input[1].skills[1].effect, "root");
       assert.deepEqual(info.versions, [1, 2]);
+      await p.getByText(/选择更多战报/).click();
+      const lab = p.locator(".pbLab");
+      await lab.getByText("最近 20").click();
+      const sample = await lab.locator(".labList input:checked").count();
+      assert(sample >= 1);
+      await lab.getByText("复制只读分析").click();
+      await lab.getByText(/已复制，请粘贴/).waitFor();
+      const read = await p.evaluate(() => navigator.clipboard.readText());
+      assert(read.includes("/report") && !read.includes('"code":'));
+      await lab.getByText("授权并复制草稿指令").click();
+      await p.waitForFunction(async () => (await navigator.clipboard.readText()).includes('"code":'));
+      const batch = JSON.parse((await p.evaluate(() => navigator.clipboard.readText())).split("\n").at(-1)!);
+      const grant = await b.post("optimization/context",{code:batch.code},"");
+      assert.equal(grant.matches.length,sample);
+      await lab.getByText("关闭",{exact:true}).click();
       await p.getByRole("button", { name: "授权并复制优化指令" }).click();
       await p.getByText("已复制到剪贴板").waitFor();
       const code = (await p.evaluate(() => navigator.clipboard.readText()))
@@ -271,7 +313,7 @@ try {
       await p.getByText(/查看草稿 →/).click();
       await p.getByText(/方案优化 · Build 1/).waitFor();
       await p.getByText("模拟对比").click();
-      await p.locator(".benchmark tbody").waitFor();
+      await p.locator(".benchmark tbody").first().waitFor();
       await p.getByRole("button", { name: "确认发布", exact: true }).click();
       await p.locator(".review").waitFor({ state: "hidden" });
       const updated = await (

@@ -31,7 +31,6 @@ import { plans, omens } from "./arena";
 import { unlock, getSound, setSound, silence } from "./sound";
 import { Tactics, RuleWarnings, conditions } from "./Tactics";
 import {
-  simulate,
   guardStyles,
   meleeForms,
   isMelee,
@@ -362,6 +361,17 @@ function AccountForm({ member = false, create = false }) {
   );
 }
 const bots = presets.map((config, i) => ({ config, id: "bot" + i }));
+import Lab from "./Lab";
+function InboxReports({x, lab}) {
+  return <>
+    <button className="yellow" onClick={() => lab(x,x.inbox.map(h=>h.id))}>{tr("战术研究室")} · {x.inbox.length}</button>
+    {x.inbox.map(h => <div key={h.id}>
+      <a href={"/?match=" + h.id}>{tr("对阵 ")}{h.vs} · {tr(h.winner < 0 ? "平局" : h.winner === 1 ? "胜" : "负")}　{h.delta}{tr(" 分 ↗")}</a>
+      {h.gained.map(id => <Medal key={id} id={id} />)}
+    </div>)}
+  </>;
+}
+
 function RankGallery({ fighter, play, create = null, item, equip }) {
   const high = item?.unlockedTier ?? -1;
   const wins = item?.botWins ?? [];
@@ -456,9 +466,10 @@ function RankGallery({ fighter, play, create = null, item, equip }) {
                       item.elo +
                       " 分 · 已解锁 " +
                       (high + 1) +
-                      "/8 · 掉段保留",
+                      "/8",
               )}
             </small>
+            {tier !== 8 && <small>{tr("黄金及以下永久保留，铂金起掉段卸下超段翅膀")}</small>}
             {(tier <= high || (tier === 8 && wins.length === 6)) && (
               <button
                 className="yellow"
@@ -1093,34 +1104,7 @@ function SkillTree({ spec,setSpec,f, base, selected, setSelected, original, chan
     </div>
   );
 }
-function Benchmark({current,next}) {
-  const [rows,setRows]=state<number[][]>([]);
-  const [busy,run]=state(false);
-  effect(()=>{
-    if(!busy)return;
-    const totals=[[0,0,0],[0,0,0]];
-    let i=0;
-    const timer=setInterval(()=>{
-      try {
-        const enemy=presets[Math.floor(i/2)], side=i%2;
-        [current,next].forEach((f,j)=>{
-          const m=simulate(side?[enemy,f]:[f,enemy],1731+i,false,undefined,Math.floor(i/2)%arenas.length);
-          totals[j][0]+=Number(m.winner===side);
-          totals[j][1]+=m.report.counts[side].reduce((sum,v)=>sum+v.damage,0);
-          totals[j][2]+=m.t/30;
-        });
-        if(++i===12){clearInterval(timer);setRows(totals);run(false)}
-      } catch {clearInterval(timer);setRows([[]]);run(false)}
-    },16);
-    return ()=>clearInterval(timer);
-  },[busy]);
-  return <div className="benchmark">
-    <small>{tr("6 名预设对手，互换站位，各 12 场，仅供参考")}</small>
-    {rows.length===2 ? <table><thead><tr><th>Build</th><th>{tr("模拟胜率")}</th><th>{tr("平均伤害")}</th><th>{tr("平均存活")}</th></tr></thead>
-      <tbody>{rows.map(([wins,damage,seconds],i)=><tr key={i}><td>{tr(i?"优化后":"当前")}</td><td>{Math.round(100*wins/12)}%</td><td>{Math.round(damage/12)}</td><td>{(seconds/12).toFixed(1)}s</td></tr>)}</tbody></table> :
-      <button disabled={busy} onClick={()=>run(true)}>{tr(busy?"模拟中…":rows.length?"模拟失败，重试":"模拟对比")}</button>}
-  </div>
-}
+import { DraftComparison } from "./DraftComparison";
 function Review({ d, refresh, copy }) {
   const [strategy, changeStrategy] = state(() => {
     try {
@@ -1357,30 +1341,10 @@ function Review({ d, refresh, copy }) {
             {tr(schemeName(d.optimization.v))} →{" "}
             {tr(schemeName(d.optimization.v + 1))}
           </b>
+          {d.optimization.matches?.length > 0 && <small>{tr("分析样本")} · {d.optimization.matches.length} {tr("场")}　{d.optimization.goal}</small>}
           <p>{d.optimization.reason}</p>
-          {d.optimization.skills && <Benchmark key={d.id} current={{...f, points:d.optimization.points, guardStyle:d.optimization.guardStyle,rules:d.optimization.rules,skills:d.optimization.skills,spec:d.optimization.spec}} next={f}/>}
+          {d.optimization.skills && <DraftComparison key={d.id} current={{...f, points:d.optimization.points, guardStyle:d.optimization.guardStyle,rules:d.optimization.rules,skills:d.optimization.skills,spec:d.optimization.spec}} next={f}/>}
           <RuleWarnings rules={f.rules}/>
-          <div className="grid grid-cols-2 gap-2">
-            {[d.optimization, f].map((v, i) => (
-              <div key={i}>
-                <b>
-                  {tr(i ? "优化后" : "当前")} ·{" "}
-                  {tr(guardStyles[v.guardStyle][0])}
-                </b>
-                {v.points && <p>{pointSummary(v.points)}</p>}
-                {v.skills && <>
-                  <p>{tr("武器专精")} · {tr(specs[f.weapon][v.spec]?.[0] ?? "无")}</p>
-                  {v.skills.map((skill,k)=><p key={k}>{skill.name} · {tr((isMelee(f.weapon)?meleeForms:rangedForms)[skill.delivery][0])} / {tr(effects[skill.effect][0])}</p>)}
-                </>}
-                {v.rules.map((r, j) => (
-                  <p key={j}>
-                    {j + 1}. {tr(conditions[r.when])} →{" "}
-                    {tr(actionLabel(r.action))}
-                  </p>
-                ))}
-              </div>
-            ))}
-          </div>
         </div>
       )}
       <p>{f.bio}</p>
@@ -1618,7 +1582,7 @@ function Pages({ count, page, set, size }) {
     </div>
   ) : null;
 }
-function Detail({ initialTab = "概览", f, item, refresh, edit, sync, wing, play }) {
+function Detail({ lab, initialTab = "概览", f, item, refresh, edit, sync, wing, play }) {
   const c = compile(f),
     [tab, select] = state(initialTab),
     [page, set] = state(0),
@@ -1630,6 +1594,7 @@ function Detail({ initialTab = "概览", f, item, refresh, edit, sync, wing, pla
   const tabs = [
     "概览",
     "技能",
+    ...(item?.mine ? ["战术研究室"] : []),
     ...(wing ? ["外观"] : []),
     ...(career ? ["荣耀殿堂", ...(item.mine ? ["平行训练场"] : [])] : []),
     ...(item?.versions ? ["生涯", "方案记录"] : []),
@@ -1686,6 +1651,7 @@ function Detail({ initialTab = "概览", f, item, refresh, edit, sync, wing, pla
               key={t}
               aria-pressed={tab === t}
               onClick={() => {
+                if (t === "战术研究室") return lab(item);
                 select(t);
                 set(0);
               }}
@@ -1806,21 +1772,23 @@ function Detail({ initialTab = "概览", f, item, refresh, edit, sync, wing, pla
               )}
             </>
           )}
+          {item?.mine && tab === "生涯" &&
+            <button className="yellow" onClick={() => lab(item)}>{tr("战术研究室")}</button>}
           {career && tab === "概览" && (
             <div className="careerLine">
               <span>
                 {tr("生涯　")}
-                {career.stats.games || 0}
+                {career.ranked?.games || 0}
                 {tr(" 场")}
               </span>
               <span>
                 {tr("胜利　")}
-                {career.stats.wins || 0}
+                {career.ranked?.wins || 0}
                 {tr(" 场")}
               </span>
               <span>
                 {tr("最高　")}
-                {career.stats.streak || 0}
+                {career.ranked?.streak || 0}
                 {tr(" 连胜")}
               </span>
             </div>
@@ -1850,6 +1818,7 @@ function Detail({ initialTab = "概览", f, item, refresh, edit, sync, wing, pla
                 .map(({ v, i }) => (
                   <article key={i}>
                     <b>{tr(schemeName(i + 1))}</b>
+                    {item.mine && <button onClick={() => lab(item, undefined, i+1)}>{tr("分析此 Build")}</button>}
                     {i + 1 === item.v && <em>{tr(" · 使用中")}</em>}　{v.name}　
                     {
                       item.history.filter(
@@ -1939,7 +1908,7 @@ function Detail({ initialTab = "概览", f, item, refresh, edit, sync, wing, pla
     </div>
   );
 }
-function Report({ m, copy, retry, mine, review }) {
+function Report({ lab, m, copy, retry, mine, review }) {
   const eligible = m.id
     ? mine.filter((x) => x.mine && m.ids?.includes(x.id))
     : [];
@@ -2010,6 +1979,7 @@ function Report({ m, copy, retry, mine, review }) {
         counts: labeledCounts(m),
         defense: m.report.defense,
         failureTicks30Hz: m.report.failure,
+        tactics: m.report.tactics, statusBenefits: m.report.statusBenefits, keyLosses: m.report.keyLosses,
       });
     try {
       await copy(text);
@@ -2094,6 +2064,7 @@ function Report({ m, copy, retry, mine, review }) {
                   : "试试防守反击，比较剩余生命值。",
             )}
           </p>
+          <button onClick={() => lab(owner,[m.id])}>{tr("战术研究室")} · {tr("选择更多战报")}</button>
           <div className="reviewChoices">
             {["优化完整 Build", "只分析战报"].map((label, i) => (
               <button
@@ -2373,7 +2344,11 @@ function App() {
     (x) => !wins.includes(x.id) && x.id !== m.ids?.[1],
   );
   const next =
-    m.mode === "好友擂台 · 非排位"
+    m.localRun && m.queueRanked && mine.some(x => x.id === m.ids[0])
+      ? { label: "继续排位", run: () => play(m.ids[0], null) }
+      : m.localRun && m.mode === "指定挑战 · 非排位"
+      ? { label: "再次挑战", run: () => play(m.ids[0], m.ids[1]) }
+      : m.mode === "好友擂台 · 非排位"
       ? { label: "再战一场",
           create: !demo && !mine.length ? {
             label: me ? "创建我的战士" : "注册并创建专属战士",
@@ -2520,6 +2495,7 @@ function App() {
     show({
       ...result,
 
+      queueRanked: !opponent && !fighter.startsWith("bot"),
       localRun: friendly ? undefined :
         fighter + "@" + (fighter.startsWith("bot") ? 0 : result.versions[0]),
     });
@@ -2529,6 +2505,12 @@ function App() {
     open(null);
     window.scrollTo({ top: 0, behavior: "smooth" });
     refresh();
+  }
+  async function lab(x, initialIds?: string[], initialVersion?: number) {
+    const previous = dialog;
+    const info = await api("fighters/" + x.id);
+    const fighter = { ...x, ...info, v: info.versions.length, config: info.versions.at(-1) };
+    open({lab:{fighter,initialIds,initialVersion},previous});
   }
   async function detail(x, initialTab = "概览") {
     open({
@@ -3106,26 +3088,7 @@ function App() {
                           {tr(" 胜 · 净积分 ")}
                           {x.inbox.reduce((s, h) => s + h.delta, 0)}
                         </summary>
-                        {x.inbox.map((h) => (
-                          <div key={h.id}>
-                            <a href={"/?match=" + h.id}>
-                              {tr("对阵 ")}
-                              {h.vs} ·{" "}
-                              {tr(
-                                h.winner < 0
-                                  ? "平局"
-                                  : h.winner === 1
-                                    ? "胜"
-                                    : "负",
-                              )}
-                              　{h.delta}
-                              {tr(" 分 ↗")}
-                            </a>
-                            {h.gained.map((id) => (
-                              <Medal key={id} id={id} />
-                            ))}
-                          </div>
-                        ))}
+                        <InboxReports x={x} lab={lab} />
                         <button
                           onClick={async () => {
                             await api("fighters/" + x.id + "/read", {});
@@ -3256,9 +3219,9 @@ function App() {
           <section
             role="dialog"
             aria-modal="true"
-            aria-label={tr(dialog.poster ? "战绩海报" : dialog.invite ? "挑战邀请卡" : dialog.duel ? "好友擂台" : dialog.petGallery ? "像素伙伴" : dialog.patches ? "更新日志" : dialog.login ? "登录" : dialog.gallery ? "战士外观" : title[page])}
+            aria-label={tr(dialog.lab ? "战术研究室" : dialog.poster ? "战绩海报" : dialog.invite ? "挑战邀请卡" : dialog.duel ? "好友擂台" : dialog.petGallery ? "像素伙伴" : dialog.patches ? "更新日志" : dialog.login ? "登录" : dialog.gallery ? "战士外观" : title[page])}
             className={
-              dialog.login ? "accountPanel" : dialog.f ? "dossier" : dialog.report ? "matchReview" : undefined
+              dialog.lab ? "labPanel" : dialog.login ? "accountPanel" : dialog.f ? "dossier" : dialog.report ? "matchReview" : undefined
             }
             onClick={(e) => e.stopPropagation()}
           >
@@ -3269,6 +3232,7 @@ function App() {
             >
               <X />
             </button>
+            {dialog.lab && <Lab {...dialog.lab} api={api} copy={copy} close={() => open(dialog.previous)} />}
             {(dialog.invite || dialog.poster) && <ShareCard fighter={dialog.invite} match={dialog.poster} map={map} copy={copy} />}
             {dialog.duel && <div className="modePick friendMatch">
               <h2>{tr("好友擂台")}</h2>
@@ -3425,7 +3389,7 @@ function App() {
                 <AccountForm create={!!dialog.create} />
               ))}
             {dialog.report && (
-              <Report
+              <Report lab={lab}
                 mine={me ? mine : []}
                 review={() => {
                   open(null);
@@ -3460,7 +3424,7 @@ function App() {
               />
             )}
             {dialog.f && (
-              <Detail play={play}
+              <Detail lab={lab} play={play}
                 wing={dialog.item?.mine ? equip : null}
                 sync={refresh}
                 edit={(item) => open({ tactics: item })}

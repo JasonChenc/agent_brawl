@@ -1,4 +1,6 @@
 {
+  "再次挑战": "Challenge again",
+  "继续排位": "Ranked again",
   "注册并创建专属战士": "Sign up and create your fighter",
   "春日": "Spring",
   "盛夏": "Summer",
@@ -121,7 +123,6 @@
   "分 · 首场排位结算后发放外观": " pts · Skins awarded after your first ranked match",
   "当前": "Current",
   "分 · 已解锁": " pts · Unlocked",
-  "/8 · 掉段保留": "/8 · Kept on demotion",
   "卸下外观": "Unequip",
   "佩戴外观": "Equip",
   "创建我的战士": "Create my fighter",
@@ -988,5 +989,18 @@
   "连击与限制": "Combos & disruption",
   "请重新选择技能 1 的强化": "Choose a new effect for skill 1",
   "请重新选择技能 2 的强化": "Choose a new effect for skill 2",
-  "请重新选择技能 3 的强化": "Choose a new effect for skill 3"
+  "请重新选择技能 3 的强化": "Choose a new effect for skill 3",
+  " · 当前连胜 ": " · Current streak ",
+  "黄金及以下永久保留，铂金起掉段卸下超段翅膀": "Gold and below stay unlocked. From Platinum up, demotion removes wings above your rank.",
+  "全选": "Select all",
+  "仅败局": "Losses only",
+  "复制给 Agent 分析": "Copy for Agent analysis",
+  "战报读取失败，请重试": "Failed to load reports. Retry.",
+  "战术研究室": "Tactics Lab",
+  "分析此 Build": "Analyze Build",
+  "选择更多战报": "Select more matches",
+  "分析样本": "Sample",
+  "战术研究室支持跨 Build 选择战报、筛选离线防守和败局，指定优化目标与锁定项。可只读分析，也可授权 Agent 提交待确认草稿。": "Select matches across Builds, filter defenses and losses, set goals and lock settings. Request analysis or authorize a draft for review.",
+  "排位结算可继续匹配，指定挑战可再战。所有排位计入生涯与连胜，徽章进度仍受每日同对手场次限制。": "Queue again after ranked battles or rematch a challenger. All ranked results count toward career streaks. Daily rival caps still apply to medals.",
+  "铂金及以上翅膀按当前段位开放，掉段自动卸下超段翅膀。黄金及以下奖励和苍穹光翼不受影响。": "Platinum and higher wings require the corresponding rank. Demotion removes ineligible wings. Gold and below and Sky Wings are unaffected."
 }

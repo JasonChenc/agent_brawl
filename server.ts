@@ -6,7 +6,7 @@ import { readableRules, readableInput, labeledCounts } from "./analysis-data";
 import { skillLabels, skillActions } from "./controls";
 import { pets,seasonAt,weatherFor } from "./world";
 import { arenas } from "./maps";
-import { award, career, candidates, ranks, rank } from "./career";
+import { syncRankGear, recordRank, award, career, candidates, ranks, rank } from "./career";
 import { weekly, signals, omens, plans, strategy } from "./arena";
 import { ronin } from "./costume";
 import { parts, artSchema } from "./engine";
@@ -230,6 +230,23 @@ function route(method: "GET" | "POST", path: string, handler: any, body?: any) {
                 ranks.indexOf(rank(entry.score)),
               );
               entry.score += i ? h.delta : -h.delta;
+            });
+          }
+        const rebuild = new Map<string, any>();
+        for (const f of s.fighters) {
+          syncRankGear(f);
+          if (!f.rankedStats) {
+            rebuild.set(f.id, f);
+            f.rankedStats = { games: 0, wins: 0, run: 0, streak: 0 };
+          }
+        }
+        if (rebuild.size)
+          for (let n = s.history.length - 1; n >= 0; n--) {
+            const h = s.history[n];
+            if (h.mode !== "排位赛") continue;
+            h.ids.forEach((id, i) => {
+              const f = rebuild.get(id);
+              if (f) recordRank(f, h.winner === i);
             });
           }
         for (const f of s.fighters)
@@ -926,12 +943,22 @@ post(
 );
 post(
   "fighters/:id/optimization-code",
-  { match: field },
+  { match: field, matches: { type: "array", items: field, maxItems: 30 }, goal: field, locks: { type: "array", items: field } },
   ({ user, s, id, b, fighter }) => {
     const f = fighter(id);
     check(user && f?.owner === user);
-    const match = s.history.find((h) => h.id === b.match && h.ids.includes(id));
-    check(match, "请选择该角色参与的联网对局", 400);
+    const { matches = [b.match], goal = "", locks = [] } = b;
+    check(Array.isArray(matches) && matches.length > 0 && matches.length <= 30 &&
+      matches[0] === b.match && new Set(matches).size === matches.length &&
+      typeof goal === "string" && goal.length <= 500 &&
+      Array.isArray(locks) && locks.length < 3 && locks.every(k => ["points","tree","rules"].includes(k)),
+      "请选择 1 至 30 场对局，并至少保留一项可调整内容", 400);
+    const missing = new Set(matches);
+    for (const h of s.history) {
+      if (missing.has(h.id) && h.ids.includes(id)) missing.delete(h.id);
+      if (!missing.size) break;
+    }
+    check(!missing.size, "请选择该角色参与的联网对局", 400);
     const agent = s.agents.find((a) => a.id === f.agent);
     check(!f.draft && !agent?.draft, "请先处理接入页已有草稿", 409);
     const code = randomUUID();
@@ -942,7 +969,7 @@ post(
       hash: digest(code),
       id,
       user,
-      match: match.id,
+      match: b.match, matches, goal, locks,
       v: f.versions.length,
       until: Date.now() + 600000,
     });
@@ -972,6 +999,7 @@ post("optimization/context", { code: field }, (args) => {
     fighter: f.id,
     v: grant.v,
     match: grant.match,
+    matches: grant.matches ?? [grant.match], goal: grant.goal, locks: grant.locks,
     config: { ...base, rules: readableRules(rules) },
     options: {
       specs: specs[config.weapon],
@@ -1072,10 +1100,20 @@ post(
       "Build 没有变化",
       400,
     );
+    const locks = grant.locks ?? [];
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    check(
+      (!locks.includes("tree") || (config.spec === next.spec && same(config.skills, next.skills))) &&
+      (!locks.includes("points") || same(config.points, next.points)) &&
+      (!locks.includes("rules") || ((config.guardStyle ?? "balanced") === next.guardStyle &&
+        same(readableRules(config.rules), readableRules(next.rules)))),
+      "草稿改动了锁定项", 400,
+    );
     const result = stage(holder, next, f.id);
     holder.draft.optimization = {
       v: grant.v,
       match: grant.match,
+      matches: grant.matches ?? [grant.match], goal: grant.goal, locks,
       reason: b.reason,
       skills: config.skills,
       spec: config.spec,
@@ -1518,6 +1556,8 @@ post(
     if (ranked) {
       const match = { ...summary, ...result };
       summary.gained = pair.map((f, i) => {
+        syncRankGear(f);
+        recordRank(f, summary.winner === i);
         const rival = f.career?.rivals?.[pair[1 - i].id];
         if (
           rival?.day === new Date(summary.at).toISOString().slice(0, 10) &&

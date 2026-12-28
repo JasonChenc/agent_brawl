@@ -741,6 +741,17 @@ export function simulate(
         damage: 0,
       })),
     );
+  // One outcome per configured rule per actionable decision (every 3 ticks).
+  const tactics = input.map(f => Array.from(f.rules, ({when, action}: any) => ({
+    when, action, triggers: 0, skipped: {} as Record<string, number>,
+  })));
+  const statusBenefits = players.map(() => ({
+    burn: 0, poison: 0, bleed: 0, absorbed: 0, healing: 0, cleansed: 0,
+    detonations: 0, synergies: 0,
+  }));
+  const losses = players.map(() => [] as {
+    t:number, damage:number, hp:number, j:number, kind:string, crit:boolean
+  }[]);
   let t = 0;
   function emit(type: string, i: number, data: any) {
     if (record) {
@@ -762,6 +773,9 @@ export function simulate(
         const damage=Math.min(p.hp,dot.value-absorbed);
         p.hp-=damage;
         counts[1-i][dot.j].damage+=damage;
+        statusBenefits[i].absorbed += absorbed;
+        statusBenefits[1-i][kind as "burn"|"poison"|"bleed"] += damage;
+        if (damage) losses[i].push({t, damage, hp:p.hp, j:dot.j, kind, crit:false});
         emit("tick",1-i,{damage,x:p.x,y:p.y,j:dot.j,kind});
         dot.next+=dot.step;
         if(dot.next>dot.end)p.dots.delete(kind);
@@ -882,7 +896,7 @@ export function simulate(
           }
           move(ax,ay);
         };
-        for (const rule of [
+        const automatic = [
           ...((counter || punish) && canStrike
             ? [{ when: "always", action: "attack" }]
             : []),
@@ -900,7 +914,9 @@ export function simulate(
             ? [{ when: "always", action: "chase" }]
             : []),
           ...(style === "agile" ? [{ when: "incoming", action: "dodge" }] : []),
-          ...input[i].rules,
+        ];
+        const rules = [
+          ...automatic, ...input[i].rules,
           { when: "always", action: "attack" },
           {
             when: "always",
@@ -911,16 +927,24 @@ export function simulate(
                 ? "kite"
                 : "chase",
           },
-        ]) {
-          if (!conditions[rule.when]) continue;
+        ];
+        const stats = tactics[i];
+        let index = -automatic.length;
+        function skip(reason:string) {
+          const row = stats[index];
+          if (row) row.skipped[reason] = (row.skipped[reason] ?? 0) + 1;
+        }
+        for (; index < rules.length - automatic.length; index++) {
+          const rule = rules[index + automatic.length];
+          if (!conditions[rule.when]) { skip("condition"); continue; }
           const a = rule.action;
           if (punish && (a === "retreat" || a === "dodge" || a === "kite"))
-            continue;
-          if (punish && a === "chase" && canStrike) continue;
+            { skip("punish"); continue; }
+          if (punish && a === "chase" && canStrike) { skip("punish"); continue; }
           if (p.root > t && ["dodge", "chase", "retreat", "kite"].includes(a))
-            continue;
+            { skip("root"); continue; }
           if (a === "dodge") {
-            if (t < p.ready[4]) continue;
+            if (t < p.ready[4]) { skip("cooldown"); continue; }
             const k =
               (rng() < 0.5 ? -1 : 1) * (85 + Math.max(0, p.speed - 300) * 0.25);
             if (p.mobility) p.boostUntil = t + 45;
@@ -961,7 +985,7 @@ export function simulate(
             break;
           }
           const j = a === "attack" ? 3 : "QWR".indexOf(a);
-          if (j === 3 ? p.disarm > t : p.silence > t) continue;
+          if (j === 3 ? p.disarm > t : p.silence > t) { skip(j === 3 ? "disarm" : "silence"); continue; }
           const s =
             j === 3
               ? {
@@ -986,16 +1010,16 @@ export function simulate(
             p.root > t &&
             Math.hypot(dx, dy * 0.72) > 135
           )
-            continue;
+            { skip("root"); continue; }
           if (
             (j === 3 || (contact && s.delivery !== "dash")
               ? Math.hypot(dx, dy * 0.72)
               : r) > s.reach
           ) {
-            continue;
+            { skip("range"); continue; }
           }
           const riposte = j === 3 && t < g.counterUntil;
-          if (p.ready[j] > t && !riposte) continue;
+          if (p.ready[j] > t && !riposte) { skip("cooldown"); continue; }
           if (riposte) {
             s.damage *= g.strong ? 2 : 1.5;
             s.effect = "heavy";
@@ -1080,6 +1104,10 @@ export function simulate(
           p.lock = t + (j === 3 ? p.recovery : 9);
           break;
         }
+        if (stats[index]) stats[index].triggers++;
+        // Only matching lower rules were actually displaced by a higher priority.
+        for (index = Math.max(0, index + 1); index < stats.length; index++)
+          skip(conditions[stats[index].when] ? "priority" : "condition");
       }
       players.forEach((p, i) => {
         Object.assign(p, moves[i]);
@@ -1182,6 +1210,7 @@ export function simulate(
       );
       const absorbed=Math.min(o.ward,damage);
       o.ward-=absorbed;
+      statusBenefits[1-s.i].absorbed += absorbed;
       damage-=absorbed;
       if(absorbed)emit("absorb",1-s.i,{amount:absorbed,until:o.ward?t+8:t});
       if (!damage) continue;
@@ -1193,6 +1222,7 @@ export function simulate(
       if (s.effect === "finish" && o.hp <= 450)
         emit("finish", s.i, { x: o.x, y: o.y });
       if(first){
+        if (combo) statusBenefits[s.i].synergies++;
         if(combo)emit("synergy",s.i,{name:combo[2],x:o.x,y:o.y,j:s.j,until:t+24});
         if(burn)o.dots.delete("burn");
         if(combo?.[0]==="poison"){
@@ -1220,10 +1250,13 @@ export function simulate(
         if(heal&&source.hp>0){
           const value=Math.min(1500-source.hp,t>=1200?Math.round(heal*.5):heal);
           source.hp+=value;
+          statusBenefits[s.i].healing += value;
           if(sp===17)source.parryEnd=0;
           emit("heal",s.i,{value,x:source.x,y:source.y,until:t+18});
         }
         if(s.effect==="cleanse"){
+          statusBenefits[s.i].cleansed += source.dots.size +
+            [source.armorEnd,source.slow,source.root,source.silence,source.disarm].filter(end => end > t).length;
           source.dots.clear();
           source.armorEnd=source.slow=source.root=source.silence=source.disarm=0;
           emit("cleanse",s.i,{until:t+15});
@@ -1235,6 +1268,8 @@ export function simulate(
         }
       }
       o.hp -= damage;
+      losses[1-s.i].push({t, damage, hp:o.hp, j:s.j, kind:"hit", crit:!!crit});
+      if (o.marked > t) statusBenefits[s.i].detonations++;
       o.received++;
       if (o.marked > t) emit("detonate", s.i, { x: o.x, y: o.y });
       o.marked = 0;
@@ -1388,6 +1423,14 @@ export function simulate(
     hp,
     winner,
     report: {
+      tactics,
+      statusBenefits,
+      // Victim side, chronological. Three largest losses plus first low HP and KO.
+      keyLosses: losses.map(row => {
+        const top = new Set([...row].sort((a,b) => b.damage - a.damage).slice(0,3));
+        const low = row.find(e => e.hp < 450);
+        return row.filter(e => top.has(e) || e === low || e.hp <= 0);
+      }),
       defense: players.map((_, i) => {
         const own = events.filter((e) => e.i === i);
         return {

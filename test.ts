@@ -1,6 +1,6 @@
 import { seasonAt, weatherFor } from "./world";
 import { arenas } from "./maps";
-import { candidates, badges, rank, award, frameLevel } from "./career";
+import { syncRankGear, recordRank, candidates, badges, rank, award, frameLevel } from "./career";
 import { readFileSync } from "node:fs";
 import { sounds, sampleRate } from "./soundBank";
 import { cue } from "./sound";
@@ -297,6 +297,16 @@ assert.equal(report.counts[0][1].label, "技能 2");
 {
   const path = "fighters/" + b.fighter + "/optimization-code";
   await call(path, "one", { match: m.id }, 403);
+  await call(path, "two", { match:m.id, matches:[m.id,train.id] },400);
+  await call(path, "two", { match:m.id, matches:[m.id,m.id] },400);
+  const extra = await call("matches", a.token, duel);
+  const batch = { match:m.id, matches:[m.id,extra.id], goal:"生存", locks:["points"] };
+  const limited = await call(path,"two",batch);
+  const context = await call("optimization/context","",{code:limited.code});
+  assert.deepEqual(context.matches,batch.matches);
+  assert.equal(context.goal,batch.goal);
+  await call("optimization/draft","",{code:limited.code,reason:"测试",guardStyle:"counter",rules:[],
+    points:context.config.points[0] === 80 ? [0,80,0,0,0,0] : [80,0,0,0,0,0]},400);
   const { code } = await call(path, "two", { match: m.id });
   await call("agents/bind", "", { code }, 403);
   const ctx = await call("optimization/context", "", { code });
@@ -478,6 +488,17 @@ for (let i = 0; i < 5; i++)
   await call("matches", b.token, { fighter: b.fighter });
 const rating = await call(hero);
 assert.equal(rating.career.stats.games, 5);
+assert.equal(rating.career.ranked.games, 6);
+for (const [elo, outfit, tier, expected] of [[1199,4,3,-1],[1349,5,4,-1],[1200,4,4,4],[850,3,3,3],[900,8,3,8]]) {
+  const f = { elo, outfit, unlockedTier: 7 };
+  syncRankGear(f);
+  assert.equal(f.unlockedTier, tier);
+  assert.equal(f.outfit, expected);
+}
+const ledger: any = {};
+for (const won of [...Array(7).fill(true), ...Array(4).fill(false), ...Array(6).fill(true)])
+  recordRank(ledger, won);
+assert.deepEqual(ledger.rankedStats, { games:17, wins:13, run:6, streak:7 });
 assert(!rating.career.earned["games-0"]);
 await call(hero + "/honors", "two", { pins: [] }, 403);
 await call(hero + "/honors", "one", { pins: ["games-0"] }, 400);

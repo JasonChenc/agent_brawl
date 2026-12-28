@@ -1,0 +1,183 @@
+section.labPanel {width:min(96%,760px);overscroll-behavior:contain}
+.pbLab {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  color: #f5f4ff;
+}
+.pbLab h2 {
+  margin: 0 46px 2px 0;
+  font-size: 21px;
+}
+.pbLab h2:before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 15px 7px 6px;
+  background: #ffdc85;
+  box-shadow:
+    -6px 6px #c38a47,
+    6px -6px #fff4b2,
+    6px 6px #c38a47,
+    -6px -6px #fff4b2;
+}
+.pbLab .labIdentity,
+.pbLab summary {
+  color: #ffdb87;
+}
+.pbLab fieldset {
+  clear: both;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  border: 0;
+  min-width: 0;
+  padding: 10px 0;
+  margin: 0;
+}
+.pbLab summary {
+  cursor: pointer;
+  padding: 5px 0;
+}
+.pbLab .labHistory,
+.pbLab .labList {
+  max-height: clamp(150px, 28vh, 280px);
+  overflow: auto;
+  background: #101225;
+  border: 2px solid #383b59;
+  scrollbar-color: #696d96 #141629;
+}
+.pbLab .labHistory button {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 1.3fr 1fr 1fr 1fr;
+  text-align: left;
+}
+.pbLab .labFilters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.pbLab .labTools,
+.pbLab .labGoal,
+.pbLab .labTools label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.pbLab .labTools label {
+  cursor: pointer;
+  min-height: 34px;
+}
+.pbLab button,
+.pbLab select,
+.pbLab textarea,
+.pbLab input {
+  font-size: 14px;
+  border-radius: 2px;
+  min-width: 0;
+  margin: 0;
+}
+.pbLab button {
+  justify-content: center;
+  min-height: 38px;
+  padding: 6px 10px;
+  background: #2b3050;
+  color: #eff0ff;
+  border: 1px solid #53597d;
+  box-shadow: inset 0 -3px #191e37;
+}
+.pbLab button:enabled:hover,
+.pbLab button[aria-pressed="true"] {
+  background: #404973;
+  border-color: #aca9ef;
+}
+.pbLab button.labStreak {
+  color: #ffbca1;
+  border-color: #95566a;
+}
+.pbLab input[type="search"],
+.pbLab textarea,
+.pbLab select {
+  background: #101429;
+  padding: 8px;
+  color: #fff;
+  width: 100%;
+  border: 1px solid #505678;
+}
+.pbLab .labGoal select,
+.pbLab .labCopy {
+  flex: 1;
+}
+.pbLab input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  appearance: auto;
+  accent-color: #8ae4d5;
+  padding: 0;
+}
+.pbLab .labList label {
+  cursor: pointer;
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto auto 1fr auto;
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid #313755;
+  text-align: left;
+  margin: 0;
+}
+.pbLab .labList label:has(:checked) {
+  background: #202941;
+  box-shadow: inset 3px 0 #81e4d2;
+}
+.pbLab .labList label:hover {
+  background: #303659;
+}
+.pbLab small {
+  display: block;
+  color: #bfc8e1;
+  font-size: 12px;
+  line-height: 1.55;
+}
+.pbLab .labStats,
+.pbLab [data-score="1"] {
+  color: #8be5cc;
+}
+.pbLab [data-score="-1"] {
+  color: #ff9b90;
+}
+.pbLab [role="status"] {
+  margin: 8px 0;
+  color: #ffdc85;
+}
+.pbLab button.labCopy:enabled {
+  background: #ffdb86;
+  color: #211a31;
+  box-shadow: inset 0 -3px #c18749;
+  font-weight: bold;
+}
+.pbLab :focus-visible {
+  outline: 2px solid #ffdc85;
+  outline-offset: -2px;
+}
+@media (max-width: 570px) {
+  .pbLab .labFilters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pbLab input[type="search"] {
+    grid-column: 1/-1;
+  }
+  .pbLab .labList label {
+    gap: 6px;
+    padding: 8px;
+  }
+  .pbLab button {
+    padding: 5px 7px;
+  }
+  .pbLab .labHistory button {
+    gap: 3px;
+    font-size: 12px;
+  }
+}

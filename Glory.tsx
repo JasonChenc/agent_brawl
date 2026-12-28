@@ -58,10 +58,11 @@ export function Glory({ item, api, refresh, tab, c, set }) {
           </h3>
           <p>
             {tr("计入生涯 ")}
-            {c.stats.games || 0}
+            {c.ranked?.games || 0}
             {tr(" 场 · 胜 ")}
-            {c.stats.wins || 0}
-            {tr(" · 最高")} {c.stats.streak || 0}
+            {c.ranked?.wins || 0}
+            {tr(" · 当前连胜 ")}{c.ranked?.run || 0}
+            {tr(" · 最高")} {c.ranked?.streak || 0}
             {tr(" 连胜")}
           </p>
           {rival && (

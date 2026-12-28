@@ -67,10 +67,26 @@ export function dailyTasks(d) {
     { name: "遭遇不同武器", value: d.weapons.length, goal: 2 },
   ];
 }
+export function syncRankGear(f: any) {
+  const current = ranks.indexOf(rank(f.elo));
+  if (f.unlockedTier >= 4) f.unlockedTier = Math.max(3, current);
+  if (f.outfit >= 4 && f.outfit < 8 && f.outfit > f.unlockedTier)
+    f.outfit = -1;
+}
+
+export function recordRank(f: any, won: boolean) {
+  const r = f.rankedStats ??= { games: 0, wins: 0, run: 0, streak: 0 };
+  r.games++;
+  r.wins += Number(won);
+  r.run = won ? r.run + 1 : 0;
+  r.streak = Math.max(r.streak, r.run);
+}
+
 export function career(f: any) {
   const c = f.career ?? { stats: {}, earned: {}, pins: [] };
   return {
     ...c,
+    ranked: f.rankedStats,
     title: undefined,
     rank: rank(f.elo),
     daily:
