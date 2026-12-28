@@ -105,6 +105,8 @@ function AccountForm({ member = false }) {
         username: user.username || data.username,
       });
       if (result.recovery) save(result.recovery);
+      else if (action === "signup-code")
+        say("验证码已发至 " + data.email + "，10 分钟内有效。");
       else if (action === "forgot")
         say("若已绑定邮箱，验证码将发至该邮箱，10 分钟内有效。");
       else if (action === "bind") {
@@ -213,7 +215,7 @@ function AccountForm({ member = false }) {
         autoComplete={auto}
         required
         minLength={type === "password" ? 8 : 1}
-        maxLength={name === "username" ? 24 : 254}
+        maxLength={name === "username" && mode === "register" ? 24 : 254}
       />
     </label>
   );
@@ -230,7 +232,17 @@ function AccountForm({ member = false }) {
       }}
     >
       <h2>{titles[mode]}</h2>
-      {!member && field("username", "用户名", "text", "username")}
+      {!member && field("username", mode === "register" ? "用户名" : "用户名或邮箱", "text", "username")}
+      {mode === "register" && (
+        <>
+          {field("email", "邮箱地址", "email", "email")}
+          <button type="button" disabled={busy} onClick={(e) => {
+            const email = e.currentTarget.form.elements.namedItem("email") as HTMLInputElement;
+            if (email.reportValidity()) submit("signup-code", { email: email.value });
+          }}>发送注册验证码</button>
+          {field("code", "邮箱验证码", "text", "one-time-code")}
+        </>
+      )}
       {mode === "bind" && field("email", "邮箱地址", "email", "email")}
       {mode === "verify" && <p>验证码已发至 {user.pending}，10 分钟内有效。</p>}
       {mode === "reset" && authOptions.mail && (

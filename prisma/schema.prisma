@@ -18,7 +18,7 @@ model Account {
  nickname String?
  salt String
  passwordHash String
- email String?
+ email String? @unique
  recovery String?
  challenge String?
  expires DateTime?
@@ -31,4 +31,11 @@ model Session {
  account Account @relation(fields:[accountId],references:[id],onDelete:Cascade)
  expiresAt DateTime
  @@index([expiresAt])
+}
+
+model RegistrationCode {
+ email String @id
+ challenge String
+ expires DateTime
+ @@index([expires])
 }

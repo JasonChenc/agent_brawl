@@ -412,6 +412,36 @@ if (db && !test) {
     await db.account.update({ where: { id: a.id }, data: { nickname } });
     return { ok: true };
   });
+  const validEmail = (email: string) =>
+    email.length <= 254 && /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email);
+  const identifier = (value: string) =>
+    validEmail(value) ? { email: value } : { username: value };
+  app.post("/api/v1/auth/signup-code", { bodyLimit: 2048 }, async (req, res) => {
+    res.header("Cache-Control", "no-store");
+    check(mail, "邮件服务未配置", 503);
+    const email = String((req.body as any)?.email || "").trim().toLowerCase();
+    check(validEmail(email), "请填写有效邮箱", 400);
+    limit("signup:" + req.ip, 20);
+    limit("send:" + email, 3);
+    check(!await db.account.findUnique({ where: { email } }), "邮箱已绑定，请登录或找回密码", 409);
+    const code = randomBytes(5).toString("hex");
+    const data = {
+      challenge: digest("signup:" + email + ":" + code),
+      expires: new Date(Date.now() + 600000),
+    };
+    await db.registrationCode.deleteMany({ where: { expires: { lte: new Date() } } });
+    await db.registrationCode.upsert({ where: { email }, create: { email, ...data }, update: data });
+    try {
+      await transport.sendMail({
+        from: env.SMTP_FROM, to: email, subject: "Agent Brawl · 注册账号",
+        text: "注册验证码 " + code + "，10 分钟内有效。请勿分享，如非本人操作请忽略。",
+      });
+    } catch {
+      await db.registrationCode.deleteMany({ where: { email, challenge: data.challenge } });
+      check(false, "验证码发送失败，请稍后重试", 503);
+    }
+    return { ok: true };
+  });
   for (const action of ["bind", "verify", "forgot", "backup"]) {
     app.post(
       "/api/v1/auth/" + action,
@@ -425,7 +455,7 @@ if (db && !test) {
           .trim()
           .toLowerCase();
         const user = forgot
-          ? await db.account.findUnique({ where: { username } })
+          ? await db.account.findUnique({ where: identifier(username) })
           : await account(req.headers.cookie);
         limit("action:" + action + ":" + req.ip, 40);
         limit(
@@ -449,8 +479,7 @@ if (db && !test) {
               .trim()
               .toLowerCase();
         check(
-          email.length <= 254 &&
-            /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email),
+          validEmail(email),
           "请填写有效邮箱",
           400,
         );
@@ -462,6 +491,9 @@ if (db && !test) {
               expires: { gt: new Date() },
             },
             data: { email, challenge: null, expires: null },
+          }).catch((e) => {
+            check(e.code !== "P2002", "邮箱已被使用", 409);
+            throw e;
           });
           check(result.count, "验证码错误或已过期", 400);
           return { ok: true };
@@ -508,7 +540,8 @@ if (db && !test) {
             : "";
         const password = body?.password;
         check(
-          /^[\p{L}\p{N}_-]{2,24}$/u.test(username),
+          ((action === "login" || action === "reset") && validEmail(username)) ||
+            /^[\p{L}\p{N}_-]{2,24}$/u.test(username),
           "用户名需为 2–24 个文字、数字、下划线或短横线",
           400,
         );
@@ -530,7 +563,17 @@ if (db && !test) {
         check(busy < 3, "登录繁忙，请稍后再试", 429);
         busy++;
         try {
-          const existing = await db.account.findUnique({ where: { username } });
+          const existing = await db.account.findUnique({ where: identifier(username) });
+          const email = String(body.email || "").trim().toLowerCase();
+          const challenge = digest("signup:" + email + ":" + String(body.code || "").trim());
+          if (action === "register") {
+            check(mail, "邮件服务未配置", 503);
+            check(validEmail(email), "请填写有效邮箱", 400);
+            check(!existing, "用户名已被使用", 409);
+            limit("verify-signup:" + email, 6);
+            const record = await db.registrationCode.findUnique({ where: { email } });
+            check(record?.challenge === challenge && record.expires > new Date(), "验证码错误或已过期", 400);
+          }
           const changing = action === "reset" || action === "change";
           const recovery = randomBytes(16).toString("hex");
           const salt = changing
@@ -596,25 +639,25 @@ if (db && !test) {
           let accountId: string;
           if (action === "register") {
             try {
-              accountId = (
-                await db.account.create({
-                  data: {
-                    username,
-                    salt,
-                    recovery: digest(recovery),
-                    passwordHash: key.toString("hex"),
-                  },
-                })
-              ).id;
+              accountId = await db.$transaction(async (tx) => {
+                const used = await tx.registrationCode.deleteMany({
+                  where: { email, challenge, expires: { gt: new Date() } },
+                });
+                check(used.count, "验证码错误或已过期", 400);
+                const created = await tx.account.create({
+                  data: { username, email, salt, recovery: digest(recovery), passwordHash: key.toString("hex") },
+                });
+                return created.id;
+              });
             } catch (e) {
-              check(e.code !== "P2002", "用户名已被使用", 409);
+              check(e.code !== "P2002", "用户名或邮箱已被使用", 409);
               throw e;
             }
           } else {
             check(
               existing &&
                 timingSafeEqual(key, Buffer.from(existing.passwordHash, "hex")),
-              "用户名或密码错误",
+              "账号或密码错误",
               401,
             );
             accountId = existing.id;
