@@ -213,6 +213,7 @@ function AccountForm({ member = false }) {
         name={name}
         type={type}
         autoComplete={auto}
+        inputMode={name === "code" && mode !== "reset" ? "numeric" : undefined}
         required
         minLength={type === "password" ? 8 : 1}
         maxLength={name === "username" && mode === "register" ? 24 : 254}
@@ -240,7 +241,7 @@ function AccountForm({ member = false }) {
             const email = e.currentTarget.form.elements.namedItem("email") as HTMLInputElement;
             if (email.reportValidity()) submit("signup-code", { email: email.value });
           }}>发送注册验证码</button>
-          {field("code", "邮箱验证码", "text", "one-time-code")}
+          {field("code", "6 位邮箱验证码", "text", "one-time-code")}
         </>
       )}
       {mode === "bind" && field("email", "邮箱地址", "email", "email")}
@@ -262,9 +263,9 @@ function AccountForm({ member = false }) {
         field(
           "code",
           mode === "verify"
-            ? "邮箱验证码"
+            ? "6 位邮箱验证码"
             : authOptions.mail
-              ? "邮箱验证码或恢复码"
+              ? "6 位邮箱验证码或恢复码"
               : "一次性恢复码",
           "text",
           "one-time-code",

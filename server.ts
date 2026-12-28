@@ -412,6 +412,7 @@ if (db && !test) {
     await db.account.update({ where: { id: a.id }, data: { nickname } });
     return { ok: true };
   });
+  const emailCode = () => String(randomInt(1_000_000)).padStart(6, "0");
   const validEmail = (email: string) =>
     email.length <= 254 && /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email);
   const identifier = (value: string) =>
@@ -424,7 +425,7 @@ if (db && !test) {
     limit("signup:" + req.ip, 20);
     limit("send:" + email, 3);
     check(!await db.account.findUnique({ where: { email } }), "邮箱已绑定，请登录或找回密码", 409);
-    const code = randomBytes(5).toString("hex");
+    const code = emailCode();
     const data = {
       challenge: digest("signup:" + email + ":" + code),
       expires: new Date(Date.now() + 600000),
@@ -499,7 +500,7 @@ if (db && !test) {
           return { ok: true };
         }
         limit("send:" + email, 3);
-        const code = randomBytes(5).toString("hex");
+        const code = emailCode();
         await db.account.update({
           where: { id: user.id },
           data: {
