@@ -77,7 +77,6 @@ function AccountForm({ member = false }) {
   const [mode, go] = state(member ? "account" : "login"),
     [user, setUser] = state<any>({}),
     [notice, say] = state(""),
-    [backup, save] = state(""),
     [busy, wait] = state(false);
   effect(() => {
     if (member)
@@ -89,6 +88,7 @@ function AccountForm({ member = false }) {
     login: "登录竞技场",
     register: "创建账号",
     reset: "重置密码",
+    legacy: "重置密码",
     change: "修改密码",
     account: "账户安全",
     bind: "绑定邮箱",
@@ -103,12 +103,11 @@ function AccountForm({ member = false }) {
     wait(true);
     say("");
     try {
-      const result = await api("auth/" + action, {
+      await api("auth/" + action, {
         ...data,
         username: user.username || data.username,
       });
-      if (result.recovery) save(result.recovery);
-      else if (action === "signup-code")
+      if (action === "signup-code")
         say("验证码已发至 " + data.email + "，10 分钟内有效。");
       else if (action === "forgot")
         say("若已绑定邮箱，验证码将发至该邮箱，10 分钟内有效。");
@@ -122,21 +121,6 @@ function AccountForm({ member = false }) {
       wait(false);
     }
   }
-  if (backup)
-    return (
-      <div className="grid gap-4">
-        <h2>{tr("保存一次性恢复码")}</h2>
-        <p>{tr("忘记密码时可用它重置。请保存在安全的地方，旧码已失效。")}</p>
-        <code className="select-all break-all text-cyan-300">{backup}</code>
-        <button className="yellow" onClick={() => location.reload()}>
-          {tr(
-            ["change", "reset"].includes(mode)
-              ? "已保存，重新登录"
-              : "已保存，继续",
-          )}
-        </button>
-      </div>
-    );
   if (mode === "account")
     return (
       <div className="grid gap-3">
@@ -181,15 +165,6 @@ function AccountForm({ member = false }) {
                 </button>
               )}
               <button onClick={() => change("change")}>{tr("修改密码")}</button>
-              <button
-                disabled={busy}
-                onClick={() => {
-                  if (confirm(tr("生成新恢复码后旧码会失效，继续吗？")))
-                    submit("backup");
-                }}
-              >
-                {tr("生成新恢复码")}
-              </button>
             </>
           ))}
         <p role="status">{tr(notice)}</p>
@@ -218,7 +193,7 @@ function AccountForm({ member = false }) {
         name={name}
         type={type}
         autoComplete={auto}
-        inputMode={name === "code" && mode !== "reset" ? "numeric" : undefined}
+        inputMode={name === "code" && mode !== "legacy" ? "numeric" : undefined}
         required
         minLength={type === "password" ? 8 : 1}
         maxLength={name === "username" && mode === "register" ? 24 : 254}
@@ -231,7 +206,7 @@ function AccountForm({ member = false }) {
       className="grid gap-3"
       onSubmit={(e) => {
         e.preventDefault();
-        submit(mode, {
+        submit(mode === "legacy" ? "reset" : mode, {
           email: user.pending,
           ...Object.fromEntries(new FormData(e.currentTarget)),
         });
@@ -241,7 +216,7 @@ function AccountForm({ member = false }) {
       {!member &&
         field(
           "username",
-          mode === "register" ? "用户名" : "用户名或邮箱",
+          ["register", "legacy"].includes(mode) ? "用户名" : "用户名或邮箱",
           "text",
           "username",
         )}
@@ -286,16 +261,18 @@ function AccountForm({ member = false }) {
         </button>
       )}
       {["verify", "reset"].includes(mode) &&
-        field(
-          "code",
-          mode === "verify"
-            ? "6 位邮箱验证码"
-            : authOptions.mail
-              ? "6 位邮箱验证码或恢复码"
-              : "一次性恢复码",
-          "text",
-          "one-time-code",
-        )}
+        field("code", "6 位邮箱验证码", "text", "one-time-code")}
+      {mode === "reset" && (
+        <button type="button" onClick={() => change("legacy")}>
+          {tr("老账号未绑定邮箱？")}
+        </button>
+      )}
+      {mode === "legacy" && (
+        <>
+          <p>{tr("仅限未绑定邮箱的老账号，使用后请登录并绑定邮箱。")}</p>
+          {field("code", "一次性恢复码")}
+        </>
+      )}
       {mode === "change" &&
         field("old", "当前密码", "password", "current-password")}
       {!["verify", "bind"].includes(mode) &&

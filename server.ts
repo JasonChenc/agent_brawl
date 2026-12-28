@@ -443,7 +443,7 @@ if (db && !test) {
     }
     return { ok: true };
   });
-  for (const action of ["bind", "verify", "forgot", "backup"]) {
+  for (const action of ["bind", "verify", "forgot"]) {
     app.post(
       "/api/v1/auth/" + action,
       { bodyLimit: 2048 },
@@ -465,14 +465,6 @@ if (db && !test) {
         );
         if (forgot && !user?.email) return { ok: true };
         check(user?.passwordHash, "请使用第三方账号登录");
-        if (action === "backup") {
-          const recovery = randomBytes(16).toString("hex");
-          await db.account.update({
-            where: { id: user.id },
-            data: { recovery: digest(recovery) },
-          });
-          return { recovery };
-        }
         check(mail, "邮件服务未配置", 503);
         const email = forgot
           ? user.email
@@ -491,7 +483,7 @@ if (db && !test) {
               challenge: digest("bind:" + email + ":" + body.code),
               expires: { gt: new Date() },
             },
-            data: { email, challenge: null, expires: null },
+            data: { email, recovery: null, challenge: null, expires: null },
           }).catch((e) => {
             check(e.code !== "P2002", "邮箱已被使用", 409);
             throw e;
@@ -572,7 +564,6 @@ if (db && !test) {
             check(record?.challenge === challenge && record.expires > new Date(), "验证码错误或已过期", 400);
           }
           const changing = action === "reset" || action === "change";
-          const recovery = randomBytes(16).toString("hex");
           const salt = changing
             ? randomBytes(16).toString("hex")
             : (existing?.salt ?? randomBytes(16).toString("hex"));
@@ -605,15 +596,15 @@ if (db && !test) {
               proof = { passwordHash: current.passwordHash };
             } else {
               const code = String(body.code || "").trim();
-              proof = {
-                OR: [
-                  { recovery: digest(code) },
-                  {
+              // Only pre-email accounts can redeem a previously issued code.
+              // Check email again on write so a concurrent bind invalidates it.
+              proof = existing.email
+                ? {
+                    email: existing.email,
                     challenge: digest("reset:" + existing.email + ":" + code),
                     expires: { gt: new Date() },
-                  },
-                ],
-              };
+                  }
+                : { email: null, recovery: digest(code) };
             }
             await db.$transaction(async (tx) => {
               const result = await tx.account.updateMany({
@@ -621,17 +612,17 @@ if (db && !test) {
                 data: {
                   salt,
                   passwordHash: key.toString("hex"),
-                  recovery: digest(recovery),
+                  recovery: null,
                   challenge: null,
                   expires: null,
                 },
               });
-              check(result.count, "验证码或恢复码无效", 400);
+              check(result.count, "验证码错误或已过期", 400);
               await tx.session.deleteMany({
                 where: { accountId: existing.id },
               });
             });
-            return { recovery };
+            return { ok: true };
           }
           let accountId: string;
           if (action === "register") {
@@ -642,7 +633,7 @@ if (db && !test) {
                 });
                 check(used.count, "验证码错误或已过期", 400);
                 const created = await tx.account.create({
-                  data: { username, email, salt, recovery: digest(recovery), passwordHash: key.toString("hex") },
+                  data: { username, email, salt, passwordHash: key.toString("hex") },
                 });
                 return created.id;
               });
@@ -660,7 +651,6 @@ if (db && !test) {
             accountId = existing.id;
           }
           res.header("Set-Cookie", await login(accountId, req.headers.cookie));
-          if (action === "register") return { recovery };
           return { ok: true };
         } finally {
           busy--;
