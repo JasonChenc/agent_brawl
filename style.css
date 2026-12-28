@@ -2611,3 +2611,10 @@ html:lang(en) .links button {padding-inline:8px}
   to {filter:brightness(1.4) drop-shadow(0 0 6px #ffbf41)}
 }
 .locked .honor[data-tier] svg {animation:none;filter:none}
+main .patchLink {display:block;margin:8px auto;background:transparent;color:#cbc5eb;font-size:13px}
+.patchLink b,.patchNotes h3 {color:#ffda86}
+.patchLink:hover {text-decoration:underline}
+.patchNotes h3 {margin:16px 0 10px;font-weight:700}
+.patchNotes ul {list-style:disc;padding-left:20px;color:#dddaf3;font-size:14px;line-height:1.65}
+.patchNotes li+li {margin-top:8px}
+.patchNotes li::marker {color:#ac96fc}

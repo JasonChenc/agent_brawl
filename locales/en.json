@@ -1,4 +1,11 @@
 {
+  "更新日志": "Patch notes",
+  "在「战士外观」中选择苍穹光翼，点击任一对手就能选择战术并挑战。已击败的对手也可以再次挑战。": "Choose Sky Wings in Appearance and select any opponent to challenge them again or for the first time.",
+  "移除战士称号。已佩戴的徽章和生涯进度保留。": "Fighter titles have been removed. Equipped medals and career progress are unchanged.",
+  "提高全部 20 组徽章的解锁要求。排位胜场三个等级分别需要 10、60、250 胜，已解锁的徽章继续有效。": "All 20 medal sets have higher targets. Ranked wins now require 10, 60 and 250 victories. You keep all earned medals.",
+  "每组徽章使用独立图标。初级为静态铜色，中级带蓝色辉光，高级带金色呼吸光。开启减少动态效果后，高级徽章使用常亮光效。": "Each set has its own icon. Bronze stays still, silver glows blue and gold pulses. Reduced motion keeps gold steady.",
+  "徽章下方不再显示回放链接，仍可从战绩查看回放。": "Replay links have moved off medal cards. Replays remain available in match history.",
+  "缩窄登录和账户窗口，关闭按钮移入标题行，表单使用整行宽度。": "Sign-in and account windows are narrower, with full-width forms and a close button in the header.",
   "登录竞技场": "Sign in to the arena",
   "创建账号": "Create account",
   "重置密码": "Reset password",

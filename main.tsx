@@ -1,3 +1,8 @@
+import logText from "./CHANGELOG.md?raw";
+const releases = logText.split(/^## /m).slice(1).map(block => {
+  const [heading, ...lines] = block.trim().split(/\r?\n/);
+  return { heading, notes: lines.filter(line => line.startsWith("- ")).map(line => line.slice(2)) };
+});
 import { useTranslation } from "react-i18next";
 import { tr, LanguagePicker, language } from "./i18n";
 import { regalia, tones, rankArt } from "./rankArt";
@@ -2633,6 +2638,9 @@ function App() {
                     </button>
                   ))}
                 </div>
+                <button className="patchLink" onClick={() => open({ patches: true })}>
+                  <b>{releases[0].heading.split(" ")[0]}</b> {tr("更新日志")} ›
+                </button>
               </>
             ) : (
               <>
@@ -3044,6 +3052,17 @@ function App() {
             >
               <X />
             </button>
+            {dialog.patches && (
+              <div className="patchNotes">
+                <h2>{tr("更新日志")}</h2>
+                {releases.map(({ heading, notes }) => (
+                  <article key={heading}>
+                    <h3>{heading}</h3>
+                    <ul>{notes.map(note => <li key={note}>{tr(note)}</li>)}</ul>
+                  </article>
+                ))}
+              </div>
+            )}
             {dialog.gallery && (
               <RankGallery play={play}
                 fighter={active.config}
