@@ -219,7 +219,7 @@ export const schema = obj(
     ),
     rules: arr(
       obj({
-        when: { enum: ["always", "hurt", "weak", "incoming", "near", "far"] },
+        when: { enum: ["always", "hurt", "weak", "incoming", "near", "far", "blocking", "strained", "poisoned", "bleeding", "broken"] },
         action: {
           enum: ["Q", "W", "R", "dodge", "retreat", "attack", "chase"],
         },
@@ -847,6 +847,11 @@ export function simulate(
           incoming,
           near: r < 150,
           far: r > 300,
+          blocking: guards[1-i].blocking && guards[1-i].until > t,
+          strained: p.gauge >= 4,
+          poisoned: players[1-i].dots.get("poison")?.end > t,
+          bleeding: players[1-i].dots.get("bleed")?.end > t,
+          broken: players[1-i].stun > t,
         };
         const move = (a: number, b: number) => {
           moves[i].x += a;

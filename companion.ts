@@ -1,9 +1,9 @@
 import { sheet } from "./pixel";
 
 const frames = new Map<number, HTMLCanvasElement>();
-export function companion(id: number, time: number) {
+export function companion(id: number, time: number, mood: "idle"|"joy"|"dizzy"|"sad" = "idle") {
   const f = Math.floor(time * 0.6) % 96,
-    key = id * 96 + f;
+    key = (id * 4 + ["idle","joy","dizzy","sad"].indexOf(mood)) * 96 + f;
   if (frames.has(key)) return frames.get(key)!;
   const { c, rect: r, poly: p } = sheet(64, 64);
   const [fur, shade, cream, accent, shine] = [
@@ -181,17 +181,21 @@ export function companion(id: number, time: number) {
       for (const y of [32, 36]) r(shade, 33 + side * 19, y, 4, 2);
   }
   if (!ghost) oval(cream, 35, 41, fox ? 13 : 11, 6);
-  const happy = blink > 71 && blink < 82;
+  const happy = mood==="joy" || (mood==="idle" && blink > 71 && blink < 82);
   for (const side of [-1, 1]) {
     const x = 35 + side * 10;
     oval("#ff99a5", 35 + side * 15, 39, 4, 2);
     for (const dx of [-1, 1]) r("#ffced0", 35 + side * 15 + dx, 38, 1, 2);
-    if (happy || blink === 49 || blink === 50) {
+    if(mood==="dizzy"){
+      ["01110","10001","10101","10011","01100"].forEach((line,j)=>{
+        for(let k=0;k<5;k++)if(line[k]==="1")r(ink,x+2*k-5,29+j*2,2,2)
+      });
+    }else if (happy || (mood==="idle" && (blink === 49 || blink === 50))) {
       r(ink, x - 3, 34, 7, 2);
       r(ink, x - 4, 35, 2, 2);
       r(ink, x + 3, 35, 2, 2);
     } else {
-      const squint = blink === 48 || blink === 51;
+      const squint = mood==="idle" && (blink === 48 || blink === 51);
       const width = bunny ? 3 : fox ? 5 : ghost ? 4 : 5;
       oval(ink, x, 33, width, squint ? 2 : fox ? 3 : bunny ? 6 : 5);
       if (fox) {
@@ -207,6 +211,16 @@ export function companion(id: number, time: number) {
         }
         oval("#fff", x - 1, fox ? 32 : 31, 1, 1);
         r("#ffe5ce", x + 2, 34, 1, fox ? 1 : 2);
+        if (mood === "sad") {
+          const y = fox ? 36 : bunny ? 39 : 38;
+          const tx = x + side * (width - 2);
+          r(ink,x-side*3-1,25,3,1);
+          r(ink,x-1,26,3,1);
+          r("#8be8ff",x-2,y-1,5,1);
+          oval("#428ed2",tx,y+1,2,2);
+          oval("#86eaff",tx,y+1,1,2);
+          r("#fff",tx-1,y,2,1);
+        }
       }
     }
   }
@@ -214,7 +228,11 @@ export function companion(id: number, time: number) {
     r(bunny ? "#ed838d" : ink, 33, 36, 5, 1);
     r(ink, 34, 37, 3, 1);
   }
-  if (happy || ghost) {
+  if (mood === "sad") {
+    r(ink,33,40,5,1);
+    r(ink,32,41,1,2);
+    r(ink,38,41,1,2);
+  } else if (happy || ghost) {
     oval(ink, 35, 40, 3, 3);
     oval("#ff8594", 35, 41, 2, 1);
   } else {

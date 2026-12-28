@@ -9,7 +9,7 @@ import Phaser from "phaser";
 import { skillColor, colors, sides, bounds } from "./engine";
 import { sheet, sprite, aura, tips, fighterCycle } from "./pixel";
 export { sprite };
-import { companion } from "./companion";
+import { battlePet, petHighlights } from "./battlePet";
 import { livingScene } from "./atmosphere";
 import { ground } from "./grounds";
 export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
@@ -22,6 +22,7 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
     zoom = arenas[groundId].zoom;
   const worldX = (x: number) => 540 + (x - 540) / zoom,
     worldY = (y: number) => 342 + (y - 342) / zoom;
+  const highlights=petHighlights(m);
   const cycles = m.input.map(fighterCycle);
   const sprites = m.input.map((f) => [0, 1, 2, 3, 4].map((i) => sprite(f, i)));
   const arms = m.input.map((f) =>
@@ -138,11 +139,9 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
     c.drawImage(scene ? scene(time) : bg, 0, 0, 1080, 520);
     m.pets?.forEach((id,i)=>{
       if(id<0)return;
-      c.save();
-      c.translate(i?1022:58,161);
-      c.scale(i?-1:1,1);
-      c.drawImage(companion(id,calm?0:time),-32,-32,64,64);
-      c.restore();
+      const [x,y]=frame[i];
+      battlePet(c,id,i,m.seed,m.winner,time,outro,highlights,calm,
+        540+(x-540)*zoom,342+(Y(y)-342)*zoom);
     });
     if (!scene && !calm) for (let z = 0; z < 38; z++) {
       const u = (z * 143 + time * 0.61 + Math.sin(time * 0.05 + z) * 14) % 1080,

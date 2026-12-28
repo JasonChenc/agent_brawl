@@ -2817,7 +2817,12 @@ main .loadout {display:block;padding:16px 0 10px}
 main .loadout .crew+.quickActions {margin:8px 0 0;gap:8px}
 main .loadout .crew+.quickActions button {flex:1;flex-direction:row;background:#191d32;border-radius:3px;gap:10px;padding:8px;min-width:0}
 main .loadout .crew+.quickActions button:hover {background:#292e4b}
-main .loadout .quickActions button.dayLink {background:#392c36;color:var(--gold)}
+.taskMark {display:inline-block;vertical-align:middle;margin:-2px 0 0 6px;width:16px;height:16px;background:#ffcf55;clip-path:polygon(2px 0,14px 0,14px 2px,100% 2px,100% 14px,14px 14px,14px 100%,2px 100%,2px 14px,0 14px,0 2px,2px 2px)}
+.taskMark::before {content:"";display:block;margin:2px auto;width:4px;height:12px;background:linear-gradient(#201b30 0 7px,transparent 7px 9px,#201b30 9px)}
+.taskMark[data-done=true] {background:#80ebc8}
+.taskMark[data-done=true]::before {width:12px;background:#142537;clip-path:polygon(0 42%,25% 42%,25% 60%,42% 60%,42% 42%,58% 42%,58% 25%,75% 25%,75% 8%,100% 8%,100% 42%,83% 42%,83% 58%,66% 58%,66% 75%,50% 75%,50% 92%,25% 92%,25% 75%,0 75%)}
+@media(min-width:761px){main .loadout .quickActions:only-child {grid-template-columns:repeat(5,minmax(0,1fr))}
+main .quickActions:only-child button {gap:clamp(6px,1vw,16px);padding-inline:4px}}
 .loadout .crew+.quickActions small {display:inline;margin-left:8px;color:#b5bfdf}
 main .setup>summary {min-height:52px}
 main .standings article {font-variant-numeric:tabular-nums}
@@ -2926,11 +2931,32 @@ main .plaza article:hover,main .standings article:hover {background:#222640}
 .friendPair>div:last-child canvas {transform:scaleX(-1)}
 .friendPair strong {display:block;overflow-wrap:anywhere}
 main .quickActions .friendLink svg {color:#8ddde8}
-@media(max-width:600px) {
+@media(max-width:760px) {
  main .loadout .quickActions:has(.friendLink){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;gap:6px}
  main .loadout .quickActions:has(.friendLink)>button {flex-direction:row;min-height:54px;padding:4px;gap:6px}
- main .loadout .quickActions:has(.friendLink)>button:only-child,main .loadout .quickActions .wingReward:nth-child(3){grid-column:1/-1}
+ main .loadout .quickActions:has(.friendLink)>button:only-child,main .loadout .quickActions .wingReward:nth-child(odd){grid-column:1/-1}
 }
 .friendMatch.modePick button.yellow {background:#ffd069;color:#20182f;justify-content:center;font-size:17px;padding:12px}
 .friendMatch.modePick button.yellow:hover {background:#ffe29b}
 .friendMatch.modePick button.yellow svg {color:inherit;width:22px;height:22px}
+
+.tactics .plans strong {font-size:16px}
+.guardModes {display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:12px 0}
+.guardModes b {margin-right:8px}
+.guardModes button {padding:7px 12px;color:#dce0ff}
+.guardModes button[aria-pressed=true] {background:#493828;color:#ffd279;box-shadow:inset 0 -2px #f2ab46}
+.ruleWarning {color:#ffcf84;border-left:3px solid #da913b;padding-left:10px}
+.benchmark {padding:12px 0;border-block:1px solid #484667;margin-block:10px}
+.benchmark button {margin:8px 0}
+.benchmark table {width:100%;text-align:center;margin-top:10px;font-size:14px}
+.benchmark tbody tr:last-child {color:#88f2dc}
+@media(max-width:540px){.guardModes b{width:100%}.guardModes button{padding:8px;flex:1}.buildTabs button{padding:8px 6px}}
+
+.stage .finish:has(.duelCreate) {gap:8px}
+@media(max-width:600px) {
+ .stage .finish:has(.duelCreate) {gap:4px;padding:4px;justify-content:safe center}
+ .stage .finish:has(.duelCreate) .summaryLine {display:none}
+ .stage .finish:has(.duelCreate) button {min-height:30px;padding:4px 8px;font-size:13px}
+}
+
+@media(max-width:760px){main .quickActions:only-child button:nth-child(odd)::before{display:none}}

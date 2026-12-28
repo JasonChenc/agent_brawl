@@ -301,6 +301,8 @@ assert.equal(report.counts[0][1].label, "技能 2");
   await call("agents/bind", "", { code }, 403);
   const ctx = await call("optimization/context", "", { code });
   assert.equal(ctx.fighter, b.fighter);
+  assert(ctx.options.conditions.includes("poisoned"));
+  assert.equal(ctx.options.specs.length,3);
   const patch = {
     code,
     guardStyle: "counter",
@@ -309,6 +311,8 @@ assert.equal(report.counts[0][1].label, "技能 2");
     points: [80, 0, 0, 0, 0, 0],
   };
   await call("optimization/draft", "", { ...patch, points: [80] }, 400);
+  for (const invalid of [{spec:3},{branches:["burn"]},{deliveries:["dash","xxx","fan"]}])
+    await call("optimization/draft","",{...patch,...invalid},400);
   await call("optimization/draft", "", patch);
   await call("optimization/draft", "", patch, 403);
   const [draft] = await call("drafts", "two");
@@ -320,6 +324,18 @@ assert.equal(report.counts[0][1].label, "技能 2");
   assert.equal((await call("fighters/" + b.fighter)).versions.length, ctx.v);
   await call("drafts/" + draft.id + "/decide", "one", { approve: true }, 403);
   await call("drafts/" + draft.id + "/decide", "two", { approve: false });
+  const treeCode = (await call(path,"two",{match:m.id})).code;
+  const branches=["poison","bleed","finish"];
+  const deliveries=["dash","pulse","fan"];
+  await call("optimization/draft","",{...patch,code:treeCode,branches,deliveries,spec:2,
+    rules:ctx.options.conditions.map(when=>({when,action:"技能 1"}))});
+  const [treeDraft] = await call("drafts","two");
+  assert.deepEqual(treeDraft.config.skills.map(s=>s.effect),branches);
+  assert.deepEqual(treeDraft.config.skills.map(s=>s.delivery),deliveries);
+  assert.equal(treeDraft.config.spec,2);
+  assert.equal(treeDraft.config.weapon,ctx.config.weapon);
+  assert.deepEqual(treeDraft.optimization.skills,ctx.config.skills);
+  await call("drafts/"+treeDraft.id+"/decide","two",{approve:false});
 }
 assert.deepEqual(
   m.frames.at(-1).map((v) => v[2]),

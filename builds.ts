@@ -7,9 +7,9 @@ export const specs = [
   [["伏击","2 秒未命中后首击伤害 +18%"],["连影","暴击缩短第一招冷却 0.4 秒"],["卸力","格挡后下一击回复 18 生命"]],
 ];
 export const builds = [
- {name:"破防",keys:["slow","heavy","finish"],spec:[2,0,1,1,1,0]},
- {name:"消耗",keys:["poison","root","burn"],spec:[0,1,0,2,0,1]},
- {name:"续航",keys:["bleed","drain","finish"],spec:[1,2,2,0,2,2]},
+ {id:"break",name:"破防",keys:["slow","heavy","finish"],spec:[2,0,1,1,1,0]},
+ {id:"attrition",name:"消耗",keys:["poison","root","burn"],spec:[0,1,0,2,0,1]},
+ {id:"sustain",name:"续航",keys:["bleed","drain","finish"],spec:[1,2,2,0,2,2]},
 ];
 export const links=[
  ["slow","heavy","冰裂","额外积累 1 格架势"],

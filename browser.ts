@@ -41,6 +41,12 @@ try {
   await guest.reload();
   await guest.locator(".controls").waitFor();
   assert.match(await guest.locator(".heading").innerText(), /好友擂台/);
+  await guest.locator(".controls input").press("End");
+  await guest.locator(".duelCreate").waitFor();
+  await guest.locator(".stage").screenshot({path:"duel-end.png"});
+  await guest.locator(".duelCreate").click();
+  await guest.getByText("本地体验 登录").click();
+  await guest.getByText("一键复制接入提示").waitFor();
   await guest.close();
   const users = [];
   async function pickSkills(p) {
@@ -65,7 +71,7 @@ try {
         .waitFor();
     }
     await p.locator(".fineTune summary").click();
-    await p.getByLabel("防守风格").selectOption("counter");
+    await p.locator(".guardModes button").nth(2).click();
     await p.locator(".treeTabs button").nth(1).click();
     const form = p.getByLabel("技能 2 攻击方式");
     await form.selectOption("pulse");
@@ -160,7 +166,23 @@ try {
       ),
     );
     await p.getByText("想修改外观？").click();
-    await pickSkills(p);
+    if(name==="one"){
+      await p.locator(".kitRow button").filter({hasText:"续航"}).click();
+      await p.route("**/decide",async route=>{
+        const data=route.request().postDataJSON();
+        assert.deepEqual(data.branches,["bleed","drain","finish"]);
+        delete data.branches;
+        await route.continue({postData:JSON.stringify(data)});
+      },{times:1});
+      const sent=p.waitForRequest(r=>r.url().endsWith("/decide"));
+      await p.getByRole("button",{name:"确认发布",exact:true}).click();
+      assert.equal((await sent).postDataJSON().preset,"sustain");
+
+      await p.getByText(name+" · 我的").waitFor();
+      const saved=await (await fetch(base+"/api/v1/fighters/"+id)).json();
+      assert.deepEqual(saved.versions[0].skills.map(s=>s.effect),["bleed","drain","finish"]);
+      console.log("Sustain preset saved");
+    }else await pickSkills(p);
     await p.getByText(name + " · 我的").waitFor();
     users.push({ p, post, id, config, token });
   }
@@ -240,6 +262,7 @@ try {
         {
           code,
           reason: "优先使用近身攻击",
+          branches:["poison","bleed","finish"], spec:1,
           guardStyle: "aggressive",
           rules: [{ when: "near", action: "技能 2" }],
         },
@@ -247,13 +270,15 @@ try {
       );
       await p.getByText(/查看草稿 →/).click();
       await p.getByText(/方案优化 · Build 1/).waitFor();
+      await p.getByText("模拟对比").click();
+      await p.locator(".benchmark tbody").waitFor();
       await p.getByRole("button", { name: "确认发布", exact: true }).click();
       await p.locator(".review").waitFor({ state: "hidden" });
       const updated = await (
         await fetch(base + "/api/v1/fighters/" + b.id)
       ).json();
       assert.equal(updated.versions.length, 2);
-      assert.deepEqual(updated.versions[1].skills, updated.versions[0].skills);
+      assert.deepEqual(updated.versions[1].skills.map(s=>s.effect),["poison","bleed","finish"]);
       assert.deepEqual(
         (await (await fetch(base + "/api/v1/matches/" + id)).json()).versions,
         [1, 2],
@@ -261,7 +286,7 @@ try {
     }
   }
 
-  await a.p.getByText("配点与战术", { exact: true }).click();
+  await a.p.getByText("编辑 Build", { exact: true }).click();
   await a.p.getByText("清空", { exact: true }).click();
   assert(await a.p.getByText("保存并启用新方案").isDisabled());
   await a.p.getByText("全投", { exact: true }).nth(1).click();
@@ -307,12 +332,23 @@ try {
   );
   assert.equal(rematch.versions[0], 3);
   assert.deepEqual(rematch.input[0].rules, saved[2].rules);
-  await a.p.getByText("调整技能树").click();
+  await a.p.getByText("编辑 Build",{exact:true}).click();
+  await a.p.getByText("技能树",{exact:true}).click();
   await a.p.locator(".branchTree").waitFor();
-  await a.p.getByText("放弃草稿").click();
+  await a.p.getByRole("dialog").getByLabel("关闭",{exact:true}).click();
   await a.p.locator(".branchTree").waitFor({ state: "hidden" });
-  for (let k = 0; k < 3; k++)
-    await a.post("matches", { fighter: a.id }, a.token);
+  // The participation medal needs 20 games, capped at five per rival per day.
+  const realNow = Date.now;
+  const today = realNow();
+  try {
+    for (let day = 1; day <= 4; day++) {
+      Date.now = () => today + day * 86400000;
+      for (let k = 0; k < 5; k++)
+        await a.post("matches", { fighter: a.id }, a.token);
+    }
+  } finally {
+    Date.now = realNow;
+  }
   await a.p.getByText("详情", { exact: true }).first().click();
   const card = a.p.locator(".dossier");
   await a.p.evaluate(() => document.fonts.ready.then(() => true));

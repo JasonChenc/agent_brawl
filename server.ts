@@ -1,3 +1,4 @@
+import { builds, specs } from "./builds";
 import { codeMail, languageOf, translate } from "./locale";
 import nodemailer from "nodemailer";
 import { oauth, providers } from "./oauth";
@@ -972,6 +973,12 @@ post("optimization/context", { code: field }, (args) => {
     v: grant.v,
     match: grant.match,
     config: { ...base, rules: readableRules(rules) },
+    options: {
+      specs: specs[config.weapon],
+      deliveries: Object.keys(baseDelivery),
+      branches: Object.fromEntries(Object.entries(effects).map(([k,v])=>[k,v[0]])),
+      conditions: schema.properties.rules.items.properties.when.enum,
+    },
   };
 });
 const allocation = schema.properties.points.anyOf[1];
@@ -987,11 +994,33 @@ function repoint(config, points) {
   );
   return { ...config, points };
 }
+const buildFields = {
+  spec: schema.properties.spec,
+  branches: {type:"array",minItems:3,maxItems:3,items:{enum:Object.keys(effects)}},
+  deliveries: {type:"array",minItems:3,maxItems:3,items:{enum:Object.keys(baseDelivery)}},
+};
+function applyTree(config, patch) {
+  if (patch.spec !== undefined) {
+    check(Number.isInteger(patch.spec) && specs[config.weapon][patch.spec], "无效专精",400);
+    config = {...config,spec:patch.spec};
+  }
+  if (patch.branches === undefined && patch.deliveries === undefined) return config;
+  const branches = patch.branches ?? config.skills.map(s=>s.effect);
+  const forms = patch.deliveries ?? config.skills.map(s=>s.delivery);
+  for(const [values,options] of [[branches,effects],[forms,baseDelivery]]) {
+    check(Array.isArray(values) && values.length===3 &&
+      values.every(k=>typeof k==="string" && Object.hasOwn(options,k)), "无效技能树",400);
+  }
+  const updated = develop({...config,skills:config.skills.map((skill,i)=>({...skill,delivery:forms[i]}))},branches);
+  return {...config,skills:config.skills.map((skill,i)=>
+    skill.delivery===forms[i] && skill.effect===branches[i] ? skill : updated.skills[i])};
+}
 post(
   "optimization/draft",
   {
     code: field,
     reason: field,
+    ...buildFields,
     points: allocation,
     guardStyle: schema.properties.guardStyle,
     rules: { type: "array", maxItems: 12, items: { type: "object" } },
@@ -1001,7 +1030,7 @@ post(
     const { b, s } = args;
     check(
       Object.keys(b).every((k) =>
-        ["code", "reason", "rules", "guardStyle", "points"].includes(k),
+        ["code", "reason", "rules", "guardStyle", "points", ...Object.keys(buildFields)].includes(k),
       ) &&
         typeof b.reason === "string" &&
         b.reason.trim() &&
@@ -1030,15 +1059,17 @@ post(
       return { when: r.when, action };
     });
     const next = repoint(
-      { ...config, rules, guardStyle: b.guardStyle },
+      { ...applyTree(config,b), rules, guardStyle: b.guardStyle },
       b.points,
     );
     check(
-      JSON.stringify(config.points) !== JSON.stringify(next.points) ||
+      config.spec !== next.spec ||
+        JSON.stringify(config.skills) !== JSON.stringify(next.skills) ||
+        JSON.stringify(config.points) !== JSON.stringify(next.points) ||
         (config.guardStyle ?? "balanced") !== b.guardStyle ||
         JSON.stringify(readableRules(config.rules)) !==
           JSON.stringify(readableRules(rules)),
-      "配点和战术没有变化",
+      "Build 没有变化",
       400,
     );
     const result = stage(holder, next, f.id);
@@ -1046,6 +1077,8 @@ post(
       v: grant.v,
       match: grant.match,
       reason: b.reason,
+      skills: config.skills,
+      spec: config.spec,
       points: config.points,
       guardStyle: config.guardStyle ?? "balanced",
       rules: config.rules,
@@ -1142,6 +1175,7 @@ post(
   "drafts/:id/decide",
   {
     approve: { type: "boolean" },
+    preset: { enum: builds.map(b=>b.id) },
     guardStyle: { enum: Object.keys(guardStyles) },
     rules: schema.properties.rules,
     deliveries: {
@@ -1172,15 +1206,14 @@ post(
         409,
       );
     if (b.approve && a.draft.tree) {
-      check(
-        Array.isArray(b.branches) &&
-          b.branches.length === 3 &&
-          b.branches.every(
-            (k) => typeof k === "string" && Object.hasOwn(effects, k),
-          ),
-        "请为技能 1、2、3 各选一个有效分支",
-        400,
-      );
+      const preset = builds.find(entry=>entry.id===b.preset);
+      const branches = b.branches === undefined ? preset?.keys : b.branches;
+      check(Array.isArray(branches) && branches.length===3,
+        "请为技能 1、2、3 各选一个有效分支",400);
+      branches.forEach((key,i)=>{
+        check(typeof key==="string" && Object.hasOwn(effects,key),
+          ["请重新选择技能 1 的强化","请重新选择技能 2 的强化","请重新选择技能 3 的强化"][i],400);
+      });
       if (b.deliveries !== undefined) {
         check(
           Array.isArray(b.deliveries) &&
@@ -1209,7 +1242,7 @@ post(
         config = { ...config, guardStyle: b.guardStyle };
       }
       if (b.rules !== undefined) config = { ...config, rules: b.rules };
-      config = develop({...config,spec:b.spec??config.spec??0}, b.branches);
+      config = develop({...config,spec:b.spec??preset?.spec[config.weapon]??config.spec??0}, branches);
       validate(config);
     }
     delete a.draft;
@@ -1237,6 +1270,7 @@ function stage(agent, config, fid) {
 post(
   "fighters/:id/tactics",
   {
+    ...buildFields,
     points: allocation,
     restore: { type: "integer", minimum: 1 },
     v: { type: "integer", minimum: 1 },
@@ -1276,7 +1310,7 @@ post(
       400,
     );
     const config = {
-      ...repoint(f.versions.at(-1), b.points),
+      ...repoint(applyTree(f.versions.at(-1),b), b.points),
       rules: b.rules,
       guardStyle: b.guardStyle,
     };

@@ -9,6 +9,11 @@ export const conditions = {
   hurt: "自己生命低于 30% 时",
   weak: "敌人生命低于 30% 时",
   near: "距离小于 150 时",
+  blocking: "敌人正在格挡",
+  strained: "自身架势达到 4 格",
+  poisoned: "敌人中毒时",
+  bleeding: "敌人流血时",
+  broken: "敌人破防时",
   far: "距离大于 300 时",
 };
 const plans = [
@@ -84,7 +89,7 @@ export function Tactics({ f, value, onChange }) {
   return (
     <div className="tactics">
       <div className="planHeading">
-        <b>{tr("战斗风格")}</b>
+        <b>{tr("快捷预设")}</b>
         <small>{tr("选择一种打法即可开战，切换会重置防守和行动顺序")}</small>
         <button
           onClick={() =>
@@ -121,8 +126,21 @@ export function Tactics({ f, value, onChange }) {
         {tr("当前 · ")}
         {tr(active ?? "自定义战术")}　{tr(guardStyles[guardStyle][1])}
       </p>
+      <div className="guardModes" role="group" aria-label={tr("防守策略")}>
+        <b>{tr("防守策略")}</b>
+        {Object.entries(guardStyles).map(([key, [label, description]]) => (
+          <button
+            key={key}
+            title={tr(description)}
+            aria-pressed={guardStyle === key}
+            onClick={() => onChange({ ...value, guardStyle: key })}
+          >
+            {tr(label)}
+          </button>
+        ))}
+      </div>
       <details className="priority">
-        <summary>{tr("调整技能优先级与防守")}</summary>
+        <summary>{tr("技能优先级")}</summary>
         <p>
           {tr(
             "拖动或用箭头调整常规技能。冷却中或打不到时跳过，普攻和追击自动处理。",
@@ -171,23 +189,6 @@ export function Tactics({ f, value, onChange }) {
             );
           })}
         </div>
-        <div className="stances">
-          {tr("防守倾向")}
-          {Object.entries({
-            aggressive: "激进",
-            balanced: "均衡",
-            counter: "保守",
-          }).map(([key, label]) => (
-            <button
-              key={key}
-              aria-pressed={guardStyle === key}
-              onClick={() => onChange({ ...value, guardStyle: key })}
-            >
-              {tr(label)}
-            </button>
-          ))}
-          {guardStyle === "agile" && <small>{tr("当前优先闪避")}</small>}
-        </div>
       </details>
       {!!unused.length && (
         <p style={{ color: "#ffd077" }}>
@@ -195,33 +196,13 @@ export function Tactics({ f, value, onChange }) {
           {unused.map((k) => actions[k]).join(" / ")}
         </p>
       )}
+      <RuleWarnings rules={rules} />
       <details className="fineTune">
         <summary>
           {tr("高级战术（")}
-          {rules.length}
-          {tr(" 条规则）")}
+          {rules.length}/12{tr(" 条规则）")}
         </summary>
-        <label className="guardChoice">
-          {tr("防守风格")}{" "}
-          <select
-            aria-label={tr("防守风格")}
-            value={guardStyle}
-            onChange={(e) => onChange({ ...value, guardStyle: e.target.value })}
-          >
-            {Object.keys(guardStyles).map((k) => (
-              <option key={k} value={k}>
-                {tr(
-                  {
-                    aggressive: "少格挡",
-                    balanced: "重点防大招",
-                    counter: "多格挡反击",
-                    agile: "优先闪避",
-                  }[k],
-                )}
-              </option>
-            ))}
-          </select>
-        </label>
+
         <p>
           {tr(
             "先判断格挡和反击，再从上到下执行第一条可用规则。技能冷却或超出射程时跳到下一条。",
@@ -270,16 +251,6 @@ export function Tactics({ f, value, onChange }) {
             </button>
           </div>
         ))}
-        {rules.some(
-          (r, i) =>
-            i < rules.length - 1 &&
-            r.when === "always" &&
-            ["chase", "retreat"].includes(r.action),
-        ) && (
-          <p style={{ color: "#ffd077" }}>
-            {tr("随时移动会挡住后面的规则，建议放到最后。")}
-          </p>
-        )}
         <button
           disabled={rules.length >= 12}
           onClick={() =>
@@ -293,4 +264,34 @@ export function Tactics({ f, value, onChange }) {
       </details>
     </div>
   );
+}
+
+export function RuleWarnings({ rules }) {
+  const warnings = rules
+    .map((r, i) => {
+      const previous = rules.findIndex(
+        (p, j) =>
+          j < i &&
+          (p.when === "always" || p.when === r.when) &&
+          p.action === r.action,
+      );
+      if (previous >= 0) return [i + 1, previous + 1, tr("重复动作")];
+      const move = rules.findIndex(
+        (p, j) =>
+          j < i &&
+          (p.when === "always" || p.when === r.when) &&
+          ["retreat", "chase"].includes(p.action),
+      );
+      if (move >= 0) return [i + 1, move + 1, tr("移动可能阻挡后续动作")];
+    })
+    .filter(Boolean);
+  return warnings.length ? (
+    <div className="ruleWarning" role="status">
+      {warnings.map(([line, source, label]) => (
+        <p key={line}>
+          #{line} ← #{source} · {label}
+        </p>
+      ))}
+    </div>
+  ) : null;
 }

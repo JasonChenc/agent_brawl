@@ -29,8 +29,9 @@ import { Glory, Medal } from "./Glory";
 import { dailyTasks, frameLevel, badge, ranks, thresholds } from "./career";
 import { plans, omens } from "./arena";
 import { unlock, getSound, setSound, silence } from "./sound";
-import { Tactics, conditions } from "./Tactics";
+import { Tactics, RuleWarnings, conditions } from "./Tactics";
 import {
+  simulate,
   guardStyles,
   meleeForms,
   isMelee,
@@ -95,8 +96,11 @@ async function api(p, b?: any) {
   return data;
 }
 let authOptions: any = {};
-function AccountForm({ member = false }) {
-  const [mode, go] = state(member ? "account" : "login"),
+function AccountForm({ member = false, create = false }) {
+  function resumeCreation(){
+    if(create) sessionStorage.setItem("duel.create", "1");
+  }
+  const [mode, go] = state(member ? "account" : create ? "register" : "login"),
     [user, setUser] = state<any>({}),
     [notice, say] = state(""),
     [busy, wait] = state(false);
@@ -136,7 +140,10 @@ function AccountForm({ member = false }) {
       else if (action === "bind") {
         setUser({ ...user, pending: data.email });
         change("verify");
-      } else location.reload();
+      } else {
+        if(action==="register" || action==="login") resumeCreation();
+        location.reload();
+      }
     } catch (e) {
       say(e.message);
     } finally {
@@ -199,6 +206,7 @@ function AccountForm({ member = false }) {
         <button
           onClick={() => {
             sessionStorage.setItem("user", "local");
+            resumeCreation();
             location.reload();
           }}
         >
@@ -333,9 +341,7 @@ function AccountForm({ member = false }) {
                 <button
                   key={p}
                   type="button"
-                  onClick={() =>
-                    location.assign(authOptions.site + "/api/v1/auth/" + p)
-                  }
+                  onClick={() => { resumeCreation(); location.assign(authOptions.site + "/api/v1/auth/" + p); }}
                 >
                   {p === "github" ? "GitHub" : "Google"}
                   {tr(" 一键登录")}
@@ -806,6 +812,9 @@ function Stage({ suspended, m, open, play, finish, next }) {
                 .join(" · ")}
             </small>
           )}
+          {next?.create && <button className="yellow duelCreate" onClick={next.create.run}>
+            <Swords/>{tr(next.create.label)}
+          </button>}
           <div className="flex gap-2">
             <button onClick={toggle}>
               <RotateCcw />
@@ -814,7 +823,7 @@ function Stage({ suspended, m, open, play, finish, next }) {
             <button onClick={() => open({ report: m })}>
               {tr("查看战报")}
             </button>
-            <button className="yellow" onClick={next?.run ?? play}>
+            <button className={next?.create ? "" : "yellow"} onClick={next?.run ?? play}>
               {tr(next?.label ?? "再战一场")}
             </button>
           </div>
@@ -1035,7 +1044,9 @@ function SkillTree({ spec,setSpec,f, base, selected, setSelected, original, chan
                   {tr(
                     path.power
                       ? "伤害 +" + (v.damage - s.damage)
-                      : path.range ? "射程 +" + (v.reach - s.reach) : "",
+                      : path.range ? "射程 +" + (v.reach - s.reach)
+                      : path.name === "异常" ? "持续伤害"
+                      : path.name === "生存" ? "回复与防护" : "连击与限制",
                   )}
                 </span>
               </h4>
@@ -1081,6 +1092,34 @@ function SkillTree({ spec,setSpec,f, base, selected, setSelected, original, chan
       </div>
     </div>
   );
+}
+function Benchmark({current,next}) {
+  const [rows,setRows]=state<number[][]>([]);
+  const [busy,run]=state(false);
+  effect(()=>{
+    if(!busy)return;
+    const totals=[[0,0,0],[0,0,0]];
+    let i=0;
+    const timer=setInterval(()=>{
+      try {
+        const enemy=presets[Math.floor(i/2)], side=i%2;
+        [current,next].forEach((f,j)=>{
+          const m=simulate(side?[enemy,f]:[f,enemy],1731+i,false,undefined,Math.floor(i/2)%arenas.length);
+          totals[j][0]+=Number(m.winner===side);
+          totals[j][1]+=m.report.counts[side].reduce((sum,v)=>sum+v.damage,0);
+          totals[j][2]+=m.t/30;
+        });
+        if(++i===12){clearInterval(timer);setRows(totals);run(false)}
+      } catch {clearInterval(timer);setRows([[]]);run(false)}
+    },16);
+    return ()=>clearInterval(timer);
+  },[busy]);
+  return <div className="benchmark">
+    <small>{tr("6 名预设对手，互换站位，各 12 场，仅供参考")}</small>
+    {rows.length===2 ? <table><thead><tr><th>Build</th><th>{tr("模拟胜率")}</th><th>{tr("平均伤害")}</th><th>{tr("平均存活")}</th></tr></thead>
+      <tbody>{rows.map(([wins,damage,seconds],i)=><tr key={i}><td>{tr(i?"优化后":"当前")}</td><td>{Math.round(100*wins/12)}%</td><td>{Math.round(damage/12)}</td><td>{(seconds/12).toFixed(1)}s</td></tr>)}</tbody></table> :
+      <button disabled={busy} onClick={()=>run(true)}>{tr(busy?"模拟中…":rows.length?"模拟失败，重试":"模拟对比")}</button>}
+  </div>
 }
 function Review({ d, refresh, copy }) {
   const [strategy, changeStrategy] = state(() => {
@@ -1142,7 +1181,8 @@ function Review({ d, refresh, copy }) {
     if (d.tree)
       sessionStorage.setItem("tree." + d.id, JSON.stringify(branches));
   }, [branches]);
-  const remaining = branches.filter((x) => !x).length;
+  const remaining = branches.filter(k => !Object.hasOwn(effects,k)).length;
+  const preset = builds.find(b=>b.spec[f.weapon]===spec && b.keys.every((k,i)=>k===branches[i]));
   const [busy, setBusy] = state(false);
   const points = f.points.length === 4 ? [...f.points, 10, 10] : f.points;
   const groups = [
@@ -1292,11 +1332,13 @@ function Review({ d, refresh, copy }) {
         ...(approve && d.tree ? strategy : {}),
         deliveries: approve && d.tree ? moves : undefined,
         spec:approve&&d.tree?spec:undefined,
-        branches: approve && d.tree ? branches : undefined,
+        branches: approve && d.tree ? [...branches] : undefined,
+        preset: approve && d.tree ? preset?.id : undefined,
       });
       sessionStorage.removeItem("tactics." + d.id);
       sessionStorage.removeItem("moves." + d.id);
       sessionStorage.removeItem("tree." + d.id);
+      sessionStorage.removeItem("spec." + d.id);
       await refresh();
     } finally {
       setBusy(false);
@@ -1316,6 +1358,8 @@ function Review({ d, refresh, copy }) {
             {tr(schemeName(d.optimization.v + 1))}
           </b>
           <p>{d.optimization.reason}</p>
+          {d.optimization.skills && <Benchmark key={d.id} current={{...f, points:d.optimization.points, guardStyle:d.optimization.guardStyle,rules:d.optimization.rules,skills:d.optimization.skills,spec:d.optimization.spec}} next={f}/>}
+          <RuleWarnings rules={f.rules}/>
           <div className="grid grid-cols-2 gap-2">
             {[d.optimization, f].map((v, i) => (
               <div key={i}>
@@ -1324,6 +1368,10 @@ function Review({ d, refresh, copy }) {
                   {tr(guardStyles[v.guardStyle][0])}
                 </b>
                 {v.points && <p>{pointSummary(v.points)}</p>}
+                {v.skills && <>
+                  <p>{tr("武器专精")} · {tr(specs[f.weapon][v.spec]?.[0] ?? "无")}</p>
+                  {v.skills.map((skill,k)=><p key={k}>{skill.name} · {tr((isMelee(f.weapon)?meleeForms:rangedForms)[skill.delivery][0])} / {tr(effects[skill.effect][0])}</p>)}
+                </>}
                 {v.rules.map((r, j) => (
                   <p key={j}>
                     {j + 1}. {tr(conditions[r.when])} →{" "}
@@ -1489,6 +1537,12 @@ function EditTactics({ item, done }) {
   const f = item.config;
   const [points, setPoints] = state(sixPoints(f.points));
   const [tab, setTab] = state("属性配点");
+  const [spec,setSpec] = state(f.spec);
+  const [branches,setBranches] = state(f.skills.map(s=>s.effect));
+  const [moves,setMoves] = state(f.skills.map(s=>s.delivery));
+  const treeChanged = spec!==f.spec || f.skills.some((s,i)=>s.effect!==branches[i] || s.delivery!==moves[i]);
+  const tree = {...f,points,spec,skills:f.skills.map((s,i)=>({...s,delivery:moves[i]}))};
+  if(spec===undefined) delete tree.spec;
   const [value, change] = state({
     guardStyle: f.guardStyle ?? "balanced",
     rules: f.rules,
@@ -1501,7 +1555,7 @@ function EditTactics({ item, done }) {
         {f.name} · {tr(schemeName(item.v))}
       </h2>
       <div className="buildTabs">
-        {["属性配点", "战术策略"].map((t) => (
+        {["属性配点", "技能树", "战术策略"].map((t) => (
           <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>
             {tr(t)}
           </button>
@@ -1509,6 +1563,10 @@ function EditTactics({ item, done }) {
       </div>
       {tab === "属性配点" ? (
         <Allocation f={f} points={points} setPoints={setPoints} />
+      ) : tab === "技能树" ? (
+        <SkillTree f={tree} base={baseStats(tree)} original={f.skills}
+          spec={spec} setSpec={setSpec} selected={branches} setSelected={setBranches}
+          changeForm={(i,k)=>setMoves(moves.map((v,j)=>j===i?k:v))}/>
       ) : (
         <Tactics f={{ ...f, points }} value={value} onChange={change} />
       )}
@@ -1519,7 +1577,7 @@ function EditTactics({ item, done }) {
         disabled={
           busy ||
           points.reduce((a, b) => a + b, 0) !== 80 ||
-          (JSON.stringify(points) === JSON.stringify(sixPoints(f.points)) &&
+          (!treeChanged && JSON.stringify(points) === JSON.stringify(sixPoints(f.points)) &&
             value.guardStyle === (f.guardStyle ?? "balanced") &&
             JSON.stringify(value.rules) === JSON.stringify(f.rules))
         }
@@ -1528,6 +1586,7 @@ function EditTactics({ item, done }) {
           try {
             const out = await api("fighters/" + item.id + "/tactics", {
               ...value,
+              ...(treeChanged ? {spec,branches,deliveries:moves} : {}),
               points,
               v: item.v,
             });
@@ -1617,7 +1676,7 @@ function Detail({ initialTab = "概览", f, item, refresh, edit, sync, wing, pla
           </div>
         )}
         {item?.mine && (
-          <button onClick={() => edit(item)}>{tr("配点与战术")}</button>
+          <button onClick={() => edit(item)}>{tr("编辑 Build")}</button>
         )}
       </div>
       <div className="sheet">
@@ -1900,7 +1959,7 @@ function Report({ m, copy, retry, mine, review }) {
       const text =
         tr("按 ") +
         location.origin +
-        tr("/skill.md 的战报优化流程，分析配点和战术并提交优化草稿。优化码 ") +
+        tr("/skill.md 的战报优化流程，分析配点、技能树和战术并提交 Build 优化草稿。优化码 ") +
         code;
       try {
         await copy(text);
@@ -2036,7 +2095,7 @@ function Report({ m, copy, retry, mine, review }) {
             )}
           </p>
           <div className="reviewChoices">
-            {["优化配点与战术", "只分析战报"].map((label, i) => (
+            {["优化完整 Build", "只分析战报"].map((label, i) => (
               <button
                 key={label}
                 aria-pressed={readOnly === !!i}
@@ -2271,6 +2330,8 @@ function App() {
     pair = choices.map((x) => x.id);
   const active = choices[0],
     key = active.id + "@" + (active.v || 0);
+  const tasks = active.daily ? dailyTasks(active.daily) : [];
+  const completed = tasks.filter(t=>t.value>=t.goal).length;
   const rivals = bots.filter((b) => b.id !== active.id);
   const victories = (id: string, history = progress) =>
     new Set(
@@ -2313,7 +2374,16 @@ function App() {
   );
   const next =
     m.mode === "好友擂台 · 非排位"
-      ? { label: "好友擂台", run: () => {
+      ? { label: "再战一场",
+          create: !demo && !mine.length ? {
+            label: me ? "创建我的战士" : "注册并创建专属战士",
+            run: () => {
+              if(!me) return open({login:true,create:true});
+              home();
+              go(3);
+            }
+          } : null,
+          run: () => {
           const target = all.find(x => x.id === m.ids[1]);
           if (!target || target.mine) return home();
           const challenger = roster.find(x => x.id === m.ids[0]) ?? roster.find(x => x.id !== target.id);
@@ -2378,6 +2448,14 @@ function App() {
         login(!!token);
       }
       const fighters = await refresh();
+      if((token || signedIn) && sessionStorage.getItem("duel.create")){
+        sessionStorage.removeItem("duel.create");
+        if(token || signedIn){
+          history.replaceState(null,"","/");
+          go(fighters?.some(x=>x.mine)?0:3);
+          return;
+        }
+      }
       const params = new URLSearchParams(location.search);
       const id = params.get("match");
       const duel = params.get("duel");
@@ -2504,19 +2582,7 @@ function App() {
         <button onClick={() => detail(x)}>{tr("详情")}</button>
         {x.mine && (
           <button onClick={() => open({ tactics: x })}>
-            {tr("配点与战术")}
-          </button>
-        )}
-        {x.mine && (
-          <button
-            onClick={async () => {
-              await api("fighters/" + x.id + "/respec", {});
-              await refresh();
-              go(3);
-              window.scrollTo(0, 0);
-            }}
-          >
-            {tr("调整技能树")}
+            {tr("编辑 Build")}
           </button>
         )}
         {x.mine && (
@@ -2753,7 +2819,10 @@ function App() {
                     {active.mine && active.daily && (
                       <button className="dayLink" onClick={() => detail(active, "荣耀殿堂")}>
                         <ScrollText />
-                        <span>{tr("每日任务")}<small>{dailyTasks(active.daily).filter(t => t.value >= t.goal).length} / 3</small></span>
+                        <span>{tr("每日任务")}
+                          <i className="taskMark" aria-hidden="true" data-done={completed===tasks.length}/>
+                          <small>{completed} / {tasks.length}</small>
+                        </span>
                       </button>
                     )}
                     <button className="friendLink" onClick={()=>open({ invite:active })}>
@@ -3353,7 +3422,7 @@ function App() {
                   </button>
                 </>
               ) : (
-                <AccountForm />
+                <AccountForm create={!!dialog.create} />
               ))}
             {dialog.report && (
               <Report
