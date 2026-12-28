@@ -1,7 +1,7 @@
 import { sheet } from "./pixel";
 
 // The horizon stays above the playable plane. All scenery is non-colliding.
-export function landscape(id: number) {
+export function landscape(id: number, still = true) {
   const { c, rect: r, poly: p } = sheet(540, 260);
   let seed = 1723 * id;
   const rnd = (n: number) =>
@@ -69,16 +69,6 @@ export function landscape(id: number) {
       p("#bb6750", x + 4 * s, y, x + 10 * s, y, x + 16 * s, 88, x + 6 * s, 88);
       p("#973f37", x - 15 * s, y + 2, x, y - 18 * s, x + 15 * s, y + 2);
       r("#603c3f", x - 3, 76, 6, 12);
-      for (let i = 0; i < 4; i++) {
-        const a = (i * Math.PI) / 2 + 0.54;
-        const xy = (u: number, v: number) => [
-          x + s * (u * Math.cos(a) - v * Math.sin(a)),
-          y + s * (u * Math.sin(a) + v * Math.cos(a)),
-        ];
-        p("#704130", ...xy(0, -1), ...xy(34, -1), ...xy(34, 1), ...xy(0, 1));
-        p("#fff4c5", ...xy(7, 1), ...xy(33, 1), ...xy(33, 7), ...xy(7, 4));
-      }
-      oval(x, y, 3, 3, "#714338");
     }
     for (let x = 0; x < 540; x += 3) {
       const y = 81 + rnd(9);
@@ -121,13 +111,6 @@ export function landscape(id: number) {
       p("#ff7960", x + 2, y - 18, x + 10, y - 3, x + 2, y - 3);
     }
     glints(70, 1400, "#bcffff38", 15);
-    for (let x = 0; x < 540; x++) {
-      const y = 227 + 11 * Math.sin(x / 61) + 4 * Math.sin(x / 17);
-      r("#b1ffda77", x, y - 10, 1, 20);
-      r("#eeffff", x, y + rnd(3), 1, 5);
-      r("#eed18c", x, y + 5, 1, 55);
-    }
-    for (let i = 0; i < 110; i++) r("#c58b51", rnd(540), 245 + rnd(15), 2);
   } else if (id === 5) {
     // Lantern market
     wash(0, 108, "#190f37", "#ae3d68");
@@ -148,15 +131,6 @@ export function landscape(id: number) {
     for (let x = 0; x < 540; x++) {
       const y = 3 + 22 * Math.abs(Math.sin((x * Math.PI) / 180));
       r("#381732", x, y, 1, 2);
-      if (x % 24 === 10) {
-        r("#382039", x, y, 1, 9);
-        oval(x, y + 14, 11, 12, "#ff653033");
-        oval(x, y + 14, 7, 9, "#ed4336");
-        oval(x, y + 14, 4, 8, "#ff9b32");
-        r("#ffe489", x - 2, y + 9, 4, 10);
-        r("#6b2234", x - 4, y + 22, 9, 2);
-        r("#ffbc44", x, y + 24, 1, 5);
-      }
     }
     wash(107, 260, "#833546", "#29182e");
     for (let y = 107; y < 260; y += 11)
@@ -183,36 +157,6 @@ export function landscape(id: number) {
       r("#18516b", x - 5, y, 29, 5);
       r("#319196", x - 5, y, 29, 2);
     }
-    function whale(x: number, y: number, s: number) {
-      const ink = "#0a3c58";
-      oval(x, y, 46 * s, 13 * s, ink);
-      p(ink, x, y + 11 * s, x + 76 * s, y - 10 * s, x + 35 * s, y - 8 * s);
-      p(
-        ink,
-        x + 70 * s,
-        y - 8 * s,
-        x + 54 * s,
-        y - 23 * s,
-        x + 73 * s,
-        y - 16 * s,
-        x + 90 * s,
-        y - 21 * s,
-        x + 75 * s,
-        y - 7 * s,
-      );
-      p(
-        ink,
-        x - 14 * s,
-        y + 7 * s,
-        x + 12 * s,
-        y + 23 * s,
-        x + 4 * s,
-        y + 7 * s,
-      );
-      r("#63d4d5", x - 34 * s, y, 2);
-    }
-    whale(223, 36, 1);
-    whale(355, 23, 0.5);
     wash(98, 260, "#195569", "#08172f");
     for (let j = 0; j < 2200; j++)
       r("#62e2d51a", rnd(540), 98 + rnd(162), rnd(11), 2);
@@ -321,5 +265,103 @@ export function landscape(id: number) {
       r("#d46d44", x - 6, y - 6, 12, 2);
     }
   }
+  if (still) animateLandscape({ c, rect: r, poly: p }, id, 0);
   return c.canvas;
+}
+
+export function animateLandscape(
+  { c, rect: r, poly: p }: ReturnType<typeof sheet>,
+  id: number,
+  t: number,
+) {
+  function oval(x: number, y: number, w: number, h: number, col: string) {
+    for (let j = -h; j <= h; j++) {
+      const d = Math.round(w * Math.sqrt(1 - (j * j) / (h * h)));
+      r(col, x - d, y + j, 2 * d + 1);
+    }
+  }
+
+  if (id === 3) {
+    for (const [x, y, s] of [
+      [86, 37, 1],
+      [386, 54, 0.65],
+    ]) {
+      for (let i = 0; i < 4; i++) {
+        const a = (i * Math.PI) / 2 + 0.54 + t * (s === 1 ? 0.019 : 0.024);
+        const xy = (u: number, v: number) => [
+          x + s * (u * Math.cos(a) - v * Math.sin(a)),
+          y + s * (u * Math.sin(a) + v * Math.cos(a)),
+        ];
+        p("#704130", ...xy(0, -1), ...xy(34, -1), ...xy(34, 1), ...xy(0, 1));
+        p("#fff4c5", ...xy(7, 1), ...xy(33, 1), ...xy(33, 7), ...xy(7, 4));
+      }
+      oval(x, y, 3, 3, "#714338");
+    }
+    for (let i = 0; i < 130; i++) {
+      const x = (i * 127) % 540,
+        y = 98 + ((i * 47) % 150),
+        shift = Math.round(2 * Math.sin(t * 0.12 + x * 0.05));
+      r("#aace6e", x, y, 1, 3);
+      r("#c1d37d", x + shift, y - 2, 2, 2);
+    }
+  } else if (id === 4) {
+    for (let x = 0; x < 540; x++) {
+      const y =
+        224 +
+        4 * Math.sin(t * 0.055 + x * 0.025) +
+        11 * Math.sin(x / 61) +
+        4 * Math.sin(x / 17);
+      r("#b1ffda77", x, y - 10, 1, 20);
+      r("#eeffff", x, y + ((x * 23) % 3), 1, 5);
+      r("#eed18c", x, y + 5, 1, 55);
+    }
+    for (let i = 0; i < 110; i++)
+      r("#c58b51", (i * 197) % 540, 245 + ((i * 7) % 15), 2);
+  } else if (id === 5) {
+    for (let x = 10; x < 540; x += 24) {
+      const y = 3 + 22 * Math.abs(Math.sin((x * Math.PI) / 180));
+      const shift = Math.round(3 * Math.sin(t * 0.066 + x * 0.041));
+      r("#382039", x, y, 1, 9);
+      c.save();
+      c.translate(shift, 0);
+      oval(x, y + 14, 11, 12, "#ff653033");
+      oval(x, y + 14, 7, 9, "#ed4336");
+      oval(x, y + 14, 4, 8, "#ff9b32");
+      r("#ffe489", x - 2, y + 9, 4, 10);
+      r("#6b2234", x - 4, y + 22, 9, 2);
+      r("#ffbc44", x, y + 24, 1, 5);
+      c.restore();
+    }
+  } else if (id === 6) {
+    function whale(x: number, y: number, s: number) {
+      const ink = "#0a3c58";
+      oval(x, y, 46 * s, 13 * s, ink);
+      p(ink, x, y + 11 * s, x + 76 * s, y - 10 * s, x + 35 * s, y - 8 * s);
+      p(
+        ink,
+        x + 70 * s,
+        y - 8 * s,
+        x + 54 * s,
+        y - (23 + 5 * Math.sin(t * 0.13)) * s,
+        x + 73 * s,
+        y - 16 * s,
+        x + 90 * s,
+        y - (21 + 5 * Math.sin(t * 0.13)) * s,
+        x + 75 * s,
+        y - 7 * s,
+      );
+      p(
+        ink,
+        x - 14 * s,
+        y + 7 * s,
+        x + 12 * s,
+        y + (23 + 4 * Math.cos(t * 0.13)) * s,
+        x + 4 * s,
+        y + 7 * s,
+      );
+      r("#63d4d5", x - 34 * s, y, 2);
+    }
+    whale(630 - ((407 + t * 0.42) % 740), 40 + 6 * Math.sin(t * 0.035), 1);
+    whale(610 - ((255 + t * 0.54) % 680), 22 + 4 * Math.sin(t * 0.045), 0.5);
+  }
 }

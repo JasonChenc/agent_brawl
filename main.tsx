@@ -10,6 +10,9 @@ import { schemeName } from "./controls";
 import { readableInput, labeledCounts } from "./analysis-data";
 import { skyline } from "./skyline";
 import { arenas } from "./maps";
+import { Climate, PetGallery } from "./Nature";
+import { seasons, pets } from "./world";
+import { companion } from "./companion";
 import { ground } from "./grounds";
 
 const thumbnails = new Map<number, string>();
@@ -462,7 +465,7 @@ function RankGallery({ fighter, play, create = null, item, equip }) {
     </div>
   );
 }
-function WingedAvatar({ f, tier = -1 }) {
+function WingedAvatar({ f, tier = -1, pet = -1 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   effect(() => {
     const c = ref.current!.getContext("2d")!,
@@ -484,12 +487,13 @@ function WingedAvatar({ f, tier = -1 }) {
       c.restore();
       c.imageSmoothingEnabled = false;
       c.drawImage(body, 28, 32);
+      if(pet>=0)c.drawImage(companion(pet,matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : now*.03), 99, 76, 28, 28);
       c.translate(28 + tip.x, 32 + tip.y);
       aura(c, colors[f.color], now * 0.03);
     }
     draw(0);
     return () => cancelAnimationFrame(id);
-  }, [f, tier]);
+  }, [f, tier, pet]);
   return (
     <div className="wingPortrait">
       <canvas ref={ref} width={384} height={336} />
@@ -1510,8 +1514,8 @@ function Detail({ initialTab = "概览", f, item, refresh, edit, sync, wing, pla
           )}
         </small>
         <div className="effigy" {...frameProps(career?.stats?.days, career?.daily?.done)}>
-          {item?.outfit >= 0 ? (
-            <WingedAvatar f={f} tier={item.outfit} />
+          {item?.outfit >= 0 || item?.pet >= 0 ? (
+            <WingedAvatar f={f} tier={item.outfit} pet={item.pet} />
           ) : (
             <Avatar f={f} size={180} />
           )}
@@ -2172,6 +2176,7 @@ function App() {
     [m, show] = state<any>({ mode: "待出战" }),
     [scene] = state(skyline),
     [drafts, setDrafts] = state<any[]>([]),
+    [season,setSeason]=state(-1),
     [map, setMap] = state(0),
     [previewMaps, enablePreviews] = state(false),
     [plan, setPlan] = state("default"),
@@ -2325,6 +2330,7 @@ function App() {
     unlock();
     const result = await api("matches", {
       map,
+      season: season < 0 ? undefined : season,
       plan,
       fighter,
       opponent: opponent || undefined,
@@ -2541,6 +2547,7 @@ function App() {
                       <div className="contender" key={i}>
                         <WingedAvatar
                           f={config}
+                          pet={choices[i].pet ?? -1}
                           tier={choices[i].outfit ?? -1}
                         />
                         <strong>{fighterName(config, choices[i].id)}</strong>
@@ -2616,6 +2623,10 @@ function App() {
                     <strong>{dailyTasks(active.daily).filter(t => t.value >= t.goal).length}/3 ›</strong>
                   </button>
                 )}
+                <button className="petLink" onClick={()=>open({petGallery:true})}>
+                  <img width={36} height={36} alt="" src={companion(active.pet>=0?active.pet:0,0).toDataURL()}/>
+                  {tr("像素伙伴")} <small>{tr(pets[active.pet]?.name ?? "预览")}</small> ›
+                </button>
                 <button
                   className="wingReward"
                   onClick={() => open({ gallery: true })}
@@ -2663,7 +2674,7 @@ function App() {
               <>
                 <div className="heading">
                   <h2>
-                    {tr(arenas[m.map ?? 0].name)} · {tr(m.mode)}{" "}
+                    {tr(arenas[m.map ?? 0].name)}{m.season != null && " · "+tr(seasons[m.season])+" · "+tr(m.weather)} · {tr(m.mode)}{" "}
                     {m.signal && omens[m.signal]?.[1]}
                   </h2>
                   <button className="ml-auto" onClick={home}>
@@ -2685,7 +2696,7 @@ function App() {
               />
             )}
             {m.mode === "待出战" && (
-              <details className="setup" onToggle={e => { if (e.currentTarget.open) enablePreviews(true); }}>
+              <details className="setup" onToggle={e => { enablePreviews(e.currentTarget.open); }}>
                 <summary id="setup">
                   {tr(
                     mine.length
@@ -2710,6 +2721,7 @@ function App() {
                   </label>
                   {m.mode === "待出战" && <SoundControl />}
                 </div>
+                {previewMaps && <Climate map={map} season={season} setSeason={setSeason}/>}
                 <div className="mapDeck">
                   {arenas.map((g, i) => (
                     <button key={g.name} aria-pressed={map === i} onClick={() => setMap(i)}>
@@ -3083,6 +3095,10 @@ function App() {
             >
               <X />
             </button>
+            {dialog.petGallery && <PetGallery item={active} save={async pet=>{
+              await api("fighters/"+active.id+"/pet",{pet});
+              await refresh();
+            }}/>}
             {dialog.patches && (
               <div className="patchNotes">
                 <h2>{tr("更新日志")}</h2>

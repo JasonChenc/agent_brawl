@@ -3,6 +3,7 @@ import nodemailer from "nodemailer";
 import { oauth, providers } from "./oauth";
 import { readableRules, readableInput, labeledCounts } from "./analysis-data";
 import { skillLabels, skillActions } from "./controls";
+import { pets,seasonAt,weatherFor } from "./world";
 import { arenas } from "./maps";
 import { award, career, candidates, ranks, rank } from "./career";
 import { weekly, signals, omens, plans, strategy } from "./arena";
@@ -252,6 +253,7 @@ function route(method: "GET" | "POST", path: string, handler: any, body?: any) {
           outfit: f.outfit ?? -1,
           botWins: f.botWins,
           pins: f.career?.pins ?? [],
+          pet: f.pet ?? -1,
           frameDays: f.career?.stats?.days ?? 0,
           glowDay: f.career?.daily?.done ? f.career.daily.day : undefined,
           ...(owns(f) ? { daily: career(f).daily } : {}),
@@ -766,6 +768,7 @@ get("fighters/:id", async ({ fighter, id, s }) => {
   check(f, "找不到战士", 404);
   return {
     unlockedTier: f.unlockedTier,
+    pet: f.pet ?? -1,
     outfit: f.outfit ?? -1,
     botWins: f.botWins,
     creator: (await creators([f])).get(f.owner) ?? "玩家",
@@ -774,6 +777,18 @@ get("fighters/:id", async ({ fighter, id, s }) => {
     history: s.history.filter((h) => h.ids.includes(id)),
   };
 });
+post(
+  "fighters/:id/pet",
+  { pet: { type: "integer", minimum: -1, maximum: pets.length - 1 } },
+  ({ user, id, fighter, b }) => {
+    const f = fighter(id);
+    check(user && f?.owner === user);
+    check(Number.isInteger(b.pet) && (b.pet === -1 ||
+      (pets[b.pet] && (f.career?.stats?.days ?? 0) >= pets[b.pet].days)), "伙伴未解锁", 400);
+    f.pet = b.pet;
+    return { pet: f.pet };
+  },
+);
 post(
   "fighters/:id/outfit",
   { tier: { type: "integer" } },
@@ -1300,6 +1315,7 @@ post(
   {
     fighter: field,
     opponent: field,
+    season: { type: "integer", minimum: 0, maximum: 3 },
     map: { type: "integer", minimum: 0, maximum: arenas.length - 1 },
     plan: { enum: Object.keys(plans) },
     signal: { enum: [...signals, "weekly"] },
@@ -1344,6 +1360,9 @@ post(
       "地图不存在",
       400,
     );
+    check(b.season === undefined || (Number.isInteger(b.season) && b.season >= 0 && b.season <= 3), "无效季节", 400);
+    const at = Date.now();
+    const season = ranked || b.season === undefined ? seasonAt(at) : b.season;
     const map = ranked ? randomInt(arenas.length) : (b.map ?? 0);
     const eligible = ranked ? candidates(pool, a, s.history) : pool;
     const other = b.opponent
@@ -1421,6 +1440,9 @@ post(
       other.elo -= delta;
     }
     const summary = {
+      season,
+      weather: weatherFor(map, season, seed),
+      pets: pair.map(f => f.pet ?? -1),
       outfits: pair.map((f) => f.outfit ?? -1),
       newTiers: pair.map((f) => {
         if (!ranked) return -1;
@@ -1435,7 +1457,7 @@ post(
       map,
       names: result.input.map((c) => c.name),
       winner: result.winner,
-      at: Date.now(),
+      at,
       gained: [[], []] as string[][],
       mode: signal
         ? "异象试炼 · " + omens[signal][0] + " · 非排位"

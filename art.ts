@@ -7,12 +7,16 @@ import Phaser from "phaser";
 import { colors, sides, bounds } from "./engine";
 import { sheet, sprite, aura, tips } from "./pixel";
 export { sprite };
+import { companion } from "./companion";
+import { livingScene } from "./atmosphere";
 import { ground } from "./grounds";
 export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
   const walls = replayObstacles(m.map ?? 0, m.version);
   const audio = battleAudio(m);
   const groundId = m.map ?? 0,
-    bg = ground(groundId),
+    scene = m.season == null ? null : livingScene(groundId,m.season,m.seed),
+    bg = scene ? null : ground(groundId),
+    calm = matchMedia("(prefers-reduced-motion: reduce)").matches,
     zoom = arenas[groundId].zoom;
   const worldX = (x: number) => 540 + (x - 540) / zoom,
     worldY = (y: number) => 342 + (y - 342) / zoom;
@@ -121,8 +125,16 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
         Math.round(force * Math.sin(time * 6)),
       );
     }
-    c.drawImage(bg, 0, 0, 1080, 520);
-    for (let z = 0; z < 38; z++) {
+    c.drawImage(scene ? scene(time) : bg, 0, 0, 1080, 520);
+    m.pets?.forEach((id,i)=>{
+      if(id<0)return;
+      c.save();
+      c.translate(i?1022:58,161);
+      c.scale(i?-1:1,1);
+      c.drawImage(companion(id,calm?0:time),-30,-30,60,60);
+      c.restore();
+    });
+    if (!scene && !calm) for (let z = 0; z < 38; z++) {
       const u = (z * 143 + time * 0.61 + Math.sin(time * 0.05 + z) * 14) % 1080,
         v = (z * 71 + time * 0.86) % 510;
       if (groundId === 1) r("#c6fbffbf", u, v, 2, 3);

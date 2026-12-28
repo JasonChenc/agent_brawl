@@ -1,3 +1,4 @@
+import { seasonAt, weatherFor } from "./world";
 import { arenas } from "./maps";
 import { candidates, badges, rank, award, frameLevel } from "./career";
 import { readFileSync } from "node:fs";
@@ -62,10 +63,13 @@ async function call(p: string, token = "", payload?: any, status = 200) {
   assert.equal(res.statusCode, status, p + " " + res.body.slice(0, 160));
   return res.json();
 }
+assert.deepEqual([0,1,2,3,4].map(i => seasonAt(Date.UTC(2026,11,28+7*i))), [0,1,2,3,0]);
 for (const map of arenas.keys()) {
-  const setup = { fighter: "bot1", opponent: "bot4", map };
+  const setup = { fighter: "bot1", opponent: "bot4", map, season:map%4 };
   const match = await call("matches", "", setup);
   assert.equal(match.map, map);
+  assert.equal(match.season,map%4);
+  assert.equal(match.weather,weatherFor(map,map%4,match.seed));
   assert.deepEqual(
     match.events,
     simulate(match.input, match.seed, true, undefined, map).events,
@@ -354,11 +358,22 @@ assert(
     .filter((e) => e.type === "cast" && e.i === 1 && e.j === 3)
     .every((e) => e.reach === 110),
 );
+const petRoute = "fighters/" + a.fighter + "/pet";
+await call(petRoute,"two",{pet:0},403);
+await call(petRoute,"one",{pet:3},400);
+await call(petRoute,"one",{pet:0});
+assert.equal((await call("fighters/"+a.fighter)).pet,0);
 const outfit = "fighters/" + a.fighter + "/outfit";
 await call(outfit, "one", { tier: 0 }, 400);
 const next = await call("matches", b.token, { fighter: b.fighter });
 assert.deepEqual(next.versions, [1, 2]);
 assert.equal(next.mode, "排位赛");
+assert.equal(next.season,seasonAt(next.at));
+assert.equal(next.pets[1],0);
+await call(petRoute,"one",{pet:-1});
+const savedScene=await call("matches/"+next.id+"/replay");
+assert.equal(savedScene.pets[1],0);
+assert.equal(savedScene.weather,next.weather);
 assert(arenas[next.map]);
 assert.equal((await call("matches/" + next.id + "/replay")).map, next.map);
 assert.deepEqual(simulate(next.input, next.seed, true, undefined, next.map).events, next.events);

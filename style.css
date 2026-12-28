@@ -2669,3 +2669,23 @@ main .mapDeck button[aria-pressed=true] {border-color:#ffce71;color:#ffda87;back
  main .mapDeck button {grid-template-columns:1fr;gap:3px;text-align:center}
  .mapDeck span,.mapDeck small {padding:0;font-size:11px;white-space:normal}
 }
+main .petLink {display:flex;align-items:center;gap:10px;width:100%;margin:0 0 8px;padding:4px 14px;background:linear-gradient(110deg,#193739,#202038);border:1px solid #406c69;color:#abf1da;border-radius:10px}
+.petLink small {margin-left:auto}
+.petLink img,.pets canvas,.climate canvas {image-rendering:pixelated}
+.pets>div {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:14px}
+.pets p,.climate small {color:#c7c7de;font-size:13px}
+.pets>div button {margin:0;display:flex;gap:5px;flex-direction:column;align-items:center;background:radial-gradient(ellipse at 50% 35%,#46415d,#202038 74%);border:1px solid #48415f;padding:10px 3px}
+.pets>div button:disabled {opacity:1;cursor:default}
+.pets>div button:disabled small {color:#babace}
+.pets canvas {width:86px;max-width:90%}
+.pets small {font-size:12px;color:#ffe1a2}
+.pets>div button[aria-pressed=true],.climate button[aria-pressed=true]{background:#224548;color:#8cffe1;border-color:#74cab6}
+.climate {display:grid;grid-template-columns: minmax(240px,42%) 1fr;align-items:center;gap:16px;padding:12px;background:#14162a;border:1px solid #37354f;border-radius:12px}
+.climate canvas {width:100%;border-radius:6px}
+.climate span {display:block;color:#f9d492;margin:4px 0}
+.climate button {padding:6px 8px;border:1px solid transparent;margin:3px 4px 3px 0;font-size:13px}
+.climate small {display:block;margin-top:6px}
+@media(max-width:740px){.climate {grid-template-columns:1fr;gap:8px}.climate span {display:inline;margin-left:12px}.climate button{padding:5px;font-size:12px}}
+.climate>div>div {display:flex;gap:4px;flex-wrap:wrap;margin:7px 0}
+.climate>div>div button {margin:0;display:inline-flex;justify-content:center}
+@media(max-width:740px){.climate>div>div button{flex:1 0 auto}}
