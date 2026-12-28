@@ -1,3 +1,4 @@
+import { ShareCard } from "./ShareCard";
 import {statesAt,icons} from "./statusFx";
 import {specs,links,builds} from "./builds";
 import {skillFx} from "./skillFx";
@@ -601,7 +602,7 @@ function BattleStates({m, t, i}) {
   </div>;
 }
 
-function Stage({ suspended, m, open, copy, play, finish, next }) {
+function Stage({ suspended, m, open, play, finish, next }) {
   const ref = useRef(null),
     control = useRef<any>({ speed: 1, pause: false });
   const [t, tick] = state(0),
@@ -850,7 +851,7 @@ function Stage({ suspended, m, open, copy, play, finish, next }) {
           {tr("战报")}
         </button>
         {m.id && (
-          <button onClick={() => copy(location.origin + "/?match=" + m.id)}>
+          <button onClick={() => { if (wide) leaveWide(); open({ poster: m }); }}>
             <Link />
             {tr("分享")}
           </button>
@@ -2311,7 +2312,14 @@ function App() {
     (x) => !wins.includes(x.id) && x.id !== m.ids?.[1],
   );
   const next =
-    m.localRun && m.ids[0].startsWith("bot")
+    m.mode === "好友擂台 · 非排位"
+      ? { label: "好友擂台", run: () => {
+          const target = all.find(x => x.id === m.ids[1]);
+          if (!target || target.mine) return home();
+          const challenger = roster.find(x => x.id === m.ids[0]) ?? roster.find(x => x.id !== target.id);
+          if (challenger) open({duel:target.id, fighter:challenger.id});
+        } }
+      : m.localRun && m.ids[0].startsWith("bot")
       ? { label: "创建我的战士", run: () => go(3) }
       : m.localRun === key && m.ids?.[1]?.startsWith("bot")
         ? m.winner === 0
@@ -2347,6 +2355,7 @@ function App() {
       setAgents(await api("me"));
       setDrafts(await api("drafts"));
     }
+    return fighters;
   }
   effect(() => {
     window.onunhandledrejection = (e) => message(e.reason.message);
@@ -2368,10 +2377,30 @@ function App() {
         token = sessionStorage.getItem("user") || "";
         login(!!token);
       }
-      await refresh();
-      const id = new URLSearchParams(location.search).get("match");
+      const fighters = await refresh();
+      const params = new URLSearchParams(location.search);
+      const id = params.get("match");
+      const duel = params.get("duel");
+      if (fighters && duel && !id) {
+        const rival = [...bots, ...fighters].find(x => x.id === duel);
+        const owned = fighters.filter(x => x.mine);
+        const roster = (owned.length ? owned : bots).filter(x => x.id !== duel);
+        const arena = Number(params.get("map"));
+        if (!rival || rival.mine || !roster.length) {
+          message(rival?.mine ? "这是你自己的擂台" : "擂台已失效");
+          history.replaceState(null, "", "/");
+        } else {
+          setMap(Number.isInteger(arena) && arenas[arena] ? arena : 0);
+          open({ duel, fighter: roster[0].id });
+        }
+      }
       if (id) {
-        const replay = await api("matches/" + id + "/replay");
+        const replay = await api("matches/" + encodeURIComponent(id) + "/replay").catch(() => null);
+        if (!replay) {
+          message("回放已失效");
+          history.replaceState(null, "", "/");
+          return;
+        }
         if (new URLSearchParams(location.search).get("match") !== id) return;
         show(replay);
         setMap(replay.map ?? 0);
@@ -2398,7 +2427,7 @@ function App() {
       random: !opponent && !fighter.startsWith("bot"),
     });
   }
-  async function startFight(fighter: string, opponent: any, plan: string) {
+  async function startFight(fighter: string, opponent: any, plan: string, friendly = false) {
     unlock();
     const result = await api("matches", {
       map,
@@ -2406,13 +2435,14 @@ function App() {
       plan,
       fighter,
       opponent: opponent || undefined,
+      friendly: friendly || undefined,
       trialEffect: fighter.startsWith("bot") ? mods[fighter] : undefined,
       focus: fighter.startsWith("bot") ? focus : undefined,
     });
     show({
       ...result,
 
-      localRun:
+      localRun: friendly ? undefined :
         fighter + "@" + (fighter.startsWith("bot") ? 0 : result.versions[0]),
     });
     pick(result.ids);
@@ -2726,6 +2756,9 @@ function App() {
                         <span>{tr("每日任务")}<small>{dailyTasks(active.daily).filter(t => t.value >= t.goal).length} / 3</small></span>
                       </button>
                     )}
+                    <button className="friendLink" onClick={()=>open({ invite:active })}>
+                      <Link /><span>{tr("好友擂台")}<small>{tr("邀请好友")}</small></span>
+                    </button>
                     <button className="petLink" onClick={()=>open({petGallery:true})}>
                       <img width={36} height={36} alt="" src={companion(active.pet>=0?active.pet:0,0).toDataURL()}/>
                       <span>{tr("像素伙伴")}<small>{tr(pets[active.pet]?.name ?? "预览")}</small></span>
@@ -2752,11 +2785,10 @@ function App() {
             )}
             {m.mode !== "待出战" && (
               <Stage
-                suspended={dialog?.battle}
+                suspended={!!(dialog?.battle || dialog?.poster || dialog?.duel)}
                 key={m.id || "demo" + m.seed + ":" + m.map}
                 m={m}
                 open={open}
-                copy={copy}
                 finish={finish}
                 next={next}
                 play={() => play()}
@@ -3155,7 +3187,7 @@ function App() {
           <section
             role="dialog"
             aria-modal="true"
-            aria-label={tr(dialog.petGallery ? "像素伙伴" : dialog.patches ? "更新日志" : dialog.login ? "登录" : dialog.gallery ? "战士外观" : title[page])}
+            aria-label={tr(dialog.poster ? "战绩海报" : dialog.invite ? "挑战邀请卡" : dialog.duel ? "好友擂台" : dialog.petGallery ? "像素伙伴" : dialog.patches ? "更新日志" : dialog.login ? "登录" : dialog.gallery ? "战士外观" : title[page])}
             className={
               dialog.login ? "accountPanel" : dialog.f ? "dossier" : dialog.report ? "matchReview" : undefined
             }
@@ -3168,6 +3200,32 @@ function App() {
             >
               <X />
             </button>
+            {(dialog.invite || dialog.poster) && <ShareCard fighter={dialog.invite} match={dialog.poster} map={map} copy={copy} />}
+            {dialog.duel && <div className="modePick friendMatch">
+              <h2>{tr("好友擂台")}</h2>
+              <p>{tr(arenas[map].name)} · {tr("不计排位")}</p>
+              <div className="friendPair">
+                {[dialog.fighter,dialog.duel].map(id=>{
+                  const x=all.find(f=>f.id===id);
+                  return x && <div key={id}><WingedAvatar f={x.config} tier={x.outfit??-1} pet={x.pet??-1}/><strong>{fighterName(x.config,id)}</strong></div>
+                })}
+              </div>
+              <label>{tr("选择出战战士")}
+                <select value={dialog.fighter} onChange={e=>open({...dialog,fighter:e.target.value})}>
+                  {roster.filter(x=>x.id!==dialog.duel).map(x=><option key={x.id} value={x.id}>{fighterName(x.config,x.id)}</option>)}
+                </select>
+              </label>
+              <label>{tr("本场战术")}
+                <select value={plan} onChange={e=>setPlan(e.target.value)}>
+                  {Object.entries(plans).map(([k,v])=><option key={k} value={k}>{tr(v)}</option>)}
+                </select>
+              </label>
+              <button className="yellow" disabled={dialog.busy} onClick={async()=>{
+                open({...dialog,busy:true});
+                try { await startFight(dialog.fighter,dialog.duel,plan,true); }
+                catch(e){ open(dialog); message(e.message); }
+              }}><Swords/>{tr("接受挑战")}</button>
+            </div>}
             {dialog.petGallery && <PetGallery item={active} save={async pet=>{
               await api("fighters/"+active.id+"/pet",{pet});
               await refresh();

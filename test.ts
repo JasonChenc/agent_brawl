@@ -332,6 +332,14 @@ await call("fighters/" + a.fighter + "/versions", a.token, {
 });
 await approve("one", a.token);
 const before = await call("leaderboard");
+const guest = {fighter:"bot0",opponent:a.fighter};
+await call("matches","",guest,400);
+await call("matches","",{fighter:"bot0",friendly:true},400);
+const friendlyMatch = await call("matches","",{...guest,friendly:true,map:1});
+assert.equal(friendlyMatch.delta,0);
+assert.equal(friendlyMatch.mode,"好友擂台 · 非排位");
+assert.deepEqual(friendlyMatch.gained,[[],[]]);
+assert.equal((await call("matches/"+friendlyMatch.id+"/replay")).ids[1],a.fighter);
 await call(
   "matches",
   b.token,

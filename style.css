@@ -2913,3 +2913,24 @@ main .plaza article:hover,main .standings article:hover {background:#222640}
  .stage .finish {animation:awardReveal .26s ease-out both}
  @keyframes awardReveal {from{opacity:0;transform:translateY(9px)}}
 }
+
+/* Friend duel and share artwork */
+.duelCard img {display:block;width:min(100%,390px,53dvh);margin:16px auto;image-rendering:pixelated}
+.duelCard>div {display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:12px}
+.duelCard a {color:#ffe0a0;padding:10px;text-decoration:underline;text-underline-offset:4px}
+.duelCard input {width:100%;margin-top:10px}
+.friendMatch label {display:grid;gap:5px;margin:12px 0}
+.friendMatch select {width:100%;min-width:0}
+.friendPair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));text-align:center;background:#111429;padding:8px 0 14px;color:var(--gold)}
+.friendPair .wingPortrait,.friendPair canvas {width:100%;height:auto;max-width:220px;margin:auto}
+.friendPair>div:last-child canvas {transform:scaleX(-1)}
+.friendPair strong {display:block;overflow-wrap:anywhere}
+main .quickActions .friendLink svg {color:#8ddde8}
+@media(max-width:600px) {
+ main .loadout .quickActions:has(.friendLink){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;gap:6px}
+ main .loadout .quickActions:has(.friendLink)>button {flex-direction:row;min-height:54px;padding:4px;gap:6px}
+ main .loadout .quickActions:has(.friendLink)>button:only-child,main .loadout .quickActions .wingReward:nth-child(3){grid-column:1/-1}
+}
+.friendMatch.modePick button.yellow {background:#ffd069;color:#20182f;justify-content:center;font-size:17px;padding:12px}
+.friendMatch.modePick button.yellow:hover {background:#ffe29b}
+.friendMatch.modePick button.yellow svg {color:inherit;width:22px;height:22px}

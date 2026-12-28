@@ -1325,6 +1325,7 @@ post(
   {
     fighter: field,
     opponent: field,
+    friendly: { type: "boolean" },
     season: { type: "integer", minimum: 0, maximum: 3 },
     map: { type: "integer", minimum: 0, maximum: arenas.length - 1 },
     plan: { enum: Object.keys(plans) },
@@ -1364,6 +1365,8 @@ post(
       400,
     );
     const signal = b.signal === "weekly" ? weekly(Date.now()) : b.signal;
+    const friendly = b.friendly === true;
+    check(!friendly || (b.opponent && !signal), "请选择其他对手或登录", 400);
     const ranked = !!(a.owner && !b.opponent && pool.length && !signal);
     check(
       b.map === undefined || (Number.isInteger(b.map) && !!arenas[b.map]),
@@ -1385,7 +1388,7 @@ post(
               : "bot" + ((Number(a.id[3]) + 1 + randomInt(5)) % 6),
           );
     check(
-      other && a.id !== other.id && (a.owner || !other.owner),
+      other && a.id !== other.id && (a.owner || !other.owner || friendly),
       "请选择其他对手或登录",
       400,
     );
@@ -1431,7 +1434,7 @@ post(
             equip(f.versions.at(-1), i ? 0 : b.kit, i ? undefined : b.mix),
             i ? "" : b.trialEffect,
           ),
-          a.owner ? undefined : b.focus?.[i],
+          a.owner || (friendly && i) ? undefined : b.focus?.[i],
         ),
       ),
       seed = randomInt(4294967296);
@@ -1469,7 +1472,7 @@ post(
       winner: result.winner,
       at,
       gained: [[], []] as string[][],
-      mode: signal
+      mode: friendly ? "好友擂台 · 非排位" : signal
         ? "异象试炼 · " + omens[signal][0] + " · 非排位"
         : ranked
           ? "排位赛"
@@ -1501,6 +1504,7 @@ post(
       ].slice(0, 30);
     }
     if (
+      !friendly &&
       a.owner &&
       !other.owner &&
       result.winner === 0 &&

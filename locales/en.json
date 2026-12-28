@@ -943,5 +943,20 @@
   "返回账户": "Back to account",
   "返回登录": "Back to sign in",
   "老账号未绑定邮箱？": "Older account without an email?",
-  "仅限未绑定邮箱的老账号，使用后请登录并绑定邮箱。": "Only for accounts without a linked email. Sign in and link your email after resetting your password."
+  "仅限未绑定邮箱的老账号，使用后请登录并绑定邮箱。": "Only for accounts without a linked email. Sign in and link your email after resetting your password.",
+  "好友擂台": "Friend duel",
+  "好友擂台 · 非排位": "Friend duel · Unranked",
+  "邀请好友": "Invite",
+  "接受挑战": "Accept challenge",
+  "挑战邀请卡": "Challenge card",
+  "战绩海报": "Match poster",
+  "不计排位": "Unranked",
+  "扫码看回放": "Scan for replay",
+  "扫码应战": "Scan to fight",
+  "复制挑战链接": "Copy invite link",
+  "复制回放链接": "Copy replay link",
+  "保存图片": "Save image",
+  "回放已失效": "Replay unavailable",
+  "擂台已失效": "Challenge unavailable",
+  "这是你自己的擂台": "This is your own challenge"
 }

@@ -153,28 +153,57 @@ function plumage(t: number, frame: number) {
     c.save();
     c.scale(side, 1);
     if (t === 8) {
-      // Three independently swaying ribbons with stepped light falloff.
-      for (const [length, root, rise, bow, lag] of [
-        [30, -7, 24, 19, 0],
-        [34, 0, 13, 13, 0.45],
-        [31, 7, 4, 8, 0.9],
-      ]) {
-        for (let n = 0; n <= length; n++) {
-          const u = n / length,
-            x = 13 + n;
-          const y = round(
-            root -
-              rise * u -
-              bow * Math.sin(Math.PI * u) +
-              4 * u * Math.sin(phase - 2 * u + lag),
-          );
-          const w = round(3 * (1 - u ** 3));
-          r("#447cff42", x, y - w - 3, 1, 2 * w + 7);
-          r("#508bff9c", x, y - w - 1, 1, 2 * w + 3);
-          r("#81ecff", x, y - w, 1, 2 * w + 1);
-          if (w) r("#ffffff", x, y - w + 1, 1, 2 * w - 1);
-        }
+      // Draw the bloom first so overlapping halos never dim a ribbon core.
+      const ribbons = [
+        [48, 46, 12],
+        [55, 31, 11],
+        [52, 15, 9],
+      ];
+      for (const [width, tint] of [
+        [6, "#245fff35"],
+        [4, "#187dff62"],
+        [2, "#45cfff"],
+        [1, "#f4ffff"],
+      ] as const) {
+        ribbons.forEach(([span, height, curl], i) => {
+          const wave = phase - i * 0.38;
+          const end = span + 2 * Math.cos(wave);
+          let last = 0;
+          for (let x = 9; x <= end; x++) {
+            const u = (x - 9) / (end - 9);
+            const lift = Math.sin(u * Math.PI * 0.54) ** 2;
+            const y = round(
+              2 +
+                i * 2 -
+                height * lift +
+                curl * 0.48 * u ** 5 +
+                4 * u * Math.sin(wave - 2.5 * u),
+            );
+            if (x === 9) last = y;
+            const w = round(width * (1 - u ** 1.9));
+            c.globalAlpha = Math.min(1, (1 - u) * (width === 1 ? 4 : 3));
+            r(
+              tint,
+              x,
+              Math.min(last, y) - w,
+              1,
+              Math.abs(last - y) + 2 * w + 1,
+            );
+            last = y;
+          }
+        });
       }
+      c.globalAlpha = 1;
+      for (let j = 0; j < 8; j++) {
+        const u = ((frame + 29 * j) % 72) / 72;
+        c.globalAlpha = Math.sin(Math.PI * u);
+        star(
+          round(17 + 32 * u + 4 * Math.sin(j)),
+          round(9 - 42 * u + 9 * Math.cos(j * 5)),
+          j % 3 === 0 && u > 0.4 && u < 0.65 ? 1 : 0,
+        );
+      }
+      c.globalAlpha = 1;
     } else {
       fans[t].forEach(([end, h], j) => {
         const x = end + round(2 * Math.cos(phase - j * 0.22));

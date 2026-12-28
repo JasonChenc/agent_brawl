@@ -24,6 +24,24 @@ try {
   await localized.locator(".languagePicker").selectOption("zh-CN");
   await localized.getByText("立即试玩", { exact: true }).waitFor();
   await localized.close();
+  const guest = await browser.newPage({
+    locale: "zh-CN",
+    viewport: { width: 375, height: 812 },
+  });
+  guest.setDefaultTimeout(6000);
+  await guest.goto(base);
+  await guest.locator(".friendLink").click();
+  await guest.locator(".duelCard img").waitFor();
+  await guest.goto(base + "/?duel=bot0&map=1");
+  await guest.getByText("接受挑战").click();
+  await guest.getByText("分享", { exact: true }).click();
+  await guest.locator(".duelCard img").waitFor();
+  assert.match(guest.url(), /[?]match=/);
+  assert(await guest.evaluate(() => document.body.scrollWidth <= innerWidth));
+  await guest.reload();
+  await guest.locator(".controls").waitFor();
+  assert.match(await guest.locator(".heading").innerText(), /好友擂台/);
+  await guest.close();
   const users = [];
   async function pickSkills(p) {
     const publish = p.getByRole("button", { name: "确认发布", exact: true });

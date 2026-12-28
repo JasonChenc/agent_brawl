@@ -1,0 +1,156 @@
+import React, { useEffect, useState } from "react";
+import QRCode from "qrcode";
+import { tr, language } from "./i18n";
+import { skyline } from "./skyline";
+import { fighterCycle } from "./pixel";
+import { rankArt } from "./rankArt";
+import { arenas } from "./maps";
+import { companion } from "./companion";
+
+function name(f) {
+  return /^bot[0-5]$/.test(f.id) ? tr(f.config.name) : f.config.name;
+}
+
+async function render(players, match, map, url) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 960;
+  canvas.height = 1080;
+  const c = canvas.getContext("2d")!;
+  c.imageSmoothingEnabled = false;
+  const bg = new Image();
+  bg.src = skyline();
+  await bg.decode();
+  c.fillStyle = "#15162d";
+  c.fillRect(0, 0, 960, 1080);
+  c.drawImage(bg, 0, 125, 960, 372);
+  const gold = "#ffcf72",
+    white = "#fff5df",
+    mist = "#bacefa";
+  function label(text, x, y, size, color = white, width = 860) {
+    c.textAlign = "center";
+    c.font = "900 " + size + "px system-ui,sans-serif";
+    c.fillStyle = "#161029";
+    c.fillText(text, x, y + 5, width);
+    c.fillStyle = color;
+    c.fillText(text, x, y, width);
+  }
+  label("PIX BRAWL", 480, 88, 64, gold);
+  players.forEach((f, i) => {
+    const x = match ? 240 + i * 480 : 480;
+    c.save();
+    c.translate(x, 350);
+    c.scale(i ? -4 : 4, 4);
+    rankArt(c, f.outfit ?? -1, 0.4);
+    c.drawImage(fighterCycle(f.config)(12), -36, -34);
+    if (f.pet >= 0) c.drawImage(companion(f.pet, 12), -56, 3, 32, 32);
+    c.restore();
+    label(name(f), x, 575, 52, white, match ? 405 : 820);
+  });
+  if (match) label("VS", 480, 373, 64, gold);
+  label(
+    match
+      ? match.winner < 0
+        ? tr("平局")
+        : name(players[match.winner]) + tr(" 获胜")
+      : tr("好友擂台"),
+    480,
+    688,
+    70,
+    gold,
+  );
+  label(
+    tr(arenas[map].name) +
+      "   /   " +
+      (match ? (match.t / 30).toFixed(1) + "s" : tr("不计排位")),
+    480,
+    760,
+    36,
+    mist,
+  );
+  c.fillStyle = gold;
+  c.fillRect(56, 815, 848, 5);
+  label(tr(match ? "扫码看回放" : "扫码应战"), 345, 939, 48, white, 510);
+  label(location.host, 345, 1004, 34, mist, 510);
+  const { size, data } = QRCode.create(url).modules;
+  const scale = Math.floor(224 / (size + 8)),
+    side = scale * (size + 8),
+    x = 792 - Math.floor(side / 2),
+    y = 949 - Math.floor(side / 2);
+  c.fillStyle = "white";
+  c.fillRect(x, y, side, side);
+  c.fillStyle = "#101025";
+  data.forEach((v, i) => {
+    if (v)
+      c.fillRect(
+        x + (4 + (i % size)) * scale,
+        y + (4 + Math.floor(i / size)) * scale,
+        scale,
+        scale,
+      );
+  });
+  return canvas.toDataURL();
+}
+
+export function ShareCard({ fighter, match, map, copy }) {
+  const [image, setImage] = useState(""),
+    [failed, fail] = useState(false);
+  const url = new URL("/", location.origin);
+  if (match) url.searchParams.set("match", match.id);
+  else {
+    url.searchParams.set("duel", fighter.id);
+    url.searchParams.set("map", String(map));
+  }
+  const href = url.href;
+  const title = tr(match ? "战绩海报" : "挑战邀请卡");
+  useEffect(() => {
+    let live = true;
+    const players = match
+      ? match.input.map((config, i) => ({
+          config,
+          id: match.ids[i],
+          outfit: match.outfits?.[i],
+          pet: match.pets?.[i],
+        }))
+      : [fighter];
+    render(players, match, match?.map ?? map, href)
+      .then((src) => {
+        if (live) setImage(src);
+      })
+      .catch(() => {
+        if (live) fail(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, [fighter, match, map, href, language]);
+  return (
+    <div className="duelCard">
+      <h2>{title}</h2>
+      {image && <img src={image} alt={title} />}
+      <div>
+        <button
+          className="yellow"
+          onClick={() => copy(href).catch(() => fail(true))}
+        >
+          {tr(match ? "复制回放链接" : "复制挑战链接")}
+        </button>
+        {image && (
+          <a
+            download={match ? "PixBrawl-result.png" : "PixBrawl-duel.png"}
+            href={image}
+          >
+            {tr("保存图片")}
+          </a>
+        )}
+      </div>
+      {failed && (
+        <input
+          aria-label={title}
+          readOnly
+          value={href}
+          onFocus={(e) => e.target.select()}
+        />
+      )}
+    </div>
+  );
+}
