@@ -135,7 +135,7 @@ assert.equal(triggers.size, 4);
 const text = (await app.inject("/skill.md")).body;
 const catalog = await call("catalog");
 assert.equal(Object.keys(catalog.delivery).length, 6);
-assert.equal(Object.keys(catalog.effect).length, 6);
+assert.equal(Object.keys(catalog.effect).length, 15);
 for (let i = 0; i < 6; i++)
   for (const trialEffect of Object.keys(catalog.effect)) {
     const m = await call("matches", "", {
@@ -146,7 +146,7 @@ for (let i = 0; i < 6; i++)
     assert.equal(m.input[0].skills[0].effect, trialEffect);
     assert.deepEqual(m.input[0].skills.slice(1), presets[i].skills.slice(1));
   }
-await call("matches", "", { fighter: "bot0", trialEffect: "silence" }, 400);
+await call("matches", "", { fighter: "bot0", trialEffect: "unknown" }, 400);
 const sample = JSON.parse(text.split("```json")[1].split("```")[0]);
 await call(
   "fighters/validate",

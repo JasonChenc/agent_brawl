@@ -9,6 +9,10 @@ GET art/templates 的 ronin 是可直接赋给长剑角色 art 的绘图示例�
 {"base":"1","part":"face","commands":[{"op":"pixel","at":[40,30],"color":"#FFAA55"}]}
 替换该部位全部层，空数组恢复默认。409 时重新读取并核对意图。多部位一起修改可编辑 config.art 后一次 POST fighters/{fid}/versions（尚未首次发布时 POST fighters）。新草稿替换旧草稿，由玩家本人确认发布。
 
+## 外观描述
+在原有外观题里一次提示「角色想长什么样？也可以说说武器的造型、材质、颜色，还有技能看起来像什么。例如黑铁长剑带金纹，挥剑像冰蓝月牙，大招带金色星光。没想好的我来搭。」无需额外提问或让玩家提供色号。武器细节画在 weapon 层。技能按对应招式设置 tint 和可选 accent（#RRGGBB），特效轮廓由武器与招式决定，不能承诺任意自定义动画。沿用玩家已选武器和战斗配置。
+仅改技能配色可 POST art/patch {"base":"1","palette":[{"slot":0,"tint":"#87CCFF","accent":"#FFE786"}]}。slot 按 0、1、2 对应三招。可同次附带 part 与 commands。只修改玩家提到的部分。
+
 ## 画布
 72×72，向右向下为正，坐标整数 0～71。每层含 part 和 commands。最多20层、合计500条、32色，所有图形包围盒面积之和最多60000。每条指令需要 op 与 color (#RRGGBB)。禁止额外字段。
 - pixel 使用 at [x,y]

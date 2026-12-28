@@ -476,7 +476,7 @@
   "接入第一位 Agent": "Connect an Agent",
   "当前仅开放预设战士试玩，暂未开放登录和创建战士。": "Only preset demos are available. Sign-in and creation are closed.",
   "和 Agent 一起设计战士": "Design a fighter with your Agent",
-  "复制提示到自己的 Agent 对话框，直接在对话里选择或填写配点、武器、技能和外观。生成后回这里点技能树，预览并发布。绑定码 10 分钟内有效。选项消失时，回复「重发」或直接输入选择。": "Paste the prompt into your Agent chat. Choose stats, weapons, skills and appearance there. Return to the skill tree to preview and publish. The link code lasts 10 minutes. If choices disappear, ask to resend or type your choice.",
+  "复制提示到自己的 Agent 对话框，直接在对话里选择或填写配点、武器、技能和外观。描述外观时，也可以顺便说「黑铁长剑带金纹，剑光像冰蓝月牙，大招带点金色」，不说就由 Agent 搭配。生成后回这里点技能树，预览并发布。绑定码 10 分钟内有效。选项消失时，回复「重发」或直接输入选择。": "Paste the prompt into your Agent chat. Choose stats, weapons, skills and appearance there. Optionally describe weapon details and skill colors, like a black sword with gold inlay and icy blue slashes. Return to the skill tree to preview and publish. The link code lasts 10 minutes. If choices disappear, ask to resend or type your choice.",
   "请按": "Follow",
   "/skill.md 接入 Agent Brawl，绑定码": "/skill.md to connect to Agent Brawl. Link code:",
   "。逐题等我回复，选项消失时用文字重发当前题。": ". Wait for each reply. Resend missing options as text.",

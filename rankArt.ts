@@ -1,4 +1,4 @@
-import { lightWings } from "./pixel";
+import { sheet } from "./pixel";
 export const regalia = [
   "铁星余烬",
   "熔铜印",
@@ -21,78 +21,229 @@ export const tones = [
   "#ffcd54",
   "#70beff",
 ];
+
+// Endpoints in fighter pixels, ordered from the lowest feather to the leading edge.
+const fans = [
+  [[30, -5]],
+  [
+    [33, 2],
+    [37, -17],
+  ],
+  [
+    [35, 4],
+    [42, -12],
+    [38, -28],
+  ],
+  [
+    [32, 12],
+    [43, -2],
+    [48, -22],
+    [39, -36],
+  ],
+  [
+    [31, 17],
+    [43, 6],
+    [51, -11],
+    [49, -28],
+    [39, -41],
+  ],
+  [
+    [34, 18],
+    [44, 4],
+    [55, -16],
+    [45, -25],
+    [48, -45],
+  ],
+  [
+    [37, 15],
+    [50, 2],
+    [55, -18],
+    [49, -33],
+    [38, -48],
+  ],
+  [
+    [33, 21],
+    [46, 10],
+    [54, -6],
+    [58, -25],
+    [50, -38],
+    [39, -50],
+  ],
+];
+const shades = [
+  ["#363958", "#60688e"],
+  ["#672f44", "#bb5431"],
+  ["#384477", "#788ace"],
+  ["#8a2735", "#ed631c"],
+  ["#124167", "#008f9d"],
+  ["#263285", "#2261dc"],
+  ["#442080", "#9241d9"],
+  ["#741a39", "#f64121"],
+  ["#122989", "#186bff"],
+];
+const cache = new Map<number, HTMLCanvasElement>();
 export function rankArt(c: CanvasRenderingContext2D, t: number, time: number) {
-  if (t === 8) return lightWings(c, time * 30);
-  const tone = tones[t];
+  if (!shades[t]) return;
+  const frame = Math.floor(time * 30) % 72;
+  const key = 72 * t + frame;
+  if (!cache.has(key)) cache.set(key, plumage(t, frame));
   c.save();
-  c.strokeStyle = c.shadowColor = c.fillStyle = tone;
-  c.shadowBlur = 6;
-  c.lineWidth = 1.3;
-  c.beginPath();
-  c.ellipse(0, 42, 35 + t * 3, 6, 0, 0, Math.PI * 2);
-  c.stroke();
-  if (t >= 6) {
-    c.save();
-    c.translate(0, -15);
-    c.rotate(time * 0.3);
-    for (const radius of [48, 53]) {
-      c.beginPath();
-      c.arc(0, 0, radius, 0, Math.PI * 2);
-      c.stroke();
+  c.imageSmoothingEnabled = false;
+  c.drawImage(cache.get(key)!, -64, -66);
+  c.restore();
+}
+
+function plumage(t: number, frame: number) {
+  const { c, rect: r, poly: p } = sheet(128, 112);
+  c.translate(64, 66);
+  const [dark, mid] = shades[t],
+    light = tones[t],
+    ink = "#18152f",
+    white = "#fffbea";
+  const phase = (frame * Math.PI) / 36;
+  const round = Math.round;
+  function star(x: number, y: number, size: number) {
+    r(light, x - size, y, size * 2 + 1, 1);
+    r(light, x, y - size, 1, size * 2 + 1);
+    r(white, x, y);
+  }
+  // Ground ornaments belong to ranked sets only. Keep the boot line at y=31.
+  if (t >= 4 && t <= 7) {
+    const radius = 27 + 2 * (t - 4);
+    for (let layer = 0; layer < (t >= 6 ? 2 : 1); layer++) {
+      const rx = radius - layer * 6,
+        ry = 7 - layer * 2;
+      for (let k = 0; k < 240; k++) {
+        const a = (k * Math.PI) / 120;
+        const step = (k + round((frame * 240) / 72)) % 60;
+        if (layer && step > 34) continue;
+        const x = round(rx * Math.cos(a)),
+          y = 31 + round(ry * Math.sin(a));
+        r(dark, x, y + 1, 1, 2);
+        r(step < 6 ? white : layer || step > 42 ? mid : light, x, y);
+      }
     }
-    for (let i = 0; i < 24; i++) {
-      c.rotate(Math.PI / 12);
-      c.fillRect(49, -1, i % 3 ? 3 : 10, 2);
+    for (let i = 0; i < (t === 4 ? 2 : 4); i++) {
+      const a = phase + (i * Math.PI) / (t === 4 ? 1 : 2);
+      const x = round(radius * Math.cos(a)),
+        y = 31 + round(7 * Math.sin(a));
+      star(x, y, t === 7 ? 3 : 2);
+    }
+    if (t === 7)
+      for (const side of [-1, 1]) {
+        const x = side * (radius + 4);
+        p(mid, x - 4, 31, x, 26, x + 4, 31, x, 36);
+        star(x, 31, 2);
+      }
+  }
+  if (t === 6 || t === 7) {
+    for (let i = 0; i < 240; i++) {
+      const a = (i * Math.PI) / 120;
+      const x = round(36 * Math.cos(a)),
+        y = round(36 * Math.sin(a)) - 14;
+      r(dark, x - 1, y - 1, 3, 3);
+      r(i % 6 ? light : white, x, y);
+    }
+    for (let i = 0; i < 8; i++) {
+      const a = phase / 4 + (i * Math.PI) / 4;
+      star(round(36 * Math.cos(a)), round(36 * Math.sin(a)) - 14, 2);
+    }
+  }
+  for (const side of [-1, 1]) {
+    c.save();
+    c.scale(side, 1);
+    if (t === 8) {
+      // Three tall arcs and two low streams, with stepped bands of blue light.
+      for (let j = 0; j < 5; j++) {
+        const low = j < 2,
+          end = [43, 46, 42, 37, 33][j];
+        const height = [11, 21, 31, 37, 43][j] + 3 * Math.sin(phase - j * 0.24);
+        for (let x = 9; x <= end; x++) {
+          const u = (x - 9) / (end - 9);
+          const y = round(
+            (low ? 10 : 3) * (1 - u) -
+              height * u * u * (3 - 2 * u) +
+              (low ? 8 : 5) * Math.sin(Math.PI * u) +
+              9 * Math.pow(u, 9),
+          );
+          const w = round(3 * Math.sin(Math.PI * u));
+          r(dark, x, y - w - 1, 1, 2 * w + 4);
+          r(mid, x, y - w, 1, 2 * w + 2);
+          r("#52dfff", x, y - 1, 1, 3);
+          r("#efffff", x, y, 1, 1);
+          if (x === end - 3) star(x, y - 4, 1);
+        }
+      }
+    } else {
+      fans[t].forEach(([end, h], j) => {
+        const x = end + round(2 * Math.cos(phase - j * 0.22));
+        const y = h + round((2 + t * 0.35) * Math.sin(phase - j * 0.22));
+        const bend = h > 0 ? -2 : t === 5 ? 0 : 4;
+        const mx = round(x * 0.68),
+          my = round(y * 0.6) + bend;
+        if (h > 0) {
+          p(ink, 10, 1, mx, my - 6, x + 2, y, mx + 2, my + 8, 10, 13);
+          p(mid, 12, 3, mx, my - 4, x, y, mx + 2, my + 6, 11, 11);
+          p(light, 13, 5, mx, my - 4, x, y, mx, my, 15, 8);
+          p(white, mx, my - 4, x, y, mx + 2, my - 1);
+          return;
+        }
+        const w = t === 5 ? 5 : 7;
+        p(
+          ink,
+          8,
+          7,
+          mx - 5,
+          my - w,
+          x + 2,
+          y - 2,
+          x - 3,
+          y + 10,
+          mx + 3,
+          my + w,
+          11,
+          14,
+        );
+        p(
+          dark,
+          10,
+          7,
+          mx - 4,
+          my - w + 1,
+          x,
+          y,
+          x - 4,
+          y + 9,
+          mx + 2,
+          my + w - 1,
+          11,
+          12,
+        );
+        p(mid, 11, 6, mx - 3, my - w + 2, x, y, mx + 2, my + 3, 14, 11);
+        p(light, 12, 6, mx - 3, my - w + 2, x, y, mx, my, 19, 7);
+        p(white, mx - 3, my - w + 2, x, y, mx, my - w + 4);
+        if (t >= 3) p(light, 15, 8, mx + 1, my + 3, mx - 3, my + 6, 19, 10);
+      });
+      const y = round(2 * Math.sin(phase));
+      p(ink, 13, y, 24, y - 10, 31, y - 6, 27, y + 4, 16, y + 10);
+      p(light, 14, y, 24, y - 8, 29, y - 5, 26, y + 3, 16, y + 8);
+      p(mid, 16, y, 24, y - 5, 26, y - 4, 24, y + 2, 16, y + 7);
+      star(24, y - 3, 1);
+    }
+    for (let j = 0; j < 3 + t; j++) {
+      const u = ((frame + 23 * j) % 72) / 72;
+      const x = round(20 + ((j * 17) % (10 + t * 3)) + 4 * Math.sin(phase + j));
+      const y = round(20 - u * (38 + t * 5));
+      if (u > 0.08 && u < 0.92) star(x, y, u > 0.36 && u < 0.58 ? 1 : 0);
     }
     c.restore();
-  }
-  for (const sign of [-1, 1]) {
-    c.save();
-    c.scale(sign, 1);
-    for (let j = 0; j < t - 1; j++) {
-      const x = 35 + t * 6 + Math.sin(j * 0.9) * 10 - j * 2;
-      const y = -10 - t * 9 + j * 17 + Math.sin(time * 2 + j * 0.45) * 4;
-      const gradient = c.createLinearGradient(14, 0, x, y);
-      gradient.addColorStop(0, "#191734");
-      gradient.addColorStop(0.55, t === 7 ? "#ff4926" : tone);
-      gradient.addColorStop(1, "#fff");
-      c.fillStyle = gradient;
-      c.beginPath();
-      c.moveTo(7, 9);
-      c.quadraticCurveTo(x * 0.75, y * 0.3 + 10, x, y);
-      c.lineTo(x * 0.62, y * 0.56 - 5);
-      c.lineTo(x * 0.7, y * 0.65 - 8);
-      c.closePath();
-      c.fill();
-      c.stroke();
-    }
-    c.restore();
-  }
-  for (let j = 0; j < 5 + t * 5; j++) {
-    const a = (j * 0.618 + time * 0.27) % 1;
-    c.globalAlpha = Math.sin(a * Math.PI);
-    c.fillRect(
-      Math.sin(17 * j + a) * (34 + t * 7),
-      40 - a * (48 + t * 10),
-      2,
-      2,
-    );
   }
   if (t === 7) {
-    c.globalAlpha = 1;
-    c.fillStyle = "#ffda61";
-    c.beginPath();
-    c.moveTo(-15, -58);
-    c.lineTo(-20, -75);
-    c.lineTo(-8, -66);
-    c.lineTo(0, -82);
-    c.lineTo(8, -66);
-    c.lineTo(20, -75);
-    c.lineTo(15, -58);
-    c.closePath();
-    c.fill();
-    c.fillStyle = "#ff4621";
-    c.fillRect(-3, -68, 6, 7);
+    p(ink, -11, -40, -14, -55, -6, -49, 0, -61, 6, -49, 14, -55, 11, -40);
+    p(light, -10, -41, -12, -52, -5, -47, 0, -58, 5, -47, 12, -52, 10, -41);
+    r(mid, -9, -44, 19, 2);
+    p(dark, -4, -48, 0, -54, 4, -48, 0, -43);
+    star(0, -49, 1);
   }
-  c.restore();
+  return c.canvas;
 }

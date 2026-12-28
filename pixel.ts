@@ -32,78 +32,6 @@ export function sheet(width: number, height: number) {
   }
   return { c, rect, poly };
 }
-// Cache a breathing cycle shared by the arena and the lobby.
-const wingFrames: HTMLCanvasElement[] = [];
-export function lightWings(c: CanvasRenderingContext2D, time: number) {
-  const frame = Math.floor(time / 2) % 36;
-  if (!wingFrames[frame]) {
-    const { c: g } = sheet(400, 220);
-    g.translate(200, 166);
-    g.scale(2, 2);
-    const phase = (frame * Math.PI) / 18;
-    for (const side of [-1, 1]) {
-      g.save();
-      g.scale(side, 1);
-      const lift = 5 * Math.sin(phase);
-      for (let i = 0; i < 5; i++) {
-        const low = i > 2,
-          h = low ? 23 + (i - 3) * 15 : 56 + i * 8 + lift;
-        const y = low ? 12 : 0;
-        const x = low ? 94 : 83 - i * 6;
-        const bend = Math.sin(phase + i) * 4;
-        g.beginPath();
-        g.moveTo(6, 1);
-        g.bezierCurveTo(
-          43,
-          y + 6 + i,
-          39 + bend,
-          low ? 14 : -h * 0.72,
-          57 + bend,
-          -h * 0.77,
-        );
-        g.bezierCurveTo(66, -h, x - 9, -h - 3, x, -h + 13);
-        for (const [width, tint, alpha] of [
-          [11, "#1660ff", 0.32],
-          [5, "#279bff", 0.65],
-          [1.6, "#d3fbff", 1],
-        ] as const) {
-          const grad = g.createLinearGradient(10, 0, x, -h * 0.5);
-          grad.addColorStop(0, "#ffffff");
-          grad.addColorStop(0.37, tint);
-          grad.addColorStop(0.74, tint + "85");
-          grad.addColorStop(1, tint + "00");
-          g.strokeStyle = grad;
-          g.globalAlpha = alpha;
-          g.shadowColor = "#178aff";
-          g.shadowBlur = width * 2;
-          g.lineWidth = width;
-          g.stroke();
-        }
-      }
-      g.shadowBlur = 0;
-      const glow = g.createRadialGradient(26, 0, 0, 26, 0, 24);
-      glow.addColorStop(0, "white");
-      glow.addColorStop(0.36, "#85edffda");
-      glow.addColorStop(1, "#007aff00");
-      g.fillStyle = glow;
-      g.fillRect(2, -24, 48, 48);
-      g.fillStyle = "#dcffff";
-      for (let j = 0; j < 19; j++) {
-        const u = ((frame + j * 13) % 36) / 36;
-        g.globalAlpha = Math.sin(u * Math.PI);
-        g.fillRect(
-          21 + u * 56 + Math.sin(j * 7) * 10,
-          6 - u * 52 + Math.cos(j * 4) * 17,
-          1,
-          1.4,
-        );
-      }
-      g.restore();
-    }
-    wingFrames[frame] = g.canvas;
-  }
-  c.drawImage(wingFrames[frame], -100, -83, 200, 110);
-}
 export function aura(
   c: CanvasRenderingContext2D,
   tint: string,
@@ -140,6 +68,13 @@ export function sprite(
   f: any,
   pose = 0,
   part: "full" | "body" | "weapon" = "full",
+  motion?: {
+    rise: number;
+    flutter: number;
+    grip: number;
+    stride: number;
+    lift: number;
+  },
 ) {
   const base = sheet(72, 72);
   const { c, rect: r, poly: p } = base;
@@ -211,12 +146,12 @@ export function sprite(
     "#c6ffc1",
     "#ffdcf7",
   ][f.color];
-  const run = pose === 1 ? 5 : pose === 2 ? -4 : 0,
+  const run = motion?.stride ?? (pose === 1 ? 5 : pose === 2 ? -4 : 0),
     attack = pose === 3 ? -1 : pose === 4 ? 1 : 0;
   c.save();
   c.translate(attack * 2, run ? 1 : 0);
   // trailing fabric, pinions and propulsion pack
-  const wave = run + attack * 3;
+  const wave = motion?.flutter ?? run + attack * 3;
   if (has("back")) layer("back", 0, Math.round(wave / 3));
   else if (!f.back) {
     p(
@@ -258,7 +193,9 @@ export function sprite(
   c.restore();
   for (const sign of [1, -1]) {
     const x = 32 + sign * 8 + sign * run,
-      y = 57 - (run * sign > 0 ? 4 : 0);
+      y =
+        57 -
+        (motion ? Math.max(0, motion.lift * sign) : run * sign > 0 ? 4 : 0);
     p(
       k,
       32,
@@ -285,7 +222,7 @@ export function sprite(
     if (f.boots === 2) r(w, x, y - 1, 2, 6);
     layer("boots", x - 32, y - 57);
   }
-  c.translate(attack * 3, run ? 1 : pose === 3 ? 3 : 0);
+  c.translate(attack * 3, motion?.rise ?? (run ? 1 : pose === 3 ? 3 : 0));
   p(
     k,
     22,
@@ -446,7 +383,7 @@ export function sprite(
     c.resetTransform();
     c.clearRect(0, 0, 72, 72);
     c.translate(36, 36);
-  } else c.translate(46 + attack * 5, 43 - attack * 2);
+  } else c.translate(46 + attack * 5, 43 - attack * 2 + (motion?.grip ?? 0));
   c.shadowColor = colors[f.color];
   c.shadowBlur = 4;
   if (has("weapon")) {
@@ -548,4 +485,30 @@ export function sprite(
   r(s, -4, -3, 8, 5);
   r(light, -2, -3, 5, 2);
   return c.canvas;
+}
+
+// Keep the boots planted at rest. Sample motion on the same clock as replay.
+export function fighterCycle(f: any) {
+  const frames = new Map<number, HTMLCanvasElement>();
+  return (tick: number, running = false) => {
+    const period = running ? 12 : 72;
+    const frame = Math.floor(tick) % period;
+    const key = frame + (running ? 72 : 0);
+    if (!frames.has(key)) {
+      const a = (frame * 2 * Math.PI) / period;
+      const wave = (phase: number, size: number) =>
+        Math.round(Math.sin(phase) * size);
+      frames.set(
+        key,
+        sprite(f, 0, "full", {
+          rise: running ? wave(2 * a + Math.PI / 2, 1) : wave(a, 1.6),
+          flutter: running ? wave(a - 0.6, 4) : wave(a - 0.9, 3),
+          grip: wave(a + 1.2, 1),
+          stride: running ? wave(a, 5) : 0,
+          lift: running ? wave(a + Math.PI / 2, 5) : 0,
+        }),
+      );
+    }
+    return frames.get(key)!;
+  };
 }

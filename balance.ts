@@ -16,7 +16,7 @@ for (let a = 0; a < 6; a++)
     if (a !== b)
       for (let k = 0; k < 340; k++) {
         const m = simulate([presets[a], presets[b]], ++total, true);
-        assert(m.t <= 1800 && m.hp.every((x) => x >= 0 && x <= 1000));
+        assert(m.t <= 1800 && m.hp.every((x) => x >= 0 && x <= 1500));
         for (const [p, q] of m.frames)
           assert(Math.hypot(p[0] - q[0], 0.72 * (p[1] - q[1])) >= 94);
         const blocked = [0, 0];

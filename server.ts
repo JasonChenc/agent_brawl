@@ -702,6 +702,7 @@ post(
   "art/patch",
   {
     base: field,
+    palette:{type:"array",minItems:1,maxItems:3,items:{type:"object",additionalProperties:false,required:["slot"],properties:{slot:{type:"integer",minimum:0,maximum:2},tint:schema.properties.skills.items.properties.tint,accent:schema.properties.skills.items.properties.accent}}},
     part: { enum: parts },
     commands: {
       ...artSchema.properties.layers.items.properties.commands,
@@ -724,22 +725,30 @@ post(
       409,
     );
     check(
-      parts.includes(b.part) && Array.isArray(b.commands),
+      (b.palette?.length && b.part===undefined && b.commands===undefined) || (parts.includes(b.part) && Array.isArray(b.commands)),
       "需要部件与指令数组",
       400,
     );
     const layers = (current.config.art?.layers ?? []).filter(
       (l) => l.part !== b.part,
     );
-    if (b.commands.length) layers.push({ part: b.part, commands: b.commands });
+    if (b.commands?.length) layers.push({ part: b.part, commands: b.commands });
     const config = { ...current.config };
+    if(b.palette){
+      config.skills=config.skills.map((skill,i)=>{
+        const update=b.palette.find(v=>v.slot===i);
+        if(!update)return skill;
+        const {slot,...colors}=update;
+        return {...skill,...colors};
+      });
+    }
     if (layers.length) config.art = { layers };
     else delete config.art;
     return stage(agent, config, current.fid);
   },
 );
 get("rules", () => ({
-  hp: 1000,
+  hp: 1500,
   points: 80,
   max: [80, 80, 80, 80, 80, 80],
   focuses,
@@ -1141,6 +1150,7 @@ post(
       maxItems: 3,
       items: { enum: Object.keys(baseDelivery) },
     },
+    spec:{type:"integer",minimum:0,maximum:2},
     branches: {
       type: "array",
       minItems: 3,
@@ -1199,7 +1209,7 @@ post(
         config = { ...config, guardStyle: b.guardStyle };
       }
       if (b.rules !== undefined) config = { ...config, rules: b.rules };
-      config = develop(config, b.branches);
+      config = develop({...config,spec:b.spec??config.spec??0}, b.branches);
       validate(config);
     }
     delete a.draft;

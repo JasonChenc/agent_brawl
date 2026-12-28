@@ -28,8 +28,11 @@ try {
   async function pickSkills(p) {
     const publish = p.getByRole("button", { name: "确认发布", exact: true });
     assert(await publish.isDisabled());
-    assert.equal(await p.locator(".branches > div").count(), 2);
-    assert.equal(await p.locator(".branches button").count(), 6);
+    await p.locator(".kitRow button").first().click();
+    assert.equal(await p.locator(".comboHints [data-ready=true]").count(),1);
+    assert(await publish.isEnabled());
+    assert.equal(await p.locator(".branches > div").count(), 5);
+    assert.equal(await p.locator(".branches button").count(), 15);
     for (const [i, name] of ["重击", "定身", "击退"].entries()) {
       await p.locator(".treeTabs button").nth(i).click();
       await p
@@ -194,7 +197,7 @@ try {
         a.token,
       );
       await p.keyboard.press("Escape");
-      await p.locator("section button").first().click();
+      await p.locator("[role=dialog]").waitFor({state:"hidden"});
       await p.getByText("接入 Agent", { exact: true }).click();
       await pickSkills(p);
       await p
@@ -323,7 +326,7 @@ try {
   }
   await a.p.setViewportSize({width:1280,height:720});
   await card.getByText(/苍穹光翼/).last().click();
-  assert.equal(await card.locator(".botChecklist span").count(),6);
+  assert.equal(await card.locator(".botChecklist button").count(),6);
   await a.p.getByText(/荣耀殿堂/).click();
   await card.getByText("只看已获得").click();
   assert.equal(await card.locator(".locked").count(),0);

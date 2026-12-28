@@ -15,7 +15,7 @@ function Motion({ make, w, h, label, sceneKey }) {
     const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
     function draw(now) {
       if (!calm) raf = requestAnimationFrame(draw);
-      if (now - last < 65) return;
+      if (now - last < 40) return;
       last = now;
       ctx.clearRect(0, 0, w, h);
       ctx.drawImage(frame(now * 0.03), 0, 0);
@@ -81,8 +81,8 @@ export function PetGallery({ item, save }) {
             }}
           >
             <Motion
-              w={32}
-              h={32}
+              w={64}
+              h={64}
               label={tr(pet.name)}
               sceneKey={i}
               make={() => (t) => companion(i, t)}

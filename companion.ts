@@ -1,84 +1,241 @@
 import { sheet } from "./pixel";
+
 const frames = new Map<number, HTMLCanvasElement>();
 export function companion(id: number, time: number) {
-  const frame = Math.floor(time / 4) % 32,
-    key = id * 32 + frame;
+  const f = Math.floor(time * 0.6) % 96,
+    key = id * 96 + f;
   if (frames.has(key)) return frames.get(key)!;
-  const { c, rect: r, poly: p } = sheet(32, 32);
-  const [fur, shade, cream, accent] = [
-      ["#ffc95e", "#dc7530", "#fff2cb", "#47cbd1"],
-      ["#d6fff0", "#60c7ac", "#ffffff", "#68da65"],
-      ["#ff8550", "#c44533", "#fff5d9", "#ffe476"],
-      ["#ac8eff", "#7251d7", "#efe9ff", "#86fff7"],
+  const { c, rect: r, poly: p } = sheet(64, 64);
+  const [fur, shade, cream, accent, shine] = [
+      ["#ffca73", "#ed8945", "#fff3cf", "#37cabc", "#ffde7c"],
+      ["#e0fff3", "#5cb7ad", "#fffef5", "#84d946", "#eaffef"],
+      ["#ff935b", "#bd4128", "#fff3d8", "#ffc44c", "#ffa95c"],
+      ["#b699ff", "#6546ba", "#eee5ff", "#6df8ea", "#cabaff"],
     ][id],
-    ink = "#231a39",
-    wave = Math.sin((frame * Math.PI) / 8),
-    lift = Math.round(wave);
-  const box = (x, y, w, h, col) => {
-    r(ink, x - 1, y, w + 2, h);
-    r(ink, x, y - 1, w, h + 2);
-    r(col, x, y, w, h);
-  };
-  r("#15122c60", 6, 28, 21, 2);
-  c.translate(
-    0,
-    id === 3
-      ? -3 + 2 * lift
-      : id === 1
-        ? -Math.round(Math.max(0, wave) * 3)
-        : 0,
-  );
-  if (id === 0 || id === 2) {
-    c.save();
-    c.translate(10, 24);
-    c.rotate(0.22 * wave);
-    box(-7, -8, id === 2 ? 8 : 4, 9, shade);
-    box(-8, -11, id === 2 ? 7 : 4, 5, fur);
-    r(cream, -8, -11, id === 2 ? 7 : 4, 3);
-    c.restore();
-  }
-  box(10, 18, 13, 9, shade);
-  r(cream, 13, 20, 7, 7);
-  if (id !== 3) {
-    box(9, 26, 5, 2, cream);
-    box(19, 26, 5, 2, cream);
-  }
-  c.translate(0, lift);
-  if (id === 1) {
-    for (const x of [10, 19]) {
-      box(x, 3, 4, 11, fur);
-      r("#ffa6b4", x + 1, 5, 2, 8);
+    ink = "#38233e",
+    fox = id === 2,
+    bunny = id === 1,
+    ghost = id === 3;
+  const phase = (f * Math.PI) / 48,
+    sin = Math.sin,
+    round = Math.round;
+  const breath = round(1.2 * sin(phase * 2 + id));
+  const jump = bunny
+    ? round(
+        4 *
+          Math.max(0, sin(((f - 30) * Math.PI) / 14)) ** 2 *
+          +(f >= 30 && f < 44),
+      )
+    : 0;
+  const blink = (f + id * 19) % 96;
+  const twitch =
+    Math.max(0, sin(((f - 57) * Math.PI) / 8)) * +(f > 57 && f < 65);
+  function oval(color: string, x: number, y: number, w: number, h: number) {
+    for (let j = -h; j <= h; j++) {
+      const d = round(w * Math.sqrt(1 - (j / (h + 0.3)) ** 2));
+      r(color, x - d, y + j, 2 * d + 1);
     }
-    p(accent, 15, 11, 12, 6, 17, 8, 21, 6, 18, 11);
-  } else if (id !== 3) {
-    for (const x of [8, 19]) {
-      const tip = x === 8 ? x : x + 6,
-        y = id === 2 ? 3 : 6;
-      p(ink, x - 1, 15, tip, y - 2, x + 8, 15);
-      p(fur, x, 15, tip, y + 1, x + 7, 15);
-      r("#e67970", x + 2, 11, 3, 3);
+  }
+  oval("#100e24", 34, 58, ghost ? 10 : 18 - jump, 2);
+  c.translate(0, ghost ? round(3 * sin(phase * 3)) - 4 : -jump);
+  if (!ghost && !bunny) {
+    // Sample the silhouette on the pixel grid. The tip follows the root with a delay.
+    const spine = Array.from({ length: 37 }, (_, i) => {
+      const u = i / 36,
+        a = phase * (fox ? 2 : 3) - u * 1.9;
+      const x = round(
+        27 - (fox ? 15 : 17) * Math.sin(u * 1.9) + u * (fox ? 2 : 4) * sin(a),
+      );
+      const y = round(50 - (fox ? 24 : 27) * u * u - 3 * u * sin(a + 0.85));
+      const radius = round(
+        fox ? 4 + 3 * sin(u * Math.PI) - 3 * u ** 8 : 3 - 0.7 * u ** 8,
+      );
+      return { x, y, radius, u };
+    });
+    for (const pass of [0, 1, 2])
+      for (const { x, y, radius: d, u } of spine) {
+        const white = u > (fox ? 0.72 : 0.82);
+        if (!pass) oval(ink, x, y, d + 2, d + 2);
+        if (pass === 1) oval(white ? "#efbc87" : shade, x, y, d, d);
+        if (pass === 2)
+          oval(
+            white ? cream : !fox && u > 0.55 && u < 0.66 ? shade : fur,
+            x + 1,
+            y - 1,
+            d - 1,
+            d - 1,
+          );
+      }
+  }
+
+  const center = bunny || ghost ? 32 : 35;
+  c.translate(center - 35, 0);
+  const face = ghost ? "#f4eaff" : cream;
+  if (!ghost) {
+    oval(ink, 35, 49, 14, 10);
+    oval(shade, 35, 49, 12, 8);
+    oval(cream, 35, 50, 10, 7);
+    for (const side of [-1, 1]) {
+      const x = 35 + side * 10;
+      oval(ink, x, 55, 6, 4);
+      oval(cream, x, 55, 4, 3);
+      oval("#ffa5ac", x, 56, 2, 1);
+    }
+  }
+  c.translate(0, breath);
+  for (const side of [-1, 1]) {
+    const x = 35 + side * 12,
+      flick = side === -1 ? round(twitch * 4) : 0;
+    if (bunny) {
+      const lean =
+        side * (side < 0 ? 7 + round(2 * sin(phase * 2)) : 2 + flick);
+      for (const d of [7, 5, 3])
+        for (let i = 0; i < 15; i++) {
+          const u = i / 14;
+          oval(
+            d === 7 ? ink : d === 5 ? fur : "#ffb6c1",
+            x + round(lean * u),
+            27 - i + round((side < 0 ? 3 : 0) * u * u + flick * u),
+            d,
+            d - 1,
+          );
+        }
+    } else if (ghost) {
+      const y = 33 + round(3 * sin(phase * 4 + side));
+      for (let i = 0; i < 3; i++) {
+        oval(ink, 35 + side * (24 - i), y + i * 5, 5 - i, 4);
+        oval("#b3f7ff", 35 + side * (24 - i), y + i * 5, 4 - i, 3);
+      }
+    } else {
+      const tip = 35 + side * (fox ? 20 : 17),
+        y = (fox ? 7 : 11) + flick;
+      for (const d of [0, 2, 5]) {
+        const col = d === 0 ? ink : d === 2 ? fur : "#ff9f9a";
+        const top = y + d * 1.65;
+        p(
+          col,
+          x - side * (11 - d),
+          27,
+          tip - side * (3 + d),
+          top,
+          tip + side * (1 - d),
+          top,
+          tip + side * (4 - d),
+          30,
+        );
+        oval(col, tip - side * (1 + d), round(top), 2, 1);
+      }
+    }
+  }
+  // Plump cheeks, a domed forehead and a separate bib.
+  for (const [col, d] of [
+    [ink, 0],
+    [shade, 2],
+    [fur, 3],
+  ] as const) {
+    oval(col, 35, 32, 22 - d, 18 - d);
+    oval(col, 35, 37 - d / 2, 24 - d, 14 - d);
+  }
+  if (ghost) {
+    oval(face, 35, 36, 17, 12);
+    const y = 15 + round(1 * sin(phase * 4));
+    for (let i = -5; i <= 5; i++)
+      r(
+        "#fff7a7",
+        35 - round(5 / (1 + Math.abs(i))),
+        y + i,
+        2 * round(5 / (1 + Math.abs(i))) + 1,
+      );
+    r("#fff", 34, y - 1, 3, 3);
+    for (const s of [-1, 1]) {
+      r(accent, 35 + s * 14, 21, 3, 3);
+      r("#fff", 36 + s * 14, 20, 1, 5);
+    }
+  } else if (bunny) {
+    oval("#93d755", 31, 15, 5, 3);
+    oval("#69be59", 39, 13, 4, 4);
+    oval("#fff5b6", 35, 17, 3, 3);
+    r("#ffb462", 34, 16, 3, 3);
+  } else if (fox) {
+    for (const side of [-1, 1]) {
+      p(
+        cream,
+        35 + side * 21,
+        33,
+        35 + side * 14,
+        38,
+        35,
+        39,
+        35,
+        47,
+        35 + side * 10,
+        46,
+        35 + side * 18,
+        42,
+      );
+      oval(cream, 35 + side * 9, 26, 3, 1);
     }
   } else {
-    r(accent, 16, 2, 1, 7);
-    r(accent, 13, 5, 7);
-    r("#fffac7", 15, 4, 3, 3);
-    for (const x of [5, 24]) box(x, 15 - lift, 4, 6, shade);
+    for (const x of [28, 35, 42]) oval(shade, x, 20, 2, x === 35 ? 4 : 3);
+    for (const side of [-1, 1])
+      for (const y of [32, 36]) r(shade, 33 + side * 19, y, 4, 2);
   }
-  box(8, 12, 17, 9, fur);
-  r(ink, 10, 9, 13);
-  r(fur, 10, 10, 13, 3);
-  r(cream, 9, 18, 15, 3);
-  r(cream, 14, 16, 5, 3);
-  if (id === 0) for (const x of [13, 16, 19]) r(shade, x, 10, 1, 3);
-  for (const x of [11, 20]) {
-    r(ink, x, frame === 15 ? 16 : 14, 2, frame === 15 ? 1 : 4);
-    if (frame !== 15) r("white", x, 14);
-    r("#f48c91", x - 1, 18, 3);
+  if (!ghost) oval(cream, 35, 41, fox ? 13 : 11, 6);
+  const happy = blink > 71 && blink < 82;
+  for (const side of [-1, 1]) {
+    const x = 35 + side * 10;
+    oval("#ff99a5", 35 + side * 15, 39, 4, 2);
+    for (const dx of [-1, 1]) r("#ffced0", 35 + side * 15 + dx, 38, 1, 2);
+    if (happy || blink === 49 || blink === 50) {
+      r(ink, x - 3, 34, 7, 2);
+      r(ink, x - 4, 35, 2, 2);
+      r(ink, x + 3, 35, 2, 2);
+    } else {
+      const squint = blink === 48 || blink === 51;
+      const width = bunny ? 3 : fox ? 5 : ghost ? 4 : 5;
+      oval(ink, x, 33, width, squint ? 2 : fox ? 3 : bunny ? 6 : 5);
+      if (fox) {
+        r(ink, x + (side > 0 ? 3 : -6), squint ? 31 : 30, 4, 2);
+        r(ink, x + (side > 0 ? 5 : -6), squint ? 30 : 29, 2, 1);
+      }
+      if (!squint) {
+        if (ghost) oval("#9165dc", x, 36, 2, 1);
+        else {
+          oval(fox ? "#e58a24" : bunny ? "#da527b" : "#18ab98", x, 34, width - 1, fox ? 1 : 3);
+          oval(ink, x, 32, bunny ? 1 : 2, fox ? 1 : 3);
+          r(fox ? "#ffe480" : bunny ? "#ffadc6" : "#89ffda", x - 1, fox ? 35 : 36, 3, 1);
+        }
+        oval("#fff", x - 1, fox ? 32 : 31, 1, 1);
+        r("#ffe5ce", x + 2, 34, 1, fox ? 1 : 2);
+      }
+    }
   }
-  r(ink, 16, 17, 1, 2);
-  r(ink, 15, 19, 3);
-  r(accent, 10, 22, 13, 2);
-  r("#fff2a4", 16, 23, 2, 2);
+  if (!ghost) {
+    r(bunny ? "#ed838d" : ink, 33, 36, 5, 1);
+    r(ink, 34, 37, 3, 1);
+  }
+  if (happy || ghost) {
+    oval(ink, 35, 40, 3, 3);
+    oval("#ff8594", 35, 41, 2, 1);
+  } else {
+    r(ink, 35, 38, 1, 2);
+    for (const s of [-1, 1]) {
+      r(ink, 34 + s * 2, 40, 3, 1);
+      r(ink, 35 + s * 4, 39);
+    }
+  }
+  if (!ghost) {
+    r(accent, 26, 49, 19, 3);
+    oval("#b5613b", 35, 52, 3, 3);
+    oval("#ffdc66", 35, 51, 2, 2);
+    r("#fff", 34, 50, 2);
+  }
+  for (const side of [-1, 1]) {
+    const y = (ghost ? 46 : 50) - (happy ? 4 : 0);
+    oval(ink, 35 + side * 8, y, 4, 4);
+    oval(face, 35 + side * 8, y - 1, 3, 3);
+    if (happy) oval("#ffacb5", 35 + side * 8, y, 2, 1);
+  }
   frames.set(key, c.canvas);
   return c.canvas;
 }

@@ -1,3 +1,4 @@
+import {links} from "./builds";
 import { arenas, bounds } from "./maps";
 export { bounds } from "./maps";
 import { attacks, shapes, areas, inside, updateAttack } from "./attacks";
@@ -64,6 +65,7 @@ export const catalog = {
     swap: 9,
   },
   effect: {
+    pierce:6,burn:7,bleed:7,poison:7,drain:6,shield:7,cleanse:4,
     silence: 6,
     disarm: 5,
     weaken: 5,
@@ -190,6 +192,10 @@ export const guardStyles = {
   counter: ["防反", "更常举盾，挡住后主动近身反击"],
   agile: ["灵活", "优先闪避，闪避不可用时尝试格挡"],
 };
+const hexTint = {type:"string", pattern:"^#[0-9a-fA-F]{6}$", maxLength:7};
+export function skillColor(skill: {tint?:string|number} | undefined, base:number) {
+  return typeof skill?.tint === "string" ? skill.tint : colors[skill?.tint ?? base];
+}
 export const schema = obj(
   {
     name,
@@ -207,7 +213,7 @@ export const schema = obj(
           range: num(2),
           power: num(8, 1),
         },
-        { tint: num(5) },
+        { tint: {anyOf:[num(5),hexTint]}, accent: hexTint },
       ),
       3,
     ),
@@ -223,6 +229,7 @@ export const schema = obj(
     ),
   },
   {
+    spec:num(2),
     guardStyle: { enum: Object.keys(guardStyles) },
     art: artSchema,
     armor: num(2),
@@ -342,8 +349,9 @@ export function compile(c: any) {
         " · " +
         (
           {
+            ...Object.fromEntries(Object.entries(effects).map(([k,v])=>[k,v.join(" · ")])),
             ...extraEffects,
-            finish: "追击 · 对手生命不超过 300 时本击伤害提高 30%",
+            finish: "追击 · 对手生命不超过 30% 时本击伤害提高 30%",
             push: "击退",
             pull: "把敌人拉近最多 80 距离单位",
             mark: "2 秒内下一击多造成 35% 伤害",
@@ -375,12 +383,21 @@ export function compile(c: any) {
 }
 
 export const effects = {
+  pierce:["破甲","降低 8 点防御，持续 2 秒"],
+  burn:["灼烧","每半秒 9 点伤害，持续 1.5 秒"],
+  poison:["中毒","每秒 10 点伤害，持续 3 秒"],
+  bleed:["流血","每半秒 7 点伤害，持续 2 秒"],
+  drain:["吸血","回复本次伤害的 25%，最多 35 点"],
+  shield:["护盾","获得 32 点护盾，持续 3 秒，不叠加"],
+  cleanse:["净化","清除持续伤害、破甲、减速、定身、沉默与缴械"],
+  silence:["沉默","1 秒内无法释放技能"],
+  disarm:["缴械","1 秒内无法普攻"],
   slow: ["减速", "移速降低 25%，持续 1 秒"],
   root: ["定身", "不能移动或闪避 0.6 秒，仍可攻击"],
   heavy: ["重击", "多积 1 格架势，满 5 格破防"],
   mark: ["连击", "2 秒内下一次命中伤害提高 35%"],
   push: ["击退", "把对手推开 64 距离"],
-  finish: ["追击", "对手生命 ≤ 300 时，本击伤害提高 30%"],
+  finish: ["追击", "对手生命 ≤ 30% 时，本击伤害提高 30%"],
 };
 export function trial(f: any, key: string) {
   if (!key) return f;
@@ -395,14 +412,18 @@ export function trial(f: any, key: string) {
 }
 
 export const paths = [
-  { name: "强攻", keys: ["heavy", "mark", "finish"], power: 1, range: 0 },
+  { name: "强攻", keys: ["heavy", "pierce", "finish"], power: 1, range: 0 },
   { name: "控场", keys: ["slow", "root", "push"], power: 0, range: 1 },
+  {name:"异常",keys:["burn","poison","bleed"],power:0,range:0},
+  {name:"生存",keys:["drain","shield","cleanse"],power:0,range:0},
+  {name:"战术",keys:["mark","silence","disarm"],power:0,range:0},
 ];
 export const basicConfig = (f) => ({
   ...f,
-  skills: f.skills.map(({ name, delivery, tint }) => ({
+  skills: f.skills.map(({ name, delivery, tint, accent }) => ({
     name,
     delivery,
+    ...(accent == null ? {} : { accent }),
     ...(tint == null ? {} : { tint }),
   })),
 });
@@ -670,7 +691,11 @@ export function simulate(
     ...compile(c),
     x: 540 + ((i ? 1 : -1) * arenas[map].gap) / 2,
     y: 260,
-    hp: 1000,
+    spec:c.spec==null?-1:c.weapon*3+c.spec,
+    chain:0,lastStrike:-100,basicHits:0,ward:0,wardEnd:0,wardReady:0,
+    armorEnd:0,armorLoss:0,controlEnd:0,parryEnd:0,
+    dots:new Map<string,{next:number,end:number,step:number,value:number,j:number}>(),
+    hp: 1500,
     ready: [0, 0, 30, 0, 0],
     silence: 0,
     disarm: 0,
@@ -721,13 +746,27 @@ export function simulate(
     if (record) {
       const e = { t, type, i, ...data };
       for (const k of ["x", "y", "fromX", "fromY"])
-        if (e[k] != null) e[k] = Math.round(e[k]);
+        if (e[k] != null) e[k] = Math.round(e[k]) || 0;
       events.push(e);
     }
   }
   const clamp = (v: number, l: number, h: number) =>
     Math.max(l, Math.min(h, v));
   for (; t <= 1800; t++) {
+    for(const [i,p] of players.entries()){
+      if(t>=p.wardEnd)p.ward=0;
+      for(const [kind,dot] of p.dots){
+        if(dot.next!==t)continue;
+        const absorbed=Math.min(p.ward,dot.value);
+        p.ward-=absorbed;
+        const damage=Math.min(p.hp,dot.value-absorbed);
+        p.hp-=damage;
+        counts[1-i][dot.j].damage+=damage;
+        emit("tick",1-i,{damage,x:p.x,y:p.y,j:dot.j,kind});
+        dot.next+=dot.step;
+        if(dot.next>dot.end)p.dots.delete(kind);
+      }
+    }
     const { left, top } = bounds(t, map);
     for (const p of players)
       if (p.gauge && t >= p.decay) {
@@ -785,7 +824,7 @@ export function simulate(
               style
             ] ?? 0.27) +
             (danger ? 0.12 : 0) +
-            (p.hp < 300 ? 0.06 : 0);
+            (p.hp < 450 ? 0.06 : 0);
           if (
             t >= g.ready &&
             p.gauge + risk < posture.limit &&
@@ -803,8 +842,8 @@ export function simulate(
         }
         const conditions: any = {
           always: true,
-          hurt: p.hp < 300,
-          weak: players[1 - i].hp < 300,
+          hurt: p.hp < 450,
+          weak: players[1 - i].hp < 450,
           incoming,
           near: r < 150,
           far: r > 300,
@@ -820,7 +859,7 @@ export function simulate(
           ...(counter &&
           !canStrike &&
           style === "agile" &&
-          p.hp < 300 &&
+          p.hp < 450 &&
           r < 230
             ? [{ when: "always", action: "retreat" }]
             : []),
@@ -961,7 +1000,7 @@ export function simulate(
                               ? (riposte ? 3 : p.windup) +
                                 (p.basicReach < 120 ? 0 : Math.floor(r / 60))
                               : Math.ceil(r / 26)));
-          if (j === 3) s.damage *= p.shotScale;
+          if (j === 3) s.damage *= p.shotScale * 0.9;
           const shot = {
             ...(contact ? { contact: dash ? 135 : s.reach } : {}),
             castTick: t,
@@ -1082,30 +1121,89 @@ export function simulate(
         source.procReady = t + source.chargeTicks;
       const boost = source.boostUntil > t;
       if (boost) source.boostUntil = 0;
-      const damage = Math.min(
-        o.hp,
+      const sp=source.spec;
+      const first=!s.hitCount&&!blocked;
+      const combo=first?links.find(([key,next])=>next===s.effect&&(
+        key==="mark"?o.marked>t:key==="slow"?o.slow>t:key==="shield"?source.ward>0:o.dots.has(key)
+      )):undefined;
+      const bonus = sp===0&&dist>90?1.08:sp===1&&source.parryEnd>t?1.12:
+        sp===2&&t-source.lastStrike<45?1+source.chain*.03:
+        sp===3&&(o.slow>t||o.root>t)?1.12:sp===8&&source.hp<600?1.12:
+        sp===10&&s.j===3&&source.basicHits%3===2?1.18:sp===12&&dist>240?1.1:
+        sp===14&&o.hp<600?1.12:sp===15&&t-source.lastStrike>=60?1.18:1;
+      const defense=Math.max(0,o.def-(o.armorEnd>t?o.armorLoss:0)-(sp===9&&s.j===3?6:0));
+      const burn=combo?.[0]==="burn"?o.dots.get("burn"):null;
+      const ignite=burn?burn.value*(1+Math.floor((burn.end-burn.next)/burn.step)):0;
+      let damage = Math.min(
+        o.hp+o.ward,
         300 - (s.total ?? 0),
         Math.round(
           (s.damage / (s.segments ?? 1)) *
             (blocked ? (perfect ? 0.1 : 0.3) : 1) *
-            (s.effect === "finish" && o.hp <= 300 ? 1.3 : 1) *
+            (s.effect === "finish" && o.hp <= 450 ? 1.3 : 1) *
             (weakened ? 0.75 : 1) *
             (o.stun > t ? posture.bonus : 1) *
             (o.marked > t ? 1.35 : 1) *
             (boost ? (source.mastery === 2 ? 2.2 : 1.6) : 1) *
             (crit ? source.multiplier : 1) *
             (0.92 + rng() * 0.16) *
-            (1 - o.def / 100),
+            (1 - defense / 100)*(1+clamp((t-750)/1500,0,.5))*bonus*(combo?.[0]==="bleed"?1.15:1)+ignite,
         ),
       );
+      const absorbed=Math.min(o.ward,damage);
+      o.ward-=absorbed;
+      damage-=absorbed;
+      if(absorbed)emit("absorb",1-s.i,{amount:absorbed,until:o.ward?t+8:t});
       if (!damage) continue;
       const repeat = !!s.hitCount;
       if (s.segments) {
         s.hitCount++;
         s.total += damage;
       }
-      if (s.effect === "finish" && o.hp <= 300)
+      if (s.effect === "finish" && o.hp <= 450)
         emit("finish", s.i, { x: o.x, y: o.y });
+      if(first){
+        if(combo)emit("synergy",s.i,{name:combo[2],x:o.x,y:o.y,j:s.j,until:t+24});
+        if(burn)o.dots.delete("burn");
+        if(combo?.[0]==="poison"){
+          const poison=o.dots.get("poison");
+          poison.end=Math.min(t+120,poison.end+30);
+          emit("poison",s.i,{until:poison.end});
+        }
+        if(s.j===3)source.basicHits++;
+        source.chain=t-source.lastStrike<45?Math.min(3,source.chain+1):1;
+        source.lastStrike=t;
+        if(sp===4&&s.j<3)for(let k=0;k<3;k++)if(s.j!==k)source.ready[k]-=7;
+        if(sp===11&&s.j===3)source.ready[2]-=6;
+        if(sp===16&&crit)source.ready[0]-=12;
+        if(s.effect==="pierce"||(sp===6&&s.j<3)){
+          o.armorEnd=Math.max(o.armorEnd,t+(combo?.[0]==="mark"?120:60));
+          o.armorLoss=s.effect==="pierce"?8:5;
+          emit("pierce",s.i,{until:o.armorEnd});
+        }
+        if(s.effect==="shield"||(sp===5&&s.j<3&&source.wardReady<=t)){
+          source.ward=Math.max(source.ward,s.effect==="shield"?32:22);
+          source.wardEnd=t+90;source.wardReady=t+120;
+          emit("shield",s.i,{until:source.wardEnd});
+        }
+        const heal=(s.effect==="drain"?Math.min(35,Math.round(damage*.25))+(combo?12:0):0)+(sp===17&&source.parryEnd>t?18:0);
+        if(heal&&source.hp>0){
+          const value=Math.min(1500-source.hp,t>=1200?Math.round(heal*.5):heal);
+          source.hp+=value;
+          if(sp===17)source.parryEnd=0;
+          emit("heal",s.i,{value,x:source.x,y:source.y,until:t+18});
+        }
+        if(s.effect==="cleanse"){
+          source.dots.clear();
+          source.armorEnd=source.slow=source.root=source.silence=source.disarm=0;
+          emit("cleanse",s.i,{until:t+15});
+        }
+        if(["burn","bleed","poison"].includes(s.effect)){
+          const step=s.effect==="poison"?30:15,end=t+(step===30?90:s.effect==="burn"?45:60);
+          o.dots.set(s.effect,{step,next:o.dots.get(s.effect)?.next??t+step,end,value:step===30?10:s.effect==="burn"?9:7,j:s.j});
+          emit(s.effect,s.i,{until:end});
+        }
+      }
       o.hp -= damage;
       o.received++;
       if (o.marked > t) emit("detonate", s.i, { x: o.x, y: o.y });
@@ -1132,6 +1230,7 @@ export function simulate(
         ...(blocked ? { blocked: true } : {}),
       });
       if (blocked) {
+        o.parryEnd=t+31;
         defending.counterUntil = t + 31;
         defending.strong = perfect;
         defending.until = t + 1;
@@ -1153,7 +1252,7 @@ export function simulate(
         if (heavy && source.mastery === 0 && s.j === 3)
           source.procReady = t + 150;
         if (perfect) continue;
-        o.gauge += heavy ? 2 : 1;
+        o.gauge += (heavy ? 2 : 1)+(first&&((sp===7&&s.j===2)||combo?.[0]==="slow")?1:0);
         if (blocked && t < o.immune)
           o.gauge = Math.min(posture.limit - 1, o.gauge);
         o.decay = t + posture.decayDelay;
@@ -1175,11 +1274,12 @@ export function simulate(
         emit("stagger", s.i, { until: o.stagger });
       }
       if (Object.hasOwn(extraEffects, s.effect)) {
-        const until = t + (s.effect === "root" ? 18 : 30);
+        const until = t + Math.round((s.effect === "root" ? 18 : 30)*(t<o.controlEnd?.5:1));
+        o.controlEnd=t+75;
         o[s.effect] = until;
         emit(s.effect, s.i, { until });
       }
-      if (s.effect === "slow") {
+      if (s.effect === "slow" || (sp===13&&s.j===2)) {
         o.slow = t + 30;
         emit("slow", s.i, { until: o.slow });
       }
@@ -1250,7 +1350,7 @@ export function simulate(
     seed,
     map,
     ...(signal ? { signal } : {}),
-    version: 21,
+    version: 23,
     input,
     frames,
     events,
@@ -1274,7 +1374,7 @@ export function simulate(
       ),
       failure: players.map(
         (p, i) =>
-          events.find((e) => e.type === "hit" && e.i !== i && e.hp < 300)?.t ??
+          events.find((e) => e.type === "hit" && e.i !== i && e.hp < 450)?.t ??
           null,
       ),
       decisions: events.filter((e) =>
