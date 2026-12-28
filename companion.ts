@@ -1,9 +1,11 @@
 import { sheet } from "./pixel";
 
+const moods = ["idle","joy","dizzy","sad","spark","proud","wink","shock","worry","tense"] as const;
+export type PetMood = typeof moods[number];
 const frames = new Map<number, HTMLCanvasElement>();
-export function companion(id: number, time: number, mood: "idle"|"joy"|"dizzy"|"sad" = "idle") {
+export function companion(id: number, time: number, mood: PetMood = "idle") {
   const f = Math.floor(time * 0.6) % 96,
-    key = (id * 4 + ["idle","joy","dizzy","sad"].indexOf(mood)) * 96 + f;
+    key = (id * moods.length + moods.indexOf(mood)) * 96 + f;
   if (frames.has(key)) return frames.get(key)!;
   const { c, rect: r, poly: p } = sheet(64, 64);
   const [fur, shade, cream, accent, shine] = [
@@ -181,12 +183,23 @@ export function companion(id: number, time: number, mood: "idle"|"joy"|"dizzy"|"
       for (const y of [32, 36]) r(shade, 33 + side * 19, y, 4, 2);
   }
   if (!ghost) oval(cream, 35, 41, fox ? 13 : 11, 6);
-  const happy = mood==="joy" || (mood==="idle" && blink > 71 && blink < 82);
+  const happy = mood==="joy" || mood==="spark";
   for (const side of [-1, 1]) {
     const x = 35 + side * 10;
     oval("#ff99a5", 35 + side * 15, 39, 4, 2);
     for (const dx of [-1, 1]) r("#ffced0", 35 + side * 15 + dx, 38, 1, 2);
-    if(mood==="dizzy"){
+    if(mood==="spark"){
+      oval(ink,x,33,5,6);
+      for(let j=-4;j<=4;j++){
+        const w=[4,2,1,0,0][Math.abs(j)];
+        r("#ffdc53",x-w,33+j,w*2+1,1);
+      }
+      r("#fff",x-1,32,3,3);
+    }else if(mood==="proud" || (mood==="wink" && side===1)){
+      r(ink,x-4,34,9,2);
+      r(ink,x+side*4-1,32,3,2);
+      if(mood==="wink")r(ink,x+3,36,3,2);
+    }else if(mood==="dizzy"){
       ["01110","10001","10101","10011","01100"].forEach((line,j)=>{
         for(let k=0;k<5;k++)if(line[k]==="1")r(ink,x+2*k-5,29+j*2,2,2)
       });
@@ -211,6 +224,15 @@ export function companion(id: number, time: number, mood: "idle"|"joy"|"dizzy"|"
         }
         oval("#fff", x - 1, fox ? 32 : 31, 1, 1);
         r("#ffe5ce", x + 2, 34, 1, fox ? 1 : 2);
+        if(mood==="worry" || mood==="tense"){
+          for(let j=-1;j<=1;j++)
+            r(ink,x+side*j*3-1,25+j*(mood==="tense"?-2:2),3,2);
+          if(mood==="worry")r("#aff3ff",x-2,fox?35:37,5,1);
+        }
+        if(mood==="shock"){
+          r(ink,x-3,24,7,2);
+          oval("#fff",x-1,31,2,2);
+        }
         if (mood === "sad") {
           const y = fox ? 36 : bunny ? 39 : 38;
           const tx = x + side * (width - 2);
@@ -228,7 +250,15 @@ export function companion(id: number, time: number, mood: "idle"|"joy"|"dizzy"|"
     r(bunny ? "#ed838d" : ink, 33, 36, 5, 1);
     r(ink, 34, 37, 3, 1);
   }
-  if (mood === "sad") {
+  if(mood==="shock"){
+    oval(ink,35,42,3,4);
+    oval("#ff8e98",35,44,1,1);
+  }else if(mood==="proud" || mood==="wink"){
+    r(ink,32,41,6,2);r(ink,38,39,2,2);
+    if(mood==="wink")r("#ff8498",34,43,3,2);
+  }else if(mood==="tense"){
+    for(let j=-2;j<=2;j++)r(ink,34+j*2,41+Math.abs(j%2)*2,2,2);
+  }else if (mood === "sad" || mood==="worry") {
     r(ink,33,40,5,1);
     r(ink,32,41,1,2);
     r(ink,38,41,1,2);

@@ -56,22 +56,16 @@ export function battlePet(
     phase = age / 45;
   } else if (!calm && !outro) {
     const event = events.find(
-      (e) => e.pet === i && time >= e.t && time - e.t < 16,
+      (e) => e.pet === i && time >= e.t && time - e.t < 24,
     );
     if (event) {
-      phase = (time - event.t) / 16;
-      const startle = event.i !== i;
-      icon = startle
-        ? "sweat"
-        : event.type === "block"
-          ? "stars"
-          : (seed + event.t) % 2
-            ? "heart"
-            : "confetti";
+      phase = (time - event.t) / 24;
+      mood = event.mood;
+      const startle = mood === "shock" || mood === "worry" || mood === "tense";
+      icon = mood === "shock" ? "sweat" : mood === "proud" ? "stars" : "";
       const hop = Math.sin(phase * Math.PI);
       x += side * hop * zoom * (startle ? -5 : 3);
       y -= hop * zoom * (startle ? 4 : 8);
-      if (phase < 0.8) mood = startle ? "idle" : "joy";
     }
   }
   c.save();
@@ -123,21 +117,36 @@ export function battlePet(
 // Choose highlights once per replay, sharing a cooldown across both pets.
 export function petHighlights(m) {
   const picks = [];
+  const low = [false, false];
+  const threshold = (m.frames?.[0]?.[0]?.[2] ?? 1500) * 0.3;
   let earliest = 90;
   for (const e of m.events) {
+    const target = 1 - e.i;
+    const hurt =
+      e.type === "hit" && e.hp > 0 && e.hp < threshold && !low[target];
+    if (hurt) low[target] = true;
     if (e.t < earliest || e.t > m.t - 60) continue;
-    const crit = e.type === "hit" && e.crit && !e.blocked;
     const roll = Math.imul(m.seed ^ e.t, 0x9e3779b1) >>> 0;
-    if (
-      !(e.type === "block" && e.perfect) &&
-      !(crit && roll % 4 === 0) &&
-      !(e.type === "dodge" && roll % 9 === 0)
-    )
-      continue;
-    let pet = crit && roll & 8 ? 1 - e.i : e.i;
-    if (crit && !(m.pets?.[pet] >= 0)) pet = 1 - pet;
-    if (!(m.pets?.[pet] >= 0)) continue;
-    picks.push({ ...e, pet });
+    let pet = e.i;
+    let mood: Parameters<typeof companion>[2];
+    if (hurt && m.pets?.[target] >= 0) {
+      pet = target;
+      mood = "worry";
+    } else if (
+      roll % 6 === 0 &&
+      ["root", "stun", "silence", "disarm"].includes(e.type)
+    ) {
+      pet = target;
+      mood = "tense";
+    } else if (e.type === "block" && e.perfect) mood = "proud";
+    else if (e.type === "dodge" && roll % 9 === 0) mood = "wink";
+    else if (e.type === "hit" && e.crit && !e.blocked && roll % 4 === 0) {
+      if ((roll & 8 && m.pets?.[target] >= 0) || !(m.pets?.[pet] >= 0))
+        pet = target;
+      mood = pet === target ? "shock" : "spark";
+    } else continue;
+    if (!(m.pets?.[pet] >= 0) || picks.some((p) => p.mood === mood)) continue;
+    picks.push({ t: e.t, pet, mood });
     earliest = e.t + 240;
     if (picks.length === 2) break;
   }
