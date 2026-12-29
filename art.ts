@@ -1,3 +1,4 @@
+import {drawSecret} from "./secretFx";
 import {statesAt,paintStatus,icons} from "./statusFx";
 import { skillFx } from "./skillFx";
 import { tr } from "./i18n";
@@ -164,7 +165,7 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
       if(id<0)return;
       const [x,y]=frame[i];
       battlePet(c,id,i,m.seed,m.winner,time,outro,highlights,calm,
-        540+(x-540)*zoom,342+(Y(y)-342)*zoom,zoom);
+        540+(x-540)*zoom,342+(Y(y)-342)*zoom,zoom,m.discoveries?.[i],m.pets[1-i]===id);
     });
     if (!scene && !calm) for (let z = 0; z < 38; z++) {
       const u = (z * 143 + time * 0.61 + Math.sin(time * 0.05 + z) * 14) % 1080,
@@ -519,6 +520,11 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
           const body = swing
             ? arms[i].body[phase < 0.45 ? 0 : 1]
             : hp && !action && !frozen ? cycles[i](time, moving) : sprites[i][pose];
+          if(hp && m.secretGear?.[i]>=0){
+            c.save();
+            drawSecret(c,m.secretGear[i],calm?0:time);
+            c.restore();
+          }
           if (hp && m.outfits?.[i] >= 0) {
             c.save();
             c.translate(0, -42);

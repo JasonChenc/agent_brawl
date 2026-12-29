@@ -3070,3 +3070,9 @@ main .plaza article:hover,main .standings article:hover {background:#222640}
 @media(max-width:760px){
   .quickActions button .actionGlyph {width:24px;height:24px}
 }
+
+.studioLook {flex:1 0 100%;min-width:0;grid-column:1/-1}
+.studioLook .look {align-items:flex-start}
+.studioLook .look>div {min-width:min(100%,300px)}
+.studioLook .look button {min-height:40px}
+.review[tabindex] {scroll-margin-top:80px}

@@ -1,3 +1,4 @@
+import {discover} from "./secretRules";
 import { builds, specs } from "./builds";
 import { codeMail, languageOf, translate } from "./locale";
 import nodemailer from "nodemailer";
@@ -171,7 +172,9 @@ function route(method: "GET" | "POST", path: string, handler: any, body?: any) {
       res.header("Cache-Control", "no-store");
       const token = req.headers.authorization?.replace(/^Bearer /, "") || "";
       let user = "";
-      if (token && !token.startsWith("ab_")) {
+      if (token.startsWith("art_")) {
+        check(path === "art/current" || path === "art/patch");
+      } else if (token && !token.startsWith("ab_")) {
         if (
           (test && ["one", "two"].includes(token)) ||
           (!db && !prod && token === "local")
@@ -277,6 +280,8 @@ function route(method: "GET" | "POST", path: string, handler: any, body?: any) {
           ...(owns(f) ? { daily: career(f).daily } : {}),
           style: f.career?.style,
           honor: f.career?.equippedTitle,
+          secret: f.secret ?? -1,
+          ...(owns(f) ? {secrets:f.secrets ?? {}} : {}),
           persona: f.career?.persona,
           ...(owns(f) ? { titles:f.career?.titles ?? [], earned:Object.keys(f.career?.earned??{}), stats:f.career?.stats??{} } : {}),
           ...(owns(f) ? { inbox: f.inbox ?? [] } : {}),
@@ -709,51 +714,98 @@ post("art/validate", { art: artSchema }, ({ b }) => {
   validate({ ...presets[0], art: b.art });
   return { ok: true };
 });
-get("art/current", ({ agent, s }) => {
+function appearanceTarget(s, fid, user) {
+  const f = s.fighters.find(x => x.id === fid);
+  const holder = f
+    ? s.agents.find(a => a.id === f.agent) ?? f
+    : s.agents.find(a => a.draft?.fid === fid);
+  check(user && holder?.owner === user && (!f || f.owner === user));
+  check(!holder.draft || holder.draft.fid === fid, "草稿已变化", 409);
+  const current = holder.draft ?? { fid, id: String(f.versions.length), config: f.versions.at(-1) };
+  return { holder, current, v: f?.versions.length ?? 0 };
+}
+
+post("fighters/:id/appearance-code", {}, ({ s, user, id }) => {
+  const { holder, current, v } = appearanceTarget(s, id, user);
+  const code = "art_" + randomUUID();
+  const base = current.id;
+  s.appearances = (s.appearances ?? []).filter(c => c.until > Date.now() && c.fid !== id);
+  s.appearances.push({ hash: digest(code), fid: id, user, holder: holder.id, base, v, until: Date.now() + 600000 });
+  return { code, fid: id, base };
+});
+
+function appearanceAccess({ s, token, agent }) {
+  if (token.startsWith("art_")) {
+    const hash = digest(token);
+    const grant = s.appearances?.find(c => c.hash === hash && c.until > Date.now());
+    check(grant, "外观码过期或已使用，请重新授权");
+    const { holder, current, v } = appearanceTarget(s, grant.fid, grant.user);
+    check(holder.id === grant.holder && v === grant.v && current.id === grant.base,
+      "版本或草稿已变化，请重新授权", 409);
+    return { holder, current, grant };
+  }
   check(agent);
-  const f = s.fighters.find((x) => x.agent === agent.id);
-  return (
-    agent.draft ??
-    (f
-      ? { fid: f.id, config: f.versions.at(-1), id: String(f.versions.length) }
-      : {})
-  );
+  const f = s.fighters.find(x => x.agent === agent.id);
+  const current = agent.draft ?? (f && {
+    fid: f.id, config: f.versions.at(-1), id: String(f.versions.length),
+  });
+  return { holder: agent, current, grant: null };
+}
+
+get("art/current", args => {
+  const { current, grant } = appearanceAccess(args);
+  if (!grant) return current ?? {};
+  const { fid, id, config } = current;
+  return { fid, id, config };
 });
 post(
   "art/patch",
   {
     base: field,
+    fid: field,
     palette:{type:"array",minItems:1,maxItems:3,items:{type:"object",additionalProperties:false,required:["slot"],properties:{slot:{type:"integer",minimum:0,maximum:2},tint:schema.properties.skills.items.properties.tint,accent:schema.properties.skills.items.properties.accent}}},
+    changes: {type:"array",minItems:1,maxItems:parts.length,items:{
+      type:"object",required:["part","commands"],additionalProperties:false,
+      properties:{part:{enum:parts},commands:{...artSchema.properties.layers.items.properties.commands,minItems:0}}
+    }},
     part: { enum: parts },
     commands: {
       ...artSchema.properties.layers.items.properties.commands,
       minItems: 0,
     },
   },
-  ({ agent, s, b }) => {
-    check(agent);
-    const f = s.fighters.find((x) => x.agent === agent.id);
-    const current =
-      agent.draft ??
-      (f && {
-        fid: f.id,
-        config: f.versions.at(-1),
-        id: String(f.versions.length),
-      });
+  (args) => {
+    const { s, b } = args;
+    const { holder, current, grant } = appearanceAccess(args);
+    if (grant || b.fid !== undefined) check(b.fid === current?.fid);
+    if (grant) check(Object.keys(b).every(k => ["fid","base","part","commands","changes","palette"].includes(k)),
+      "只能修改外观", 400);
+    if (b.palette !== undefined) {
+      check(Array.isArray(b.palette) && b.palette.length > 0 && b.palette.length <= 3 &&
+        b.palette.every(p => p && [0,1,2].includes(p.slot) &&
+          (p.tint !== undefined || p.accent !== undefined) &&
+          Object.keys(p).every(k => k === "slot" || (["tint","accent"].includes(k) &&
+            typeof p[k] === "string" && /^#[0-9a-f]{6}$/i.test(p[k])))),
+        "技能配色无效", 400);
+    }
     check(
       current && current.id === b.base,
       "版本已变化，请重新读取 art/current",
       409,
     );
-    check(
-      (b.palette?.length && b.part===undefined && b.commands===undefined) || (parts.includes(b.part) && Array.isArray(b.commands)),
-      "需要部件与指令数组",
-      400,
-    );
-    const layers = (current.config.art?.layers ?? []).filter(
-      (l) => l.part !== b.part,
-    );
-    if (b.commands?.length) layers.push({ part: b.part, commands: b.commands });
+    const single = b.part!==undefined || b.commands!==undefined;
+    const changes = b.changes ?? (single ? [b] : []);
+    check(!(single && b.changes) && Array.isArray(changes) &&
+      (changes.length || b.palette?.length) && changes.length<=parts.length &&
+      changes.every(c=>c && parts.includes(c.part) && Array.isArray(c.commands)) &&
+      new Set(changes.map(c=>c.part)).size===changes.length,
+      "每个部件只能修改一次，请提供绘图指令数组",400);
+    const layers = [...(current.config.art?.layers ?? [])];
+    for (const {part,commands} of changes) {
+      const index = layers.findIndex(l=>l.part===part);
+      if (index>=0) layers.splice(index,1);
+      if (commands.length) layers.push({part,commands});
+    }
     const config = { ...current.config };
     if(b.palette){
       config.skills=config.skills.map((skill,i)=>{
@@ -765,7 +817,10 @@ post(
     }
     if (layers.length) config.art = { layers };
     else delete config.art;
-    return stage(agent, config, current.fid);
+    const result = stage(holder, config, current.fid);
+    if (current.optimization) holder.draft.optimization = current.optimization;
+    if (grant) s.appearances = s.appearances.filter(c => c !== grant);
+    return result;
   },
 );
 get("rules", () => ({
@@ -806,6 +861,20 @@ get("fighters/:id", async ({ fighter, id, s }) => {
     versions: f.versions,
     history: s.history.filter((h) => h.ids.includes(id)),
   };
+});
+post("fighters/:id/secrets", {
+  equip:{type:"integer",minimum:-1,maximum:27},
+  seen:{type:"array",items:{type:"integer"},maxItems:28}
+},({user,id,fighter,b})=>{
+  const f=fighter(id);
+  check(user && f?.owner===user);
+  const owned=(k:number)=>Number.isInteger(k)&&k>=0&&k<28&&!!f.secrets?.[k];
+  const {equip,seen=[]}=b;
+  check(Array.isArray(seen)&&seen.length<=28&&seen.every(owned)&&
+    (equip===undefined||equip===-1||owned(equip)),"秘藏未解锁",400);
+  for(const k of seen) f.secrets[k].seen=true;
+  if(equip!==undefined)f.secret=equip;
+  return {secret:f.secret??-1,secrets:f.secrets??{}};
 });
 post("fighters/:id/honor", { honor:{type:"integer",minimum:-1,maximum:15} },
   ({user,id,fighter,b})=>{
@@ -971,7 +1040,7 @@ post(
     }
     check(!missing.size, "请选择该角色参与的联网对局", 400);
     const agent = s.agents.find((a) => a.id === f.agent);
-    check(!f.draft && !agent?.draft, "请先处理接入页已有草稿", 409);
+    check(!f.draft && !agent?.draft, "请先处理工作室已有草稿", 409);
     const code = randomUUID();
     s.optimizations = (s.optimizations ?? []).filter(
       (c) => c.until > Date.now() && c.id !== id,
@@ -1294,10 +1363,24 @@ post(
       config = develop({...config,spec:b.spec??preset?.spec[config.weapon]??config.spec??0}, branches);
       validate(config);
     }
+    const optimized = a.draft.optimization;
     delete a.draft;
     if (!b.approve) return { rejected: true };
     const f = s.fighters.find((f) => f.id === fid);
-    if (f) f.versions.push(config);
+    if (f) {
+      f.versions.push(config);
+      if(optimized) {
+        // Same seed, swap sides to avoid granting the mirror victory on initiative alone.
+        const seed=1731, original=f.versions[0];
+        const beatsOriginal=simulate([config,original],seed,false).winner===0 &&
+          simulate([original,config],seed,false).winner===1;
+        const matches=optimized.matches??[optimized.match];
+        const picked=new Set(matches);
+        const rivals=s.history.filter(h=>picked.has(h.id)&&h.winner>=0&&h.ids[h.winner]!==fid)
+          .map(h=>h.ids[h.winner]);
+        (f.agentBuilds??={})[f.versions.length]={matches,beatsOriginal,rivals};
+      }
+    }
     else
       s.fighters.push({
         owner: user,
@@ -1336,7 +1419,7 @@ post(
     );
     check(
       !f.draft && !s.agents.find((a) => a.id === f.agent)?.draft,
-      "请先在接入页处理已有草稿，避免覆盖战术",
+      "请先在工作室处理已有草稿，避免覆盖战术",
       409,
     );
     if (b.restore !== undefined) {
@@ -1555,6 +1638,8 @@ post(
       winner: result.winner,
       at,
       gained: [[], []] as string[][],
+      secretGear: pair.map(f=>f.secret??-1),
+      discoveries: [[],[]] as number[][],
       honors: pair.map(f => f.career?.equippedTitle ?? null),
       rewards: [[],[]] as string[][],
       mode: friendly ? "好友擂台 · 非排位" : signal
@@ -1567,7 +1652,16 @@ post(
       delta,
     };
     if (ranked) {
-      const match = { ...summary, ...result };
+      const agentRevenge=pair.map((f,i)=>!!f.agentBuilds?.[f.versions.length]?.rivals?.includes(pair[1-i].id));
+      const match = { ...summary, ...result, agentRevenge };
+      pair.forEach((f,i)=>{
+        const book=f.secrets??={};
+        for(const k of discover(f,pair[1-i],match,i)){
+          if(book[k]) continue;
+          book[k]={at,match:summary.id,seen:false};
+          summary.discoveries[i].push(k);
+        }
+      });
       summary.gained = pair.map((f, i) => {
         syncRankGear(f);
         recordRank(f, summary.winner === i);

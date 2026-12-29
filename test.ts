@@ -244,6 +244,19 @@ for (const commands of [
     400,
   );
 }
+{
+  const agent = await call("agents/bind", "", await call("codes", "one", {}));
+  const { id:fid } = await call("fighters", agent.token, sample);
+  const { code, base } = await call("fighters/" + fid + "/appearance-code", "one", {});
+  assert.equal((await call("art/current", code)).id, base);
+  await call("art/patch", code, { fid, base, part:"face", commands:[dot] });
+  assert(!(await call("fighters")).some(f => f.id === fid));
+  const [draft] = await call("drafts", "one");
+  assert.equal(draft.fid, fid);
+  assert(draft.tree);
+  await call("drafts/" + draft.id + "/decide", code, { approve:true }, 403);
+  await call("agents/" + agent.id + "/revoke", "one", {});
+}
 const a = await join("one", { ...sample, art: ronin });
 const respec = "fighters/" + a.fighter + "/respec";
 await call(respec, a.token, {}, 403);
@@ -254,6 +267,31 @@ const [reset] = await call("drafts", "one");
 assert(reset.tree);
 await call("drafts/" + reset.id + "/decide", "one", { approve: false });
 const patch = { part: "face", commands: [dot], base: "1" };
+{
+  const fid = a.fighter;
+  const path = "fighters/" + fid + "/appearance-code";
+  await call(path, "two", {}, 403);
+  await call(path, a.token, {}, 403);
+  const old = await call(path, "one", {});
+  const { code, base } = await call(path, "one", {});
+  await call("art/current", old.code, undefined, 403);
+  assert.equal(base, "1");
+  assert.equal((await call("art/current", code)).fid, fid);
+  await call("fighters/" + fid + "/versions", code, sample, 403);
+  await call("art/patch", code, { ...patch, fid:"other" }, 403);
+  await call("art/patch", code, { ...patch, fid, base:"2" }, 409);
+  await call("art/patch", code, { ...patch, fid, points:[] }, 400);
+  await call("art/patch", code, { ...patch, fid, palette:[{slot:0,tint:"#123456",effect:"heavy"}] }, 400);
+  await call("art/patch", code, { ...patch, fid, palette:[{slot:0,tint:"#123456"}] });
+  await call("art/patch", code, { ...patch, fid }, 403);
+  const [draft] = await call("drafts", "one");
+  assert.equal(draft.config.skills[0].tint, "#123456");
+  const stale = await call(path, "one", {});
+  assert.equal(stale.base, draft.id);
+  await call("drafts/" + draft.id + "/decide", "one", { approve:false });
+  await call("art/current", stale.code, undefined, 409);
+  await call("art/patch", stale.code, { ...patch, fid }, 409);
+}
 await call("art/patch", a.token, patch);
 await call("art/patch", a.token, patch, 409);
 const pending = await call("art/current", a.token);
@@ -400,11 +438,26 @@ await call(petRoute,"one",{pet:0});
 assert.equal((await call("fighters/"+a.fighter)).pet,0);
 const outfit = "fighters/" + a.fighter + "/outfit";
 await call(outfit, "one", { tier: 0 }, 400);
+const secretRoute="fighters/"+a.fighter+"/secrets";
+await call(secretRoute,"one",{equip:14},400);
+await call("fighters/"+b.fighter+"/pet","two",{pet:0});
 const next = await call("matches", b.token, { fighter: b.fighter });
 assert.deepEqual(next.versions, [1, 2]);
 assert.equal(next.mode, "排位赛");
 assert.equal(next.season,seasonAt(next.at));
 assert.equal(next.pets[1],0);
+assert(next.discoveries.every(ids=>ids.includes(14)));
+await call(secretRoute,"two",{equip:14},403);
+const inboxSecrets=(await call("leaderboard","one")).find(f=>f.id===a.fighter).secrets;
+assert.equal(inboxSecrets[14].match,next.id);
+assert.equal(inboxSecrets[14].seen,false);
+const claimed=await call(secretRoute,"one",{equip:14,seen:[14]});
+assert.equal(claimed.secrets[14].seen,true);
+assert.equal(claimed.secret,14);
+const sampleSecret=await call("matches",a.token,duel);
+assert.equal(sampleSecret.secretGear[0],14);
+assert.deepEqual(sampleSecret.discoveries,[[],[]]);
+await call(secretRoute,"one",{equip:-1});
 await call(petRoute,"one",{pet:-1});
 const savedScene=await call("matches/"+next.id+"/replay");
 assert.equal(savedScene.pets[1],0);

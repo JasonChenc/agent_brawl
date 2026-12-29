@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef } from "react";
 import { tr } from "./i18n";
 import { pets, seasons, seasonAt, weatherFor } from "./world";
 import { drawPet } from "./companion";
@@ -66,33 +66,11 @@ export function Climate({ map, season, setSeason }) {
     </div>
   );
 }
-export function PetGallery({ item, save }) {
-  const [busy, start] = useState(false);
-  const current = item?.pet ?? -1,
-    days = item?.frameDays ?? 0;
-  return (
-    <div className="pets">
-      <h2>{tr("像素伙伴")}</h2>
-      <p>{tr("伙伴会在场边观战，不影响战斗。")}</p>
-      <div>
-        {pets.map((pet, i) => (
-          <button
-            key={pet.name}
-            aria-pressed={current === i}
-            disabled={busy || !item?.mine || days < pet.days}
-            onClick={async () => {
-              start(true);
-              try {
-                await save(current === i ? -1 : i);
-              } finally {
-                start(false);
-              }
-            }}
-          >
-            <Motion
+export function PetPortrait({i}) {
+  return <Motion
               w={64}
               h={64}
-              label={tr(pet.name)}
+              label={tr(pets[i].name)}
               sceneKey={i}
               make={() => {
                 const canvas=document.createElement("canvas");
@@ -104,19 +82,5 @@ export function PetGallery({ item, save }) {
                   return canvas;
                 };
               }}
-            />
-            <b>{current === i && "✓ "}{tr(pet.name)}</b>
-            {days < pet.days && <progress value={days} max={pet.days} aria-label={tr(pet.name)} />}
-            <small>
-              {current === i
-                ? tr("已携带 · 点击休息")
-                : days < pet.days
-                  ? tr("每日任务") + " · " + days + "/" + pet.days + tr("天")
-                  : tr(item?.mine ? "携带" : "创建战士后可用")}
-            </small>
-          </button>
-        ))}
-      </div>
-    </div>
-  );
+            />;
 }

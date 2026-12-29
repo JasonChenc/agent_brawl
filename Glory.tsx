@@ -46,7 +46,7 @@ export function Glory({ item, api, refresh, tab, c, set }) {
   return (
     <div
       className="glory"
-      hidden={!["生涯", "荣耀殿堂", "平行训练场"].includes(tab)}
+      hidden={!["生涯", "荣耀殿堂", "方案记录"].includes(tab)}
     >
       {tab === "生涯" && (
         <>
@@ -198,8 +198,9 @@ export function Glory({ item, api, refresh, tab, c, set }) {
           })}
         </>
       )}
-      {item.mine && tab === "平行训练场" && (
+      {item.mine && tab === "方案记录" && (
         <>
+          <details className="trainingFold"><summary>{tr("平行训练场")}</summary>
           <h3>{tr("比较最近的战士方案")}</h3>
           <p>
             {tr("每版轮换站位挑战六名预设各 20 场。相同种子，不计排位或徽章。")}
@@ -274,7 +275,7 @@ export function Glory({ item, api, refresh, tab, c, set }) {
             </table>
           )}
           <small>{tr("平局计半分")}</small>
-        </>
+        </details></>
       )}
     </div>
   );

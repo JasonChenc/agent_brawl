@@ -30,3 +30,9 @@
 @media(max-width:760px){
  .hud:has(.honorPlate) .namedFighter:not(:has(.honorPlate))::after {content:"";flex-basis:100%;height:12.5px}
 }
+.regalia .titlePicker {position:relative;display:flex;align-items:center;justify-content:center;gap:6px;min-height:32px;border:1px solid #615679;color:#ffdb87;background:#211e35;margin:0 auto 4px;padding:3px 9px;width:fit-content}
+.titlePicker:after {content:"▾"}
+.titlePicker:focus-within {outline:2px solid #ffd667}
+.titlePicker select {position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.titlePicker:has(select:disabled) {opacity:.65}
+.titlePicker:has(select:disabled):after {content:"◇"}

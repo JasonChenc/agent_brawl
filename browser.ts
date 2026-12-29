@@ -66,7 +66,7 @@ try {
     };
   });
   await setup.goto(base);
-  await setup.getByText("接入 Agent", { exact: true }).click();
+  await setup.getByText("Agent 工作室", { exact: true }).click();
   const create = setup.getByRole("button", { name: /一键创建角色/ });
   await create.click();
   for (const [name, prefix] of [
@@ -83,7 +83,7 @@ try {
     assert(await setup.evaluate(() => document.body.scrollWidth <= innerWidth));
   }
   await setup.reload();
-  if (!(await create.count())) await setup.getByText("接入 Agent", { exact: true }).click();
+  if (!(await create.count())) await setup.getByText("Agent 工作室", { exact: true }).click();
   await create.click();
   await setup.getByText(/如果没有打开/).waitFor();
   assert(await setup.evaluate(() => document.body.dataset.agentLink?.startsWith("cursor://")));
@@ -140,7 +140,7 @@ try {
     p.setDefaultTimeout(5000);
     await p.addInitScript((user) => sessionStorage.setItem("user", user), name);
     await p.goto(base);
-    await p.getByText("接入 Agent", { exact: true }).click();
+    await p.getByText("Agent 工作室", { exact: true }).click();
     assert.equal(await p.locator("main select").count(), 0);
     assert.equal(await p.locator(".effectList>div").count(), 0);
     await p.getByText("一键创建角色").click();
@@ -320,6 +320,8 @@ try {
   await arena.getByText("只分析战报",{exact:true}).click();
   assert.equal(await arena.getByText("授权并复制优化指令").count(),0);
   await arena.goto(base);
+  await a.post("fighters/"+a.id+"/pet",{pet:0},"one");
+  await b.post("fighters/"+b.id+"/pet",{pet:0},"two");
   await arena.getByText("排位匹配",{exact:true}).click();
   for(let round=0;round<2;round++){
     const result=arena.waitForResponse(r=>r.url().endsWith("/matches") && r.request().method()==="POST");
@@ -331,6 +333,15 @@ try {
     assert.equal(ranked.ids[0],a.id);
     await arena.waitForURL("**/?match="+ranked.id);
     await arena.locator(".controls input").press("End");
+    if(ranked.discoveries[0].length){
+      await arena.locator(".sv-chest").waitFor();
+      await arena.waitForTimeout(1300);
+      await arena.locator(".secretPanel").screenshot({path:"secret-found.png"});
+      for(let n=0;n<ranked.discoveries[0].length;n++)
+        await arena.locator(".sv .sv-primary").first().click();
+      await arena.locator(".sv-grid").waitFor();
+      await arena.locator(".secretPanel .float-right").click();
+    }
     await arena.getByText("继续排位",{exact:true}).click();
   }
   await arena.goto(base);
@@ -369,7 +380,7 @@ try {
       );
       await p.keyboard.press("Escape");
       await p.locator("[role=dialog]").waitFor({state:"hidden"});
-      await p.getByText("接入 Agent", { exact: true }).click();
+      await p.getByText("Agent 工作室", { exact: true }).click();
       await pickSkills(p);
       await p
         .getByRole("button", { name: "确认发布", exact: true })
@@ -386,6 +397,8 @@ try {
       await lab.getByText("最近 20").click();
       const sample = await lab.locator(".labList input:checked").count();
       assert(sample >= 1);
+      await lab.getByText("授权并一键优化").click();
+      await lab.getByText("Claude Desktop").waitFor();
       await lab.getByText("复制只读分析").click();
       await lab.getByText(/已复制，请粘贴/).waitFor();
       const read = await p.evaluate(() => navigator.clipboard.readText());
@@ -495,10 +508,28 @@ try {
   } finally {
     Date.now = realNow;
   }
+  await a.p.locator(".studioMore summary").first().click();
   await a.p.getByText("详情", { exact: true }).first().click();
   const card = a.p.locator(".dossier");
   await a.p.evaluate(() => document.fonts.ready.then(() => true));
   await a.p.getByText(/战术已发布/).waitFor({ state: "hidden" });
+  const picker = card.locator(".titlePicker select");
+  const titleId = await picker.locator("option").nth(1).getAttribute("value");
+  await picker.selectOption(titleId!);
+  await card.locator(".titlePicker .honorPlate").waitFor();
+  await card.locator(".sheetTabs").getByText("技能",{exact:true}).click();
+  for(const how of ["cross","escape","outside","footer"]){
+    await card.locator(".detailTools").getByText("战术研究室").click();
+    await a.p.locator(".labPanel").waitFor();
+    if(how==="escape") await a.p.keyboard.press("Escape");
+    else if(how==="outside") await a.p.locator(".overlay").click({position:{x:2,y:2}});
+    else if(how==="cross") await a.p.locator(".labPanel .float-right").click();
+    else await a.p.locator(".pbLab").getByText("关闭",{exact:true}).click();
+    assert.equal(await card.locator(".sheetTabs [aria-pressed=true]").innerText(),"技能");
+  }
+  await picker.selectOption("-1");
+  await card.locator(".titlePicker .honorPlate").waitFor({state:"hidden"});
+  await card.locator(".sheetTabs").getByText("概览",{exact:true}).click();
   const fits = () =>
     card
       .locator(".sheetBody")
@@ -508,6 +539,10 @@ try {
           el.scrollWidth <= el.clientWidth + 1,
       );
   assert(await fits());
+  assert(await card.locator(".detailTools").evaluate(el=>{
+    const [a,b,c]=Array.from(el.children,(node:Element)=>node.getBoundingClientRect());
+    return a.top===b.top && a.left===c.left && Math.abs(b.right-c.right)<1;
+  }));
   await card.screenshot({ path: "profile-desktop.png" });
   await a.p.setViewportSize({ width: 390, height: 844 });
   await card.screenshot({ path: "profile-mobile.png", animations: "disabled" });
@@ -518,17 +553,33 @@ try {
   await card.getByText("外观", { exact: true }).click();
   for (const [width, height] of [[1280,720],[390,844],[375,667]]) {
     await a.p.setViewportSize({width,height});
-    const action = card.locator(".outfitActions button");
-    await action.waitFor();
-    assert(await action.evaluate(el=>{
-      const r=el.getBoundingClientRect();
-      return r.bottom<=innerHeight && r.top>=0 &&
-        document.elementFromPoint(r.left+r.width/2,r.bottom-3)===el;
-    }));
+    const vault = a.p.locator(".vaultPanel");
+    await vault.locator(".vaultGrid").waitFor();
+    assert(await vault.evaluate(el=>el.scrollWidth<=el.clientWidth));
   }
   await a.p.setViewportSize({width:1280,height:720});
-  await card.getByText(/苍穹光翼/).last().click();
-  assert.equal(await card.locator(".botChecklist button").count(),6);
+  await a.p.locator(".vaultGrid").getByText(/苍穹光翼/).click();
+  assert.equal(await a.p.locator(".botChecklist button").count(),6);
+  await a.p.locator(".vaultTabs").getByText("伙伴",{exact:true}).click();
+  assert.equal(await a.p.locator(".vaultGrid canvas").count(),(await import("./world")).pets.length);
+  for (const width of [1280,820,390,320]) {
+    await a.p.setViewportSize({width,height:800});
+    for (const tab of ["全部","伙伴"]) {
+      await a.p.locator(".vaultTabs").getByText(tab,{exact:true}).click();
+      const grid = a.p.locator(".vaultGrid");
+      assert(await grid.evaluate(el=>el.scrollWidth<=el.clientWidth));
+      assert(await grid.locator("canvas").evaluateAll(nodes=>nodes.every(canvas=>{
+        const button=canvas.closest("button")!;
+        const label=button.querySelector(".petLabel")!;
+        const b=button.getBoundingClientRect(),c=canvas.getBoundingClientRect(),l=label.getBoundingClientRect();
+        return c.width>0 && c.left>=b.left && c.right<=b.right && c.top>=b.top && c.bottom<=b.bottom &&
+          l.right<=b.right && l.height<26 && (l.left>=c.right || l.top>=c.bottom);
+      })),tab+" "+width);
+      if(width===1280 || width===320) await grid.screenshot({path:"pets-"+width+"-"+tab+".png"});
+    }
+  }
+  await a.p.setViewportSize({width:1280,height:720});
+  await a.p.locator(".vaultPanel .float-right").click();
   await a.p.getByText(/荣耀殿堂/).click();
   await card.getByText("只看已获得").click();
   assert.equal(await card.locator(".locked").count(),0);
@@ -539,6 +590,7 @@ try {
   await card.getByText("生涯", { exact: true }).click();
   await card.locator(".chronicle a").first().waitFor();
   await card.screenshot({ path: "career-preview.png" });
+  await card.getByText("方案记录",{exact:true}).click();
   await a.p.getByText(/平行训练场/).click();
   await a.p.getByText("开始训练", { exact: true }).click();
   await a.p
@@ -547,16 +599,43 @@ try {
     .waitFor();
   await a.p.locator("section button").first().click();
   await a.p.goto(base);
-  await a.p.locator(".wingReward").click();
+  await a.p.locator(".vaultLink").click();
+  await a.p.locator(".vaultTabs").getByText("段位翅膀").click();
   await a.p.getByText("佩戴外观",{exact:true}).click();
   await a.p.getByText("卸下外观",{exact:true}).waitFor();
   await a.p.reload();
-  await a.p.locator(".wingReward").click();
+  await a.p.locator(".vaultLink").click();
+  await a.p.locator(".vaultTabs").getByText("段位翅膀").click();
   await a.p.getByText("卸下外观",{exact:true}).click();
   await a.p.getByText("佩戴外观",{exact:true}).waitFor();
   await a.p.getByLabel("关闭",{exact:true}).click();
-  await a.p.getByText("接入 Agent",{exact:true}).click();
+  await a.p.getByText("Agent 工作室",{exact:true}).click();
+  await a.p.getByText("修改外观",{exact:true}).click();
+  await a.p.locator(".studioLook input").fill("冰蓝剑光");
+  await a.p.locator(".studioLook").getByText("一键修改外观").click();
+  await a.p.locator(".studioLook").getByText("Claude Desktop").waitFor();
+  await a.p.locator(".studioLook").getByText("复制修改要求").click();
+  const artPrompt = await a.p.evaluate(()=>navigator.clipboard.readText());
+  assert(artPrompt.includes("冰蓝剑光") && artPrompt.includes("art/current") && artPrompt.includes("fid"));
+  await a.p.getByText("优化战士",{exact:true}).click();
+  await a.p.locator(".labPanel .float-right").click();
+  assert.equal(await a.p.locator(".studioLook input").inputValue(),"冰蓝剑光");
+  const authorization = artPrompt.match(/Authorization: (Bearer art_[^\s]+)/)?.[1];
+  assert(authorization);
+  const headers = {Authorization:authorization,"Content-Type":"application/json"};
+  const current = await fetch(base+"/api/v1/art/current",{headers});
+  assert.equal(current.status,200);
+  const art = await current.json();
+  assert.equal(art.fid,a.id);
+  const result = await fetch(base+"/api/v1/art/patch",{method:"POST",headers,
+    body:JSON.stringify({fid:art.fid,base:art.id,changes:[
+      {part:"back",commands:[]},{part:"head",commands:[{op:"pixel",at:[40,30],color:"#FFFFFF"}]}
+    ]})});
+  assert.equal(result.status,200);
+  assert((await result.json()).pending);
+  assert.equal((await fetch(base+"/api/v1/art/current",{headers})).status,403);
   a.p.once("dialog", (d) => d.accept());
+  await a.p.locator(".studioMore summary").click();
   await a.p.getByText("删除角色").click();
   await a.p.getByText("删除角色").waitFor({ state: "hidden" });
   console.log("Two browser contexts OK");

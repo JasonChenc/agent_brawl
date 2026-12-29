@@ -1,3 +1,4 @@
+import {drawPetSecret} from "./petSecrets";
 import { companion, petGesture } from "./companion";
 
 // Use match time and seed so pausing, seeking and replaying preserve reactions.
@@ -14,6 +15,7 @@ export function battlePet(
   ownerX: number,
   ownerY: number,
   zoom: number,
+  finds:number[]=[], same=false,
 ) {
   const variant = ((seed + id * 17 + i * 31) >>> 0) % 3;
   const won = outro > 0 && winner === i;
@@ -79,6 +81,13 @@ export function battlePet(
   c.scale(face * zoom, zoom);
   if (idle) c.rotate(idle.tilt);
   c.drawImage(companion(id, calm ? 0 : time + outro, mood), -32, -32, 64, 64);
+  const surprise=finds.find(k=>k>=10 && k<=15 && k!==14);
+  if(!calm && ((same && time<65) || (outro>0 && surprise!==undefined))){
+    c.save();
+    c.translate(-32,-32);
+    drawPetSecret(c,outro>0?surprise??14:14,outro>0?outro:time);
+    c.restore();
+  }
   const pixel = (a, b, w, h, col) => {
     c.fillStyle = col;
     c.fillRect(Math.round(a), Math.round(b), w, h);
