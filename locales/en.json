@@ -1032,11 +1032,11 @@
   "再练一场": "Train again",
   "换战术再战": "Change tactics & retry",
   "按战士原有的规则顺序行动": "Follow the fighter’s existing priorities.",
-  "优先用 Q，再接普攻": "Prioritize Q, then basic attacks.",
-  "近身优先普攻，搭配 W 和反击架势": "Attack up close, with W and a counter stance.",
+  "优先用技能 1，再接普攻": "Prioritize Skill 1, then basic attacks.",
+  "近身优先普攻，搭配技能 2 和反击架势": "Attack up close, with Skill 2 and a counter stance.",
   "先闪避来袭，再后撤拉开距离": "Dodge incoming attacks and back away at close range.",
-  "优先重击技能，没有重击时优先 R": "Prioritize a heavy skill, or R if none.",
-  "对手残血时优先 R，平时优先普攻": "Prioritize R against low HP, otherwise use basic attacks.",
+  "优先重击技能，没有重击时优先技能 3": "Prioritize a heavy skill, or Skill 3 if none.",
+  "对手残血时优先技能 3，平时优先普攻": "Prioritize Skill 3 against low HP, otherwise use basic attacks.",
   "首场排位解锁段位外观": "Complete a ranked match to unlock wings",
   "段位翅膀已集齐": "All rank wings unlocked",
   "伙伴已集齐": "All pets unlocked",
@@ -1092,5 +1092,8 @@
   "六种武器各获胜一次": "Win with all six weapons",
   "新增收藏图鉴，可试穿未解锁的翅膀、预览伙伴，查看徽章和称号的获取条件。": "Preview locked wings and pets in the Collection and see how to earn medals and titles.",
   "战士根据近期排位表现形成 8 种风格之一，可收集并佩戴 16 种称号。": "Recent ranked matches shape one of eight fighting styles. Collect and equip 16 titles.",
-  "强化暴击震屏、破防定格和六种武器的击倒演出。试玩后可换战术再战，对比两局的输出与承伤。": "Critical hits shake the screen, guard breaks freeze the action, and six weapons get distinct finishes. Retry a practice fight with new tactics and compare damage dealt and taken."
+  "强化暴击震屏、破防定格和六种武器的击倒演出。试玩后可换战术再战，对比两局的输出与承伤。": "Critical hits shake the screen, guard breaks freeze the action, and six weapons get distinct finishes. Retry a practice fight with new tactics and compare damage dealt and taken.",
+  "首页图标、武器与翅膀细节更新。技能预览从武器尖端释放。": "Updated home icons, weapons and wings. Skill previews now launch from the weapon tip.",
+  "徽章新增铜盾、银翼和金冠造型。已佩戴的称号显示在战斗血条旁。": "Medals now feature bronze shields, silver wings and gold crowns. Equipped titles appear beside battle health bars.",
+  "移除破防时的画面定格，战术提示统一显示技能编号。": "Removed the freeze on guard breaks. Tactics now use skill numbers."
 }

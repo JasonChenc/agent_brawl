@@ -113,6 +113,19 @@ function plumage(t: number, frame: number) {
     r(light, x, y - size, 1, size * 2 + 1);
     r(white, x, y);
   }
+  // Stepped setting, split facets and a pinpoint reflection.
+  function jewel(x: number, y: number) {
+    r(dark, x - 1, y - 3, 3, 7);
+    r(dark, x - 2, y - 2, 5, 5);
+    r(dark, x - 3, y - 1, 7, 3);
+    r(mid, x - 2, y, 5, 1);
+    r(mid, x - 1, y - 1, 3, 3);
+    r(light, x, y - 2, 1, 5);
+    r(light, x - 2, y, 2, 1);
+    r(light, x + 1, y + 1);
+    r(white, x - 1, y - 1, 2, 1);
+    r(white, x, y);
+  }
   // Ground ornaments belong to ranked sets only. Keep the boot line at y=31.
   if (t >= 4 && t <= 7) {
     const radius = 27 + 2 * (t - 4);
@@ -125,7 +138,7 @@ function plumage(t: number, frame: number) {
         if (layer && step > 34) continue;
         const x = round(rx * Math.cos(a)),
           y = 31 + round(ry * Math.sin(a));
-        r(dark, x, y + 1, 1, 2);
+        r(!layer && step < 12 ? mid : dark, x, y + 1, 1, 2);
         r(step < 6 ? white : layer || step > 42 ? mid : light, x, y);
       }
     }
@@ -139,7 +152,7 @@ function plumage(t: number, frame: number) {
       for (const side of [-1, 1]) {
         const x = side * (radius + 4);
         p(mid, x - 4, 31, x, 26, x + 4, 31, x, 36);
-        star(x, 31, 2);
+        jewel(x, 31);
       }
   }
   if (t === 6 || t === 7) {
@@ -148,6 +161,7 @@ function plumage(t: number, frame: number) {
       const x = round(36 * Math.cos(a)),
         y = round(36 * Math.sin(a)) - 14;
       r(dark, x - 1, y - 1, 3, 3);
+      if (i % 30 < 10) r(mid, x + round(x / 18), y + round((y + 14) / 18));
       r(i % 6 ? light : white, x, y);
     }
     for (let i = 0; i < 8; i++) {
@@ -230,6 +244,8 @@ function plumage(t: number, frame: number) {
           p(ink, 10, 1, mx, my - 6, x + 2, y, mx + 2, my + 8, 10, 13);
           p(mid, 12, 3, mx, my - 4, x, y, mx + 2, my + 6, 11, 11);
           p(light, 13, 5, mx, my - 4, x, y, mx, my, 15, 8);
+          p(dark, mx, my + 2, x, y, mx + 2, my + 5);
+          p(light, mx, my, x, y, mx + 3, my + 1);
           p(white, mx, my - 4, x, y, mx + 2, my - 1);
           return;
         }
@@ -267,6 +283,10 @@ function plumage(t: number, frame: number) {
         p(mid, 11, 6, mx - 3, my - w + 2, x, y, mx + 2, my + 3, 14, 11);
         p(light, 12, 6, mx - 3, my - w + 2, x, y, mx, my, 19, 7);
         p(white, mx - 3, my - w + 2, x, y, mx, my - w + 4);
+        // Break the lower vane into a bright ridge and a recessed barb.
+        p(light, mx, my, x - 1, y + 2, mx + 3, my + 1);
+        p(mid, mx + 2, my + 4, x - 2, y + 4, x - 4, y + 7);
+        r(white, mx - 1, my - w + 3, 2, 1);
         if (t >= 3) p(light, 15, 8, mx + 1, my + 3, mx - 3, my + 6, 19, 10);
         const travel = ((frame + 72 - j * 3) % 72) / 42;
         if (travel < 1) {
@@ -280,7 +300,9 @@ function plumage(t: number, frame: number) {
       p(ink, 13, y, 24, y - 10, 31, y - 6, 27, y + 4, 16, y + 10);
       p(light, 14, y, 24, y - 8, 29, y - 5, 26, y + 3, 16, y + 8);
       p(mid, 16, y, 24, y - 5, 26, y - 4, 24, y + 2, 16, y + 7);
-      star(24, y - 3, 1);
+      p(white, 15, y, 24, y - 8, 22, y - 5);
+      p(dark, 16, y + 6, 23, y + 1, 25, y + 2);
+      jewel(24, y - 3);
     }
     for (let j = 0; j < (t === 8 ? 0 : 3 + t); j++) {
       const u = ((frame + 23 * j) % 72) / 72;
@@ -295,7 +317,12 @@ function plumage(t: number, frame: number) {
     p(light, -10, -41, -12, -52, -5, -47, 0, -58, 5, -47, 12, -52, 10, -41);
     r(mid, -9, -44, 19, 2);
     p(dark, -4, -48, 0, -54, 4, -48, 0, -43);
-    star(0, -49, 1);
+    for (const side of [-1, 1]) {
+      p(mid, 5 * side, -47, 12 * side, -52, 9 * side, -45);
+      r(white, 9 * side, -50, 1, 2);
+      r(white, 6 * side - 1, -44, 3, 1);
+    }
+    jewel(0, -49);
   }
   return c.canvas;
 }

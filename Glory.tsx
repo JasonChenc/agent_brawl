@@ -1,3 +1,4 @@
+import {PixelMedal} from "./PixelMedal";
 import { tr } from "./i18n";
 
 import { schemeName } from "./controls";
@@ -12,9 +13,7 @@ export function Medal({ id }) {
   const color = ["#f29468", "#88ddff", "#ffdf70"][b.tier];
   return (
     <span style={{ color }} className="honor" data-tier={b.tier}>
-      <svg width="26" height="26" aria-hidden="true">
-        <use href={"/medals.svg#" + b.stat} />
-      </svg>
+      <PixelMedal stat={b.stat} tier={b.tier}/>
       {tr(b.name)}
     </span>
   );

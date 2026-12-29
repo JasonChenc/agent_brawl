@@ -1,9 +1,11 @@
+import {HonorPlate} from "./HonorPlate";
 import React, {useEffect,useRef,useState} from "react";
 import {RotateCcw} from "lucide-react";
 import {tr} from "./i18n";
-import {badges, ranks, weaponNames} from "./career";
+import {weaponPortrait} from "./weaponPortrait";
+import {honors,badges, ranks, weaponNames} from "./career";
 import {Medal} from "./Glory";
-import {presets,colors,skillColor} from "./engine";
+import {isMelee,presets,colors,skillColor} from "./engine";
 import {fighterCycle,tips,aura,sprite} from "./pixel";
 import {rankArt,regalia} from "./rankArt";
 import {drawPet} from "./companion";
@@ -11,19 +13,19 @@ import {pets} from "./world";
 import {skillFx} from "./skillFx";
 import "./showcase.css";
 
-const tabs = ["徽章","段位翅膀","武器","技能","像素伙伴"];
+const tabs = ["徽章","段位翅膀","武器","技能","像素伙伴","称号"];
 const weapons = weaponNames.map((_,i)=>presets.find(f=>f.weapon===i)!);
 
 export function Showcase({active,scene,initial}) {
-  const [tab,select]=useState([1,4,3,0][initial.group]);
-  const [choice,choose]=useState([initial.group===3?initial.i:0,initial.group===0?initial.i:8,active.weapon,0,initial.group===1?initial.i:0]);
+  const [tab,select]=useState([1,4,5,0][initial.group]);
+  const [choice,choose]=useState([initial.group===3?initial.i:0,initial.group===0?initial.i:8,active.weapon,0,initial.group===1?initial.i:0,initial.group===2?initial.i:0]);
   const [run,replay]=useState(0);
   const id=choice[tab];
   const fighter=tab===2 ? weapons[id] : active;
   const skill=fighter.skills[choice[3]];
   const canvas=useRef<HTMLCanvasElement>(null);
   const groups=[badges.map(b=>tr(b.name)),regalia.map((v,i)=>tr(ranks[i]??"擂台挑战")+" · "+tr(v)),
-    weaponNames.map(v=>tr(v)),active.skills.map(s=>presets.includes(active)?tr(s.name):s.name),pets.map(p=>tr(p.name))];
+    weaponNames.map(v=>tr(v)),active.skills.map(s=>presets.includes(active)?tr(s.name):s.name),pets.map(p=>tr(p.name)),honors.map(h=>tr(h))];
   const medal=badges[id];
   useEffect(()=>{
     const c=canvas.current!.getContext("2d")!;
@@ -31,7 +33,6 @@ export function Showcase({active,scene,initial}) {
     const cycle=fighterCycle(fighter);
     const strike=sprite(fighter,4);
     const windup=sprite(fighter,3);
-    const gear=tab===2 ? [0,3,4].map(pose=>sprite(fighter,pose,"weapon")) : [];
     const start=performance.now();
     let raf=0,last=-1;
     function draw(now:number){
@@ -49,71 +50,37 @@ export function Showcase({active,scene,initial}) {
       c.translate(160,72);
       if(tab===0){
         const shade=["#ff9854","#87e8ff","#ffdb65"][medal.tier];
-        const glow=c.createRadialGradient(0,0,10,0,0,66);
-        glow.addColorStop(0,shade+"55");glow.addColorStop(1,shade+"00");
-        c.fillStyle=glow;c.fillRect(-66,-66,132,132);
-        c.fillStyle=shade;
-        for(const side of [-1,1]){
-          for(let i=0;i<3;i++){
-            c.globalAlpha=.65-i*.17;
-            c.fillRect(side===1?39:-85,i*3-3,46,0.5);
-          }
-          for(let i=0;i<6;i++){
-            const a=(i-2.5)*.34;
-            c.globalAlpha=.6+.25*Math.sin(i+phase*Math.PI*2);
-            c.fillRect(side*Math.cos(a)*36-1,Math.sin(a)*36-1,2,2);
+        const arrival=still?1:Math.min(1,tick/18);
+        const seed=Math.floor(id/3);
+        c.fillStyle="#10112c88";
+        c.fillRect(-160,-72,320,144);
+        for(const sign of [-1,1]){
+          for(let n=0;n<3+medal.tier;n++){
+            const lit=arrival>(n+1)/7;
+            const x=sign*(34+7*n), y=4+n*2;
+            c.fillStyle=lit?shade:"#514562";
+            c.globalAlpha=.95-.12*n;
+            for(let j=0;j<4;j++) c.fillRect(x+sign*j,y-j*2,2,5-j);
           }
         }
-        for(let i=0;i<10;i++){
-          const t=(phase+i*.37)%1;
-          const x=(i%2?1:-1)*(32+(i*17)%40),y=30-64*t;
-          c.globalAlpha=Math.sin(t*Math.PI)**3*.85;
-          c.fillRect(x-.4,y-2,.8,4);c.fillRect(x-1.5,y-.4,3,.8);
+        c.fillStyle=shade;
+        for(let i=0;i<8+4*medal.tier;i++){
+          const t=(phase+i*.377)%1;
+          const x=(i%2?1:-1)*(29+(i*17+seed*7)%42);
+          const y=33-68*t;
+          c.globalAlpha=Math.sin(t*Math.PI)**4*.85;
+          c.fillRect(x-.5,y-1.8,1,3.6);c.fillRect(x-1.8,y-.5,3.6,1);
         }
       } else if(tab===2){
-        const tint=colors[fighter.color];
-        const charge=Math.min(1,phase/.32);
-        const release=Math.max(0,Math.min(1,(phase-.32)/.16));
-        const recover=Math.max(0,Math.min(1,(phase-.48)/.38));
-        const swing=Math.sin(release*Math.PI/2)*(1-recover)**2;
-        const ranged=id===3||id===4;
-        const a=still?.45:.48-.85*charge*(1-release)+1.35*swing;
-        const image=gear[still?0:phase<.32?1:phase<.57?2:0];
-        const tip=tips.get(image)!;
-        c.save();
-        if(ranged){
-          c.translate(-20-14*swing,14);
-          c.scale(id===3?2.6:2,id===3?2.6:2);
-        }else{
-          c.translate(-14,id===5?21:30);
-          c.rotate(a);
-          c.scale(id===5?2.4:2,id===5?2.4:2);
-        }
-        c.drawImage(image,-36,-36);
-        c.translate(tip.x-36,tip.y-36);
-        aura(c,tint,tick,!still&&swing>.5,id);
-        c.restore();
-        if(!still && phase>.32 && phase<.76){
-          const f=(phase-.32)/.44;
-          c.save();
-          if(ranged){
-            c.translate(28+120*Math.min(1,f*2),0);
-            c.fillStyle=tint;
-            c.fillRect(-44,-3,44,6);
-            c.fillStyle="#fff";
-            c.fillRect(-26,-1,30,2);
-          }else{
-            c.translate(52,4);
-            c.scale(.83,.83);
-            skillFx(c,id,0,tint,f,true,false);
-          }
-          c.restore();
-        }
+        weaponPortrait(c,id,tick,still);
+      } else if(tab===5){
+        c.translate(0,15);
+        c.drawImage(cycle(tick),-36,-34);
       } else if(tab===4){
         c.scale(1.18,1.18);c.translate(-32,-31);drawPet(c,id,still?0:tick);
       } else {
         const attack=tab===3;
-        const action=attack && !still && phase>.22 && phase<.51;
+        const action=attack && phase>=.22 && phase<.8;
         const f=action?strike:attack && phase<.22?windup:cycle(tick);
         const tip=tips.get(f)!;
         const tint=tab===3?skillColor(skill,fighter.color):colors[fighter.color];
@@ -129,13 +96,21 @@ export function Showcase({active,scene,initial}) {
         c.translate(tip.x-36,tip.y-34);
         aura(c,tint,tick,action,fighter.weapon);
         if(attack && phase<.32)skillFx(c,fighter.weapon,id,tint,phase/.32,false,still,skill.accent);
-        c.restore();
         if(attack && phase>=.28 && phase<.8){
           const p=(phase-.28)/.52;
-          c.translate(32+30*(1-(1-p)**3),0);
-          c.scale(.92,.92);
+          const melee=isMelee(fighter.weapon);
+          const travel=melee ? 9*p : 102*Math.min(1,p*2.4);
+          const trail=melee ? travel : Math.min(28,travel);
+          c.save();
+          c.globalAlpha=1-p;
+          c.fillStyle=tint;c.fillRect(travel-trail-2,-2,trail+4,4);
+          c.fillStyle="#ffffff";c.fillRect(travel-trail,-.5,trail+1,1);
+          c.restore();
+          c.translate(travel,0);
+          c.scale(.72,.72);
           skillFx(c,fighter.weapon,id,tint,p,true,still,skill.accent);
         }
+        c.restore();
       }
       c.restore();
     }
@@ -149,6 +124,7 @@ export function Showcase({active,scene,initial}) {
     <div className="showTabs">{tabs.map((v,i)=><button key={v} aria-pressed={tab===i} onClick={()=>select(i)}>{tr(v)}</button>)}</div>
     <div className="showStage" style={{backgroundImage:"linear-gradient(#12112a88,#0e102680),url("+scene+")"}}>
       <canvas ref={canvas} width={960} height={432}/>
+      {tab===5 && <b key={id+"-"+run} className="titlePlate" style={{color:id<8?"#deb5ff":"#ffda77"}}><HonorPlate id={id}/></b>}
       {tab===0 && <div className="badgeStar" key={id+"-"+run}><Medal id={medal.id}/></div>}
     </div>
     <div className="showTitle"><strong aria-live="polite">{groups[tab][id]}</strong>

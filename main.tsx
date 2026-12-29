@@ -1,3 +1,5 @@
+import {HonorPlate} from "./HonorPlate";
+import { ActionIcon } from "./ActionIcon";
 import { Showcase } from "./Showcase";
 import { ShareCard } from "./ShareCard";
 import {statesAt,icons} from "./statusFx";
@@ -46,7 +48,7 @@ import React, { useState as state, useEffect as effect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 
 import {
-  ScrollText,
+
   Feather,
   Compass,
   Volume2,
@@ -562,11 +564,11 @@ function matchSkill(m, i: number, j: number) {
 }
 const planHints = {
   default: "按战士原有的规则顺序行动",
-  rush: "优先用 Q，再接普攻",
-  guard: "近身优先普攻，搭配 W 和反击架势",
+  rush: "优先用技能 1，再接普攻",
+  guard: "近身优先普攻，搭配技能 2 和反击架势",
   kite: "先闪避来袭，再后撤拉开距离",
-  break: "优先重击技能，没有重击时优先 R",
-  burst: "对手残血时优先 R，平时优先普攻",
+  break: "优先重击技能，没有重击时优先技能 3",
+  burst: "对手残血时优先技能 3，平时优先普攻",
 };
 
 function damagePair(m) {
@@ -620,7 +622,7 @@ function Collection({f,scene,save,go,initial,preview}) {
       <div className="vaultView" style={{color:colors[a.quality]}}>
         <div className="vaultScene" style={{backgroundImage:"linear-gradient(#100e2440,#100e24bb),url("+scene+")"}}>
           <WingedAvatar f={f.config} tier={a.group===0?a.i:f.outfit??-1} pet={a.group===1?a.i:f.pet??-1}/>
-          <b key={key}>{a.group===3?<Medal id={badges[a.i].id}/>:tr(a.name)}</b>
+          <b key={key}>{a.group===3?<Medal id={badges[a.i].id}/>:a.group===2?<HonorPlate id={a.i}/>:tr(a.name)}</b>
         </div>
         <strong>{tr(["普通","稀有","史诗","传说","神话"][a.quality])} · {tr(owned?"已解锁":"预览")}</strong>
         <small>{a.hint}</small>
@@ -825,10 +827,11 @@ function Stage({ suspended, m, open, play, finish, next }) {
       <div className="hud" data-running={!paused && !suspended && !end}>
         {m.input.map((f, i) => (
           <div key={i} style={{ color: sides[i] }}>
-            <b>
-              P{i + 1}　{fighterName(f, m.ids?.[i])}
-            </b>{" "}
-            <small>{m.frames[t][i][2]} HP</small>
+            <div className="namedFighter">
+              <b>P{i + 1}　{fighterName(f, m.ids?.[i])}</b>
+              <HonorPlate id={m.honors?.[i]}/>
+              <small>{m.frames[t][i][2]} HP</small>
+            </div>
             <div className="life" role="meter" aria-label={fighterName(f,m.ids?.[i])+" HP"} aria-valuemin={0} aria-valuemax={maxHp} aria-valuenow={m.frames[t][i][2]}>
               <div className="recentHit" style={{width:m.frames[Math.max(0,t-10)][i][2]*100/maxHp+"%"}} />
               <div style={{ width: m.frames[t][i][2] * 100/maxHp + "%" }} />
@@ -1766,7 +1769,7 @@ function Detail({ lab, initialTab = "概览", f, item, refresh, edit, sync, wing
         </div>
         {career && (
           <div className="regalia">
-            {honors[career.title] && <strong className="honorName">✦ {tr(honors[career.title])}</strong>}
+            {honors[career.title] && <strong className="honorName"><HonorPlate id={career.title}/></strong>}
             {tr(career.rank)} · {tr(career.style || "初登擂台")}
             <div>
               {career.pins.map((id) => (
@@ -2841,7 +2844,7 @@ function App() {
                 : x.config.bio,
             )}
           </p>
-          {honors[x.honor] && <small className="honorName">✦ {tr(honors[x.honor])}</small>}
+          {honors[x.honor] && <small className="honorName"><HonorPlate id={x.honor}/></small>}
           {x.pins?.map((id) => (
             <Medal id={id} key={id} />
           ))}
@@ -3090,28 +3093,28 @@ function App() {
                   </div>}
                   <div className="quickActions">
                     {roster.length === 1 && <button onClick={() => detail(active)}>
-                      <Swords />
+                      <ActionIcon name="blades" />
                       <span>{tr("查看技能 ")}<small>{tr(weapons[active.config.weapon])}</small></span>
                     </button>}
                     {active.mine && active.daily && (
                       <button className="dayLink" onClick={() => detail(active, "荣耀殿堂")}>
-                        <ScrollText />
+                        <ActionIcon name="quest" />
                         <span>{tr("每日任务")}
                           <i className="taskMark" aria-hidden="true" data-done={completed===tasks.length}/>
                           <small>{completed} / {tasks.length}</small>
                         </span>
                       </button>
                     )}
-                    <button className="vaultLink" onClick={()=>open({vault:true})}><Trophy/><span>{tr("收藏图鉴")}</span></button>
+                    <button className="vaultLink" onClick={()=>open({vault:true})}><ActionIcon name="cup" /><span>{tr("收藏图鉴")}</span></button>
                     <button className="friendLink" onClick={()=>open({ invite:active })}>
-                      <Link /><span>{tr("好友擂台")}<small>{tr("邀请好友")}</small></span>
+                      <ActionIcon name="invite" /><span>{tr("好友擂台")}<small>{tr("邀请好友")}</small></span>
                     </button>
                     <button className="petLink" onClick={()=>open({petGallery:true})}>
-                      <img width={36} height={36} alt="" src={companion(active.pet>=0?active.pet:0,0).toDataURL()}/>
+                      <ActionIcon name="paw" />
                       <span>{tr("像素伙伴")}<small>{tr(pets[active.pet]?.name ?? "预览")}</small></span>
                     </button>
                     <button className="wingReward" onClick={() => open({ gallery: true })}>
-                      <Feather />
+                      <ActionIcon name="wing" />
                       <span>{tr(" 战士外观")}<small>{tr(active.mine ? active.outfit >= 0 ? regalia[active.outfit] : "已解锁 " + (active.unlockedTier + 1) + "/8" : "预览")}</small></span>
                     </button>
                   </div>

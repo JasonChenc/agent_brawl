@@ -293,6 +293,11 @@ try {
   arena.setDefaultTimeout(5000);
   await arena.addInitScript(()=>sessionStorage.setItem("user","one"));
   await arena.goto(base);
+  for (const width of [390,1440]) {
+    await arena.setViewportSize({width,height:844});
+    await arena.locator(".quickActions").screenshot({path:"actions-"+width+".png"});
+  }
+  await arena.setViewportSize({width:390,height:844});
   await arena.locator(".vaultLink").click();
   await arena.locator(".vaultView").getByText("特效预览").click();
   for(const tab of ["徽章","段位翅膀","武器","技能","像素伙伴"]){

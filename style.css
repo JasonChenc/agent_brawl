@@ -2601,8 +2601,6 @@ html:lang(en) .links button {padding-inline:8px}
 .wingPreview .botChecklist button:hover {background:#383654;border-color:#9f98dc}
 .wingPreview .botChecklist button strong {font-size:11px;font-weight:500}
 .honor svg {flex:none}
-.honor[data-tier="1"] svg {filter:drop-shadow(0 0 4px #43beffbd)}
-.honor[data-tier="2"] svg {filter:drop-shadow(0 0 4px #ffac33)}
 .locked .honor[data-tier] svg {animation:none;filter:none}
 main .patchLink {display:block;margin:8px auto;background:transparent;color:#cbc5eb;font-size:13px}
 .patchLink b,.patchNotes h3 {color:#ffda86}
@@ -2712,10 +2710,6 @@ main .loadout {display:flex;gap:20px;align-items:center;padding:20px 0}
 .quickActions {align-self:stretch;gap:1px;justify-content:center}
 main .quickActions button {display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:5px;padding:6px 15px;margin:0;width:auto;min-width:110px;border:none;border-radius:8px;color:#f1f0f5;background:none}
 main .quickActions button:hover {background:#202332}
-.quickActions button svg,.quickActions button img {height:32px;width:32px;object-fit:contain;padding:3px;stroke-width:1.6}
-.quickActions button img {padding:0}
-.quickActions .dayLink svg {color:#ffcf78}
-.quickActions .wingReward svg {color:#a5c7f9}
 main .quickActions button span {font-size:14px;line-height:1.5;color:inherit}
 main .quickActions button small {display:block;margin:2px 0 0;color:#aaafc6;font-size:12px;font-weight:400}
 main .setup {margin:0;padding:0;border-block:1px solid #2d3142}
@@ -2766,14 +2760,11 @@ main[data-page="2"] .standings article:hover {background:#1d2030}
 .loadout .quickActions:only-child {width:100%;display:grid;grid-template-columns:repeat(4,1fr);margin:0}
 main .quickActions:only-child button {position:relative}
 main .quickActions:only-child button+button:before {content:"";position:absolute;left:0;height:34px;width:1px;background:#303343}
-.quickActions button:first-child svg {color:#a7bbe5}
 main .quickActions .wingReward span,main .quickActions .wingReward small {text-shadow:none;filter:none}
 @media(min-width:761px){
  main .quickActions:only-child button {flex-direction:row;gap:16px;text-align:left;padding:12px}
  main .quickActions:only-child button span {font-size:16px}
  main .quickActions:only-child button small {font-size:13px;margin-top:2px}
- main .quickActions:only-child button img {width:42px;height:42px}
- main .quickActions:only-child button svg {width:36px;height:36px}
 }
 @media(max-width:760px){
  .crew .lineup button {flex-direction:row}
@@ -2923,7 +2914,6 @@ main .plaza article:hover,main .standings article:hover {background:#222640}
 .friendPair .wingPortrait,.friendPair canvas {width:100%;height:auto;max-width:220px;margin:auto}
 .friendPair>div:last-child canvas {transform:scaleX(-1)}
 .friendPair strong {display:block;overflow-wrap:anywhere}
-main .quickActions .friendLink svg {color:#8ddde8}
 @media(max-width:760px) {
  main .loadout .quickActions:has(.friendLink){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;gap:6px}
  main .loadout .quickActions:has(.friendLink)>button {flex-direction:row;min-height:54px;padding:4px;gap:6px}
@@ -3055,7 +3045,7 @@ main .quickActions .friendLink svg {color:#8ddde8}
   .agentGuide li {padding:10px}
   .agentGuide button,.patchNotes summary {min-height:44px}
   main .quickActions:has(.dayLink) {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
-  main .quickActions:has(.dayLink) .dayLink {grid-row:1;grid-column:1/-1}
+  main .quickActions:has(.dayLink):not(:has(>button:nth-child(6))) .dayLink {grid-row:1;grid-column:1/-1}
   main .loadout .quickActions:has(.dayLink) button.wingReward:nth-child(odd) {grid-column:auto}
 }
 
@@ -3071,4 +3061,12 @@ main .quickActions .friendLink svg {color:#8ddde8}
 }
 @media(hover:hover) {
   .crew .lineup button:not([aria-pressed=true]):hover,.quickActions button:hover {background:#262b43;border-color:#8587aa}
+}
+
+.quickActions button .actionGlyph {
+  width:32px;height:32px;flex:none;padding:0;
+  filter:drop-shadow(0 2px #080b21);
+}
+@media(max-width:760px){
+  .quickActions button .actionGlyph {width:24px;height:24px}
 }

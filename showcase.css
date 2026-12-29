@@ -1,7 +1,7 @@
 .overlay .fxPanel {width:min(94vw,88dvh,800px);max-height:94dvh;padding:16px;align-self:flex-start;margin-top:max(3dvh,calc(50dvh - 390px))}
 .showcase h2 {font-size:21px;line-height:42px}
 .showTabs,.showOptions,.skillSamples {display:grid;gap:6px;margin:12px 0}
-.showTabs {grid-template-columns:repeat(5,1fr)}
+.showTabs {grid-template-columns:repeat(6,1fr)}
 .showOptions,.skillSamples {grid-template-columns:repeat(3,minmax(0,1fr))}
 .showOptions {max-height:min(22dvh,198px);overflow:auto;overscroll-behavior:contain}
 .showcase button,.skillSamples button {margin:0;justify-content:center;border:1px solid transparent;min-height:44px;padding:6px;min-width:0;overflow-wrap:anywhere}
@@ -14,9 +14,9 @@
 .showTitle button {flex:none}
 .showOptions .honor {display:flex;align-items:center;text-align:left;gap:6px;justify-content:center}
 .showStage .badgeStar {position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}
-.showStage .honor {font-size:0;display:block;width:16%;aspect-ratio:1;filter:drop-shadow(0 6px 0 #100f27)}
+.showStage .honor {font-size:0;display:block;width:17%;aspect-ratio:1;filter:drop-shadow(0 6px 0 #100f27)}
 .showStage .honor svg {width:100%;height:100%}
-.showStage .honor[data-tier="2"] svg {filter:drop-shadow(0 0 10px #ffc448aa)}
+
 .earnedMedals {display:flex;align-items:center;gap:6px;justify-content:center;flex-wrap:wrap}
 .earnedMedals .honor {display:inline-flex;align-items:center;color:var(--gold)}
 .earnedMedals svg {width:28px;height:28px}
@@ -29,7 +29,7 @@ main .quickActions button.fxLink {color:#ffda7c;background:linear-gradient(120de
   main .loadout .quickActions:has(.fxLink) .dayLink {grid-column:auto;grid-row:auto}
   main .loadout .quickActions:has(.fxLink) .wingReward:last-child {grid-column:auto}
   .overlay .fxPanel {padding:10px;width:min(96vw,570px);margin-top:max(3dvh,calc(50dvh - 330px))}
-  .showTabs {gap:3px;grid-template-columns:repeat(5,minmax(0,1fr))}
+  .showTabs {gap:3px;grid-template-columns:repeat(3,minmax(0,1fr))}
   .showTabs button {padding:2px;font-size:12px}
   .showOptions {grid-template-columns:repeat(2,minmax(0,1fr));max-height:30dvh}
   .showOptions button {font-size:13px}
@@ -37,14 +37,9 @@ main .quickActions button.fxLink {color:#ffda7c;background:linear-gradient(120de
   .showOptions .honor {font-size:12px}
 }
 @media(prefers-reduced-motion:no-preference) {
-  .earnedMedals .honor,.honorList .pinned .honor {animation:forgeBadge 480ms cubic-bezier(.16,1,.3,1)}
-  @keyframes forgeBadge {
-    from {opacity:.15;transform:translateY(-12px) scale(.65) rotate(-20deg)}
-    60% {opacity:1;transform:scale(1.12) rotate(4deg)}
-    to {transform:none}
-  }
-  .badgeStar .honor {animation:medalRise .55s ease-out both}
+  .badgeStar .honor,.earnedMedals .honor,.honorList .pinned .honor,.titlePlate {animation:medalRise .42s ease-out both}
   @keyframes medalRise {from {opacity:0;transform:translateY(9px)} to {opacity:1;transform:none}}
-  .badgeStar svg {animation:medalLight 4s ease-in-out infinite}
-  @keyframes medalLight {0%,65%,100%{opacity:1} 78% {filter:brightness(1.24) drop-shadow(0 0 6px currentColor)}}
+  .badgeStar .pip {animation:lightPip .25s steps(4) both}
+  @keyframes lightPip {from {opacity:.1} to {opacity:1}}
 }
+.titlePlate {position:absolute;top:12%;left:50%;translate:-50% 0;background:#13142af5;border-block:2px solid currentColor;padding:3px 14px;white-space:nowrap;font-size:clamp(12px,2vw,21px);text-shadow:0 2px #080724}

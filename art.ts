@@ -129,7 +129,8 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
       else if(!control.pause) audio(fx,last,t);
       if(!seeking && !calm && !control.pause && control.speed<=1){
         const perfect = fx.some(e=>e.t>last && e.type==="block" && e.perfect);
-        const hold = knockout && t===m.t ? 200 : crack && crack.t>last ? 160 :
+        // Keep the break burst moving even when the breaking hit is critical.
+        const hold = knockout && t===m.t ? 200 : crack ? 0 :
           t-lastImpact<4 ? 0 : hit?.crit && hit.t>last ? 100 : perfect ? 80 :
           hit && hit.t>last ? hit.j===3 ? 25 : 55 : 0;
         if(hold){ stop=hold; lastImpact=t; }

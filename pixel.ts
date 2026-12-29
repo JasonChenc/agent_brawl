@@ -1,3 +1,4 @@
+import { heldWeapon } from "./weaponPortrait";
 import { colors } from "./engine";
 export function sheet(width: number, height: number) {
   const el = document.createElement("canvas");
@@ -424,56 +425,10 @@ export function sprite(
   } else c.translate(46 + attack * 5, 43 - attack * 2 + (motion?.grip ?? 0));
   c.shadowColor = colors[f.color];
   c.shadowBlur = 4;
-  if (has("weapon")) {
-    if (f.weapon === 3) c.translate(-6 - attack * 4, -6);
-    else if (f.weapon === 4) c.translate(-1, -5);
-    else {
-      c.rotate(
-        part === "weapon"
-          ? 0
-          : f.weapon === 1
-            ? attack > 0
-              ? 0.64
-              : 0.2
-            : attack < 0
-              ? -0.96
-              : attack > 0
-                ? 1.18
-                : 0.32,
-      );
-      if (f.weapon === 5) c.scale(1, 0.63);
-    }
-    const blade = sheet(72, 72);
-    layer("weapon", 0, 0, blade);
-    c.imageSmoothingEnabled = false;
-    c.drawImage(blade.c.canvas, -36, -36);
-  } else if (f.weapon === 3) {
-    c.translate(-6 - attack * 4, -6);
-    r(k, -5, -5, 24, 14);
-    r(s, -3, -3, 16, 9);
-    r(g, 0, -3, 11, 3);
-    r(k, 12, -4, 9, 11);
-    r(a, 14, -2, 4, 7);
-    r(w, 15, -2, 2, 4);
-    r(b, -4, 5, 12, 4);
-    r(a, 0, 2, 7, 2);
-  } else if (f.weapon === 4) {
-    c.translate(-1, -5);
-    for (let sign of [-1, 1]) {
-      c.save();
-      c.scale(1, sign);
-      p(k, 0, -1, 7, -1, 4, 12, -6, 20, -6, 15, -1, 9);
-      p(a, 2, 0, 5, 0, 3, 11, -5, 18, 0, 10);
-      r(g, 1, 5, 4, 2);
-      for (let j = 0; j < 17; j++)
-        r(light, -5 - (attack < 0 ? 10 : 2) * (1 - j / 17), j);
-      c.restore();
-    }
-    if (attack !== 1) {
-      r(w, -15, -1, 26, 2);
-      p(a, 9, -4, 15, 0, 9, 4);
-    }
-  } else {
+  const custom = has("weapon");
+  if (f.weapon === 3) c.translate(-6 - attack * 4, -6);
+  else if (f.weapon === 4) c.translate(-1, -5);
+  else {
     c.rotate(
       part === "weapon"
         ? 0
@@ -487,38 +442,26 @@ export function sprite(
               ? 1.18
               : 0.32,
     );
-    if (f.weapon === 5) c.scale(1, 0.63);
-    r(k, -3, -24, 6, 33);
-    r(g, -1, -23, 2, 30);
-    if (!f.weapon || f.weapon === 5) {
-      p(k, -4, -8, -4, -29, 3, -36, 4, -7);
-      p(a, -3, -9, -3, -28, 2, -34, 2, -8);
-      p(w, 0, -9, 0, -29, 2, -33, 2, -9);
-      r(k, -8, -9, 16, 5);
-      r(g, -7, -8, 14, 2);
-      r(a, -2, -9, 4, 4);
-    } else if (f.weapon === 1) {
-      p(k, -9, -24, 0, -35, 9, -24, 0, -13);
-      p(g, -8, -24, 0, -33, 8, -24, 0, -16);
-      p(a, -6, -24, 0, -32, 6, -24, 0, -18);
-      p(w, -3, -24, 0, -30, 2, -24, 0, -21);
-    } else {
-      p(k, -8, -28, 4, -26, 11, -32, 15, -21, 10, -12, 3, -18, -8, -17);
-      p(dark, -6, -26, 6, -24, 10, -29, 12, -20, 10, -15, 3, -20, -6, -19);
-      p(a, 9, -28, 12, -29, 14, -20, 10, -14, 9, -18);
-      r(w, 11, -25, 2, 6);
-    }
+    if (custom && f.weapon === 5) c.scale(1, 0.63);
+  }
+  if (custom) {
+    const blade = sheet(72, 72);
+    layer("weapon", 0, 0, blade);
+    c.imageSmoothingEnabled = false;
+    c.drawImage(blade.c.canvas, -36, -36);
+    const [tx, ty] = [
+      [1, -30],
+      [0, -25],
+      [11, -23],
+      [17, 1],
+      [13, 0],
+      [1, -30],
+    ][f.weapon];
+    tips.set(c.canvas, c.getTransform().transformPoint({ x: tx, y: ty }));
+  } else {
+    tips.set(c.canvas, heldWeapon(c, f.weapon, attack, [dark, a, light]));
   }
   c.shadowBlur = 0;
-  const [tx, ty] = [
-    [1, -30],
-    [0, -25],
-    [11, -23],
-    [17, 1],
-    [13, 0],
-    [1, -30],
-  ][f.weapon];
-  tips.set(c.canvas, c.getTransform().transformPoint({ x: tx, y: ty }));
   r(k, -5, -4, 10, 9);
   r(s, -4, -3, 8, 5);
   r(light, -2, -3, 5, 2);
