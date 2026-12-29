@@ -293,6 +293,16 @@ try {
   arena.setDefaultTimeout(5000);
   await arena.addInitScript(()=>sessionStorage.setItem("user","one"));
   await arena.goto(base);
+  await arena.locator(".vaultLink").click();
+  await arena.locator(".vaultView").getByText("特效预览").click();
+  for(const tab of ["徽章","段位翅膀","武器","技能","像素伙伴"]){
+    await arena.locator(".showTabs").getByText(tab,{exact:true}).click();
+    await arena.locator(".showOptions button").last().click();
+    await arena.locator(".showTitle button").click();
+    assert(await arena.locator(".fxPanel").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  }
+  await arena.locator(".fxPanel .float-right").click();
+  await arena.locator(".vaultPanel .float-right").click();
   await arena.getByText("开始挑战",{exact:true}).click();
   await arena.getByRole("button",{name:/开始 Agent 对战/}).click();
   await arena.waitForURL("**/?match=*");

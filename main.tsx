@@ -592,7 +592,7 @@ function RoundStats({m}) {
   </div>;
 }
 
-function Collection({f,scene,save,go,initial}) {
+function Collection({f,scene,save,go,initial,preview}) {
   const [busy,wait]=state(false);
   const items=[
     ...regalia.map((name,i)=>({name,i,group:0,quality:Math.floor(i/2),
@@ -624,6 +624,7 @@ function Collection({f,scene,save,go,initial}) {
         </div>
         <strong>{tr(["普通","稀有","史诗","传说","神话"][a.quality])} · {tr(owned?"已解锁":"预览")}</strong>
         <small>{a.hint}</small>
+        <button onClick={()=>preview(a)}><Play/>{tr("特效预览")}</button>
         {owned && field ? <button className="yellow" disabled={busy} onClick={async()=>{
           wait(true);try{await save(field,equipped?-1:a.i)}finally{wait(false)}
         }}>{tr(equipped?"卸下":"立即佩戴")}</button>:
@@ -1911,7 +1912,7 @@ function Detail({ lab, initialTab = "概览", f, item, refresh, edit, sync, wing
           )}
           {item?.mine && tab === "生涯" &&
             <button className="yellow" onClick={() => lab(item)}>{tr("战术研究室")}</button>}
-          {career?.persona && tab==="概览" && <div className="persona">
+          {career?.persona && tab==="生涯" && <div className="persona">
             <strong>{tr("战斗风格")} · {tr(career.style||"初登擂台")} · {career.persona.games}/10</strong>
             {["进攻","防御","机动","爆发","控制"].map((name,i)=><label key={name}>{tr(name)}
               <progress max={100} value={career.persona.axes[i]}/>{career.persona.axes[i]}</label>)}
@@ -3102,9 +3103,6 @@ function App() {
                       </button>
                     )}
                     <button className="vaultLink" onClick={()=>open({vault:true})}><Trophy/><span>{tr("收藏图鉴")}</span></button>
-                    <button className="fxLink" onClick={()=>open({showcase:true})}>
-                      <Play /><span>{tr("特效预览")}</span>
-                    </button>
                     <button className="friendLink" onClick={()=>open({ invite:active })}>
                       <Link /><span>{tr("好友擂台")}<small>{tr("邀请好友")}</small></span>
                     </button>
@@ -3501,11 +3499,11 @@ function App() {
             <button
               aria-label={tr("关闭")}
               className="float-right"
-              onClick={() => open(null)}
+              onClick={() => open(dialog.showcase ? {vault:true,initial:dialog.initial} : null)}
             >
               <X />
             </button>
-            {dialog.vault && <Collection f={active} scene={scene} initial={dialog.initial}
+            {dialog.vault && <Collection preview={a=>open({showcase:a,initial:a.name})} f={active} scene={scene} initial={dialog.initial}
               save={async(field,id)=>{
                 if(field==="outfit") return equip(active,id);
                 await api("fighters/"+active.id+"/"+field,{[field]:id});await refresh();
@@ -3516,7 +3514,7 @@ function App() {
                 else if(a.group===0&&a.i===8) open({gallery:true});
                 else play(active.id,null);
               }}/>}
-            {dialog.showcase && <Showcase active={active.config} scene={scene} />}
+            {dialog.showcase && <Showcase initial={dialog.showcase} active={active.config} scene={scene} />}
             {dialog.lab && <Lab {...dialog.lab} api={api} copy={copy} close={() => open(dialog.previous)} />}
             {(dialog.invite || dialog.poster) && <ShareCard fighter={dialog.invite} match={dialog.poster} map={map} copy={copy} />}
             {dialog.duel && <div className="modePick friendMatch">

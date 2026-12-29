@@ -7,14 +7,14 @@
 .showcase button,.skillSamples button {margin:0;justify-content:center;border:1px solid transparent;min-height:44px;padding:6px;min-width:0;overflow-wrap:anywhere}
 .showcase button[aria-pressed=true] {background:#413142;color:#ffdc82;border-color:#ffd675}
 .showStage {width:100%;aspect-ratio:320/144;position:relative;overflow:hidden;image-rendering:pixelated;background-size:cover;background-position:center;isolation:isolate;border:1px solid #534865}
-.showStage canvas {display:block}
+.showStage canvas {display:block;width:100%;height:100%;image-rendering:auto}
 .showcase small,.showcase p {color:#c4cae6;font-size:13px;margin:4px 0}
 .showTitle {display:flex;gap:8px;align-items:center;justify-content:space-between;margin-top:10px}
 .showTitle strong {color:#ffdc83;font-size:18px}
 .showTitle button {flex:none}
 .showOptions .honor {display:flex;align-items:center;text-align:left;gap:6px;justify-content:center}
 .showStage .badgeStar {position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}
-.showStage .honor {font-size:0;display:block;width:23%;aspect-ratio:1;filter:drop-shadow(0 6px 0 #100f27)}
+.showStage .honor {font-size:0;display:block;width:16%;aspect-ratio:1;filter:drop-shadow(0 6px 0 #100f27)}
 .showStage .honor svg {width:100%;height:100%}
 .showStage .honor[data-tier="2"] svg {filter:drop-shadow(0 0 10px #ffc448aa)}
 .earnedMedals {display:flex;align-items:center;gap:6px;justify-content:center;flex-wrap:wrap}
@@ -37,15 +37,14 @@ main .quickActions button.fxLink {color:#ffda7c;background:linear-gradient(120de
   .showOptions .honor {font-size:12px}
 }
 @media(prefers-reduced-motion:no-preference) {
-  .badgeStar .honor,.earnedMedals .honor,.honorList .pinned .honor {animation:forgeBadge 480ms cubic-bezier(.16,1,.3,1)}
+  .earnedMedals .honor,.honorList .pinned .honor {animation:forgeBadge 480ms cubic-bezier(.16,1,.3,1)}
   @keyframes forgeBadge {
     from {opacity:.15;transform:translateY(-12px) scale(.65) rotate(-20deg)}
     60% {opacity:1;transform:scale(1.12) rotate(4deg)}
     to {transform:none}
   }
-  .badgeStar svg {animation:badgeFloat 2.4s ease-in-out infinite}
-  @keyframes badgeFloat {50% {transform:translateY(-6%) rotate(4deg)}}
-  .badgeStar .honor {position:relative;overflow:hidden;border-radius:50%}
-  .badgeStar .honor:after {content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 40%,#fff9 49%,transparent 58%);animation:polish 2.4s linear infinite}
-  @keyframes polish {0%,35%{transform:translateX(-110%)}75%,100%{transform:translateX(110%)}}
+  .badgeStar .honor {animation:medalRise .55s ease-out both}
+  @keyframes medalRise {from {opacity:0;transform:translateY(9px)} to {opacity:1;transform:none}}
+  .badgeStar svg {animation:medalLight 4s ease-in-out infinite}
+  @keyframes medalLight {0%,65%,100%{opacity:1} 78% {filter:brightness(1.24) drop-shadow(0 0 6px currentColor)}}
 }
