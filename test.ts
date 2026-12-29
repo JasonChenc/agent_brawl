@@ -291,6 +291,7 @@ for (const change of [
 const duel = { fighter: a.fighter, opponent: b.fighter };
 const m = await call("matches", a.token, duel);
 assert.equal(m.delta, 0);
+assert.deepEqual(m.honors, [null, null]);
 const report = await call("matches/" + m.id + "/report");
 assert.equal(report.winner, m.winner);
 assert.equal(report.counts[0][1].label, "技能 2");

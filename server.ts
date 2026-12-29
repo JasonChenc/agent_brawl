@@ -1555,7 +1555,7 @@ post(
       winner: result.winner,
       at,
       gained: [[], []] as string[][],
-      honors: pair.map(f=>f.career?.equippedTitle),
+      honors: pair.map(f => f.career?.equippedTitle ?? null),
       rewards: [[],[]] as string[][],
       mode: friendly ? "好友擂台 · 非排位" : signal
         ? "异象试炼 · " + omens[signal][0] + " · 非排位"
