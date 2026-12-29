@@ -41,7 +41,7 @@ button {
   cursor: pointer;
   padding: 9px 15px;
   border-radius: 7px;
-  transition: 0.15s;
+  transition: background-color 150ms, color 150ms, border-color 150ms, transform 160ms cubic-bezier(.16,1,.3,1);
   justify-content: center;
 }
 button:hover,
@@ -2603,13 +2603,6 @@ html:lang(en) .links button {padding-inline:8px}
 .honor svg {flex:none}
 .honor[data-tier="1"] svg {filter:drop-shadow(0 0 4px #43beffbd)}
 .honor[data-tier="2"] svg {filter:drop-shadow(0 0 4px #ffac33)}
-@media (prefers-reduced-motion:no-preference) {
-  .honor[data-tier="2"] svg {animation:medalGlow 2.4s ease-in-out infinite alternate}
-}
-@keyframes medalGlow {
-  from {filter:drop-shadow(0 0 2px #ff9124)}
-  to {filter:brightness(1.4) drop-shadow(0 0 6px #ffbf41)}
-}
 .locked .honor[data-tier] svg {animation:none;filter:none}
 main .patchLink {display:block;margin:8px auto;background:transparent;color:#cbc5eb;font-size:13px}
 .patchLink b,.patchNotes h3 {color:#ffda86}
@@ -2877,10 +2870,11 @@ main .plaza article:hover,main .standings article:hover {background:#222640}
 .stage .controls button {min-height:36px;min-width:36px;justify-content:center}
 .stage .controls span {font-variant-numeric:tabular-nums}
 @media(max-width:700px){
- .stage:not(.wideBattle) {padding-top:87px;background:#15172b}
+ .stage:not(.wideBattle) {padding-top:112px;background:#15172b}
  .stage:not(.wideBattle) .hud {top:6px}
  .stage:not(.wideBattle) .timer {top:7px}
  .hud .battleStates {float:none!important;max-width:100%;min-height:19px;justify-content:start}
+ .stage:not(.wideBattle) .battleStates {min-height:41px;align-content:center}
  .hud>div+div .battleStates {justify-content:end}
  .stage .hud .attackTag {max-width:100%;font-size:10px}
  .stage .hud .posture {gap:2px}
@@ -2906,7 +2900,6 @@ main .plaza article:hover,main .standings article:hover {background:#222640}
 .battleStates span {display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
 .battleStates svg {width:10px;height:14px;flex:none;stroke:none}
 @media(max-width:700px){
- .stage:not(.wideBattle):has(.battleStates span:nth-child(3)) {padding-top:112px}
  .battleStates span {padding:2px 3px 4px;gap:2px}
  .battleStates svg {width:7px;height:10px}
 }
@@ -2960,3 +2953,122 @@ main .quickActions .friendLink svg {color:#8ddde8}
 }
 
 @media(max-width:760px){main .quickActions:only-child button:nth-child(odd)::before{display:none}}
+/* Keep playback controls in the same place through the final frame. */
+.stage:not(.wideBattle) .controls {height:52px;padding:4px 12px}
+.stage:not(.wideBattle) .controls input {height:44px;cursor:pointer}
+.stage:not(.wideBattle) .controls button {min-height:40px;margin:0}
+.stage:not(.wideBattle) .finish {bottom:52px}
+.stage:not(.wideBattle) .battleTools {height:42px}
+.matchHeading h2 {font-size:clamp(14px,1.25vw,18px);line-height:1.45}
+@media(min-width:701px) {
+  .stage:not(.wideBattle),.matchHeading {
+    max-width:max(660px, calc((100dvh - 260px) * 1080 / 520));
+    margin-inline:auto;
+  }
+}
+@media(max-width:700px) {
+  .matchHeading {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center}
+  .matchHeading h2 {margin:0;text-wrap:balance}
+  .matchHeading button {min-height:42px;margin:0}
+  .stage:not(.wideBattle) .controls {
+    display:grid;grid-template-columns:auto auto 1fr 1fr;grid-template-rows:44px 44px;
+    gap:0 6px;height:100px;padding:2px 8px 10px;align-items:center;
+  }
+  .stage:not(.wideBattle) .controls span {grid-area:1/1;text-align:center}
+  .stage:not(.wideBattle) .controls input {grid-area:1/2/2/-1;width:100%;margin:0;outline-offset:0;border-radius:5px}
+  .stage:not(.wideBattle) .controls button {min-width:44px;min-height:44px;padding:4px}
+  .stage:not(.wideBattle) .finish {bottom:100px}
+  .stage:not(.wideBattle) .battleTools {height:48px;border-bottom:1px solid #363753}
+  .stage:not(.wideBattle) .battleTools button {min-height:40px}
+  .stage:not(.wideBattle) .battleTools input {width:84px;height:34px}
+  .stage:not(.wideBattle) .hud .attackTag,.stage:not(.wideBattle) .hud small {font-size:11px}
+}
+.draftActions {
+  position:sticky;bottom:0;z-index:2;display:flex;flex-wrap:wrap;align-items:center;
+  gap:8px;justify-content:flex-end;padding:10px 12px max(10px,env(safe-area-inset-bottom));
+  background:#171a31;border:1px solid #56506a;border-top:2px solid var(--gold);
+  box-shadow:0 -8px 20px #08091a55;border-radius:6px;
+}
+.draftActions button {min-height:44px;margin:0;justify-content:center}
+.draftActions .draftProgress {margin-right:auto;background:#272c48;color:#efefff}
+.draftProgress b {color:var(--gold);font-variant-numeric:tabular-nums}
+.review :is(input,select,button,textarea) {scroll-margin-bottom:98px}
+.review .branchTree {background:#131629;border-radius:8px}
+.review .branchTree h3:first-child {margin-top:0}
+.branchTree .kitRow:first-of-type button {background:#202643;border-left:3px solid #7485ad}
+.branchTree .kitRow:first-of-type button[aria-pressed=true] {background:#392e28;border-color:var(--gold)}
+.branchTree .treeTabs {padding-top:10px;border-top:1px solid #454a68}
+.rankIntro {display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.rankIntro>svg {color:var(--gold);width:36px;height:36px}
+.rankIntro>div {flex:1 1 210px}
+.rankIntro h2,.rankIntro p {margin:4px 0}
+.rankIntro p {color:#c4c6dc;line-height:1.65}
+.rankIntro button {min-height:44px}
+@media(max-width:820px) {
+  .sheetTabs {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;padding:4px}
+  .sheetTabs button {min-height:42px;white-space:normal;overflow-wrap:anywhere;justify-content:center;
+    font-size:clamp(12px,3.2vw,14px);padding:4px 1px;line-height:1.3;background:#22253d}
+  .sheetTabs button[aria-pressed=true] {color:#ffdb85;background:#39303a}
+  .sheetBody {scrollbar-gutter:stable}
+  .sheetBody .honorRow {gap:6px}
+  .sheetBody .vaultHead {flex-wrap:wrap}
+  .rankIntro button {width:100%;justify-content:center}
+}
+@media(max-width:700px) {
+  .draftActions {padding-inline:6px;gap:6px}
+  .draftActions button {flex:1 1 90px;padding:6px;font-size:13px}
+  .review .branchTree {padding:10px;margin-inline:-6px}
+  .branchTree .treeTabs {gap:6px}
+  .branchTree .treeTabs button {padding:8px;min-height:44px}
+  main .standings article button,main .plaza article button,.accountPanel button {min-height:42px;justify-content:center}
+  main .standings article,main .plaza article {row-gap:8px}
+  .accountPanel input {font-size:16px;border:1px solid #444965}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .overlay section[role=dialog] {animation:panelEnter 200ms cubic-bezier(.16,1,.3,1)}
+  @keyframes panelEnter {from {opacity:0;transform:translateY(5px) scale(.985)}}
+  button.yellow:not(:disabled):active {transform:scale(.97)}
+}
+@media(max-width:820px) {
+  .dossier .codexCard {height:min(760px,94dvh)}
+  .sheetTabs[data-count="2"] {grid-template-columns:repeat(2,1fr)}
+  .sheetTabs[data-count="3"] {grid-template-columns:repeat(3,1fr)}
+  .vaultHead .vaultPages {flex-basis:100%;justify-content:space-between}
+}
+.vaultPages {display:flex;align-items:center;gap:10px;white-space:nowrap}
+.controls>span {min-width:4ch;text-align:right}
+.stage:not(.wideBattle) .controls>span {min-width:max(44px,5ch)}
+.stage:not(.wideBattle) .controls button:nth-of-type(2) {min-width:54px}
+.modePick button.adjustSetup {border:0;background:none;font-size:14px;color:#ffd681;padding:10px 0;gap:4px}
+.adjustSetup svg {width:16px;height:16px;color:inherit}
+.agentGuide ol {display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:18px 0}
+.agentGuide li {display:flex;align-items:center;gap:12px;padding:14px;background:#1c213a;border-left:2px solid #8c8059;font-weight:600}
+.agentGuide li b {color:var(--gold);font:800 18px monospace}
+.agentGuide summary,.patchNotes summary {cursor:pointer;line-height:1.5;padding:12px 0;color:#ffdb84;font-weight:700}
+.agentGuide details,.patchNotes details {border-top:1px solid #36394e}
+.agentGuide details p {max-width:60em;line-height:1.8}
+.patchNotes ul {padding-bottom:14px}
+.choiceProgress {position:sticky;top:0;background:#101223;display:flex;gap:16px;align-items:center;padding-block:12px;z-index:1;color:var(--gold)}
+.choiceProgress progress {flex:1;height:8px;accent-color:var(--gold)}
+@media(max-width:700px) {
+  .agentGuide ol {grid-template-columns:1fr;gap:4px}
+  .agentGuide li {padding:10px}
+  .agentGuide button,.patchNotes summary {min-height:44px}
+  main .quickActions:has(.dayLink) {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  main .quickActions:has(.dayLink) .dayLink {grid-row:1;grid-column:1/-1}
+  main .loadout .quickActions:has(.dayLink) button.wingReward:nth-child(odd) {grid-column:auto}
+}
+
+.finish .winnerCup {display:inline-block;width:1.05em;height:1.05em;margin-right:.35em;vertical-align:-.14em;color:#ffce52}
+.stage .finish {justify-content:safe center}
+.stage .finish .summaryLine {text-align:center;text-wrap:balance}
+@media(prefers-reduced-motion:no-preference) {
+  .finish .winnerCup {animation:cupLift 280ms cubic-bezier(.16,1,.3,1) both}
+  @keyframes cupLift {from {opacity:0;transform:translateY(6px) scale(.94)}}
+}
+@media(min-width:1500px) {
+  body:has(.lobby) {background:radial-gradient(ellipse at 66% 26%,#29203b 0,transparent 49%),#0e1020}
+}
+@media(hover:hover) {
+  .crew .lineup button:not([aria-pressed=true]):hover,.quickActions button:hover {background:#262b43;border-color:#8587aa}
+}

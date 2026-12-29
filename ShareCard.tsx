@@ -1,3 +1,4 @@
+import { honors } from "./career";
 import React, { useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { tr, language } from "./i18n";
@@ -44,7 +45,16 @@ async function render(players, match, map, url) {
     c.drawImage(fighterCycle(f.config)(12), -36, -34);
     if (f.pet >= 0) c.drawImage(companion(f.pet, 12), -56, 3, 32, 32);
     c.restore();
-    label(name(f), x, 575, 52, white, match ? 405 : 820);
+    if (match?.winner === i) {
+      // Pixel crown inside the winning portrait, away from names and QR quiet zone.
+      c.fillStyle = gold;
+      ["100010001", "110111011", "111111111", "011111110", "000000000", "011111110"]
+        .forEach((row,y) => [...row].forEach((bit,col) => {
+          if (bit === "1") c.fillRect(x - 36 + col*8, 144 + y*8, 8, 8);
+        }));
+    }
+    if(honors[f.honor]) label("✦ "+tr(honors[f.honor]),x,513,26,gold,390);
+    label(name(f), x, 575, 52, match?.winner === i ? gold : white, match ? 405 : 820);
   });
   if (match) label("VS", 480, 373, 64, gold);
   label(
@@ -108,6 +118,7 @@ export function ShareCard({ fighter, match, map, copy }) {
       ? match.input.map((config, i) => ({
           config,
           id: match.ids[i],
+          honor: match.honors?.[i],
           outfit: match.outfits?.[i],
           pet: match.pets?.[i],
         }))

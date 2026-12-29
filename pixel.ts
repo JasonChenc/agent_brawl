@@ -37,9 +37,47 @@ export function aura(
   tint: string,
   time: number,
   burst = false,
+  weapon = -1,
 ) {
   c.save();
   const pulse = Math.sin(time * 0.28);
+  const phase = time * Math.PI / 36;
+  const dot = (x:number,y:number,w:number,h:number,color:string) => {
+    c.fillStyle=color;
+    c.fillRect(Math.round(x),Math.round(y),w,h);
+  };
+  // Weapon-local particles follow the tip, including custom weapon sprites.
+  if (weapon >= 0) {
+    c.save();
+    if (burst) c.scale(1.35,1.35);
+    for (let n=0;n<12;n++) {
+      const f=((time+3*n)%36)/36;
+      const angle=phase*2+n*Math.PI/6;
+      const shine=n%3 ? tint : "#fff9cf";
+      c.globalAlpha=.4+.6*Math.sin(f*Math.PI);
+      switch(weapon) {
+        case 0: // Blade glints
+          dot(-f*8+2*Math.sin(angle),f*24,2,3,shine);
+          break;
+        case 1: // Two orbiting rune bands
+          dot(13*Math.cos(angle),6*Math.sin(angle)+4*Math.cos(angle),2,2,shine);
+          if(n%3===0) dot(10*Math.cos(-angle),13*Math.sin(-angle),3,3,"#fff");
+          break;
+        case 2: // Rising forge embers
+          dot(8*Math.cos(n*9+f),10-f*25,2,n%2+2,n%2?"#ff9138":"#ffe6a0");
+          break;
+        case 3: // Capacitor rings
+          dot(6*Math.cos(angle)+5*Math.sin(phase),11*Math.sin(angle),2,3,shine);
+          break;
+        case 4: // Draw into the arrowhead
+          dot(-18*(1-f),Math.sin(n*8)*10*(1-f),4,1,shine);
+          break;
+        case 5: // Paired knife afterimages
+          dot(-f*10+(n%2?4:-4),f*19,1,4,shine);
+      }
+    }
+    c.restore();
+  }
   const radius = burst ? 21 : 13 + pulse * 2;
   const glow = c.createRadialGradient(0, 0, 0, 0, 0, radius);
   glow.addColorStop(0, tint + "bd");

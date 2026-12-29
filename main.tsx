@@ -1,3 +1,4 @@
+import { Showcase } from "./Showcase";
 import { ShareCard } from "./ShareCard";
 import {statesAt,icons} from "./statusFx";
 import {specs,links,builds} from "./builds";
@@ -26,7 +27,7 @@ function mapPreview(i: number) {
 }
 import { skillLabels, actionLabel } from "./controls";
 import { Glory, Medal } from "./Glory";
-import { dailyTasks, frameLevel, badge, ranks, thresholds } from "./career";
+import { badges, honors, styles, featsText, dailyTasks, frameLevel, badge, ranks, thresholds } from "./career";
 import { plans, omens } from "./arena";
 import { unlock, getSound, setSound, silence } from "./sound";
 import { Tactics, RuleWarnings, conditions } from "./Tactics";
@@ -78,6 +79,7 @@ import {
   compile,
 } from "./engine";
 import "./style.css";
+import "./arena-ui.css";
 let token = "",
   localMode = false,
   signedIn = false;
@@ -494,11 +496,12 @@ function WingedAvatar({ f, tier = -1, pet = -1 }) {
   effect(() => {
     const c = ref.current!.getContext("2d")!,
       cycle = fighterCycle(f),
+      start = performance.now(),
       reduced = matchMedia("(prefers-reduced-motion: reduce)");
     let id = 0, last = -1;
     function draw(now: number) {
-      id = requestAnimationFrame(draw);
       if (reduced.matches) now = 0;
+      else id = requestAnimationFrame(draw);
       const tick = Math.floor(now * 0.03);
       if (tick === last) return;
       last = tick;
@@ -508,16 +511,24 @@ function WingedAvatar({ f, tier = -1, pet = -1 }) {
       c.save();
       c.translate(64, 66);
       c.imageSmoothingEnabled = false;
-      if (tier >= 0) rankArt(c, tier, now / 1000);
+      if (tier >= 0) rankArt(c, tier, now / 1000, reduced.matches ? 1 : Math.min(1, Math.max(0, now-start)/600));
       c.restore();
       c.imageSmoothingEnabled = false;
       c.drawImage(body, 28, 32);
       if(pet>=0)c.drawImage(companion(pet,tick), 99, 76, 28, 28);
       c.translate(28 + tip.x, 32 + tip.y);
-      aura(c, colors[f.color], now * 0.03);
+      aura(c, colors[f.color], now * 0.03, false, f.weapon);
     }
-    draw(0);
-    return () => cancelAnimationFrame(id);
+    function restart() {
+      cancelAnimationFrame(id);
+      draw(0);
+    }
+    restart();
+    reduced.addEventListener("change", restart);
+    return () => {
+      cancelAnimationFrame(id);
+      reduced.removeEventListener("change", restart);
+    };
   }, [f, tier, pet]);
   return (
     <div className="wingPortrait">
@@ -549,6 +560,95 @@ function matchSkill(m, i: number, j: number) {
   if (!name) return tr("普攻");
   return m.ids?.[i]?.startsWith("bot") ? tr(name) : name;
 }
+const planHints = {
+  default: "按战士原有的规则顺序行动",
+  rush: "优先用 Q，再接普攻",
+  guard: "近身优先普攻，搭配 W 和反击架势",
+  kite: "先闪避来袭，再后撤拉开距离",
+  break: "优先重击技能，没有重击时优先 R",
+  burst: "对手残血时优先 R，平时优先普攻",
+};
+
+function damagePair(m) {
+  return m.report.counts.map(row => row.reduce((sum, skill) => sum + skill.damage, 0));
+}
+
+function RoundStats({m}) {
+  const totals = damagePair(m);
+  const previous = m.lastRound;
+  return <div className="roundStats">
+    <span>{tr(plans[m.localPlan])}</span>
+    {totals.map((value,i) => <span key={i}>
+      {tr(i ? "承伤" : "输出")} <b>{value}</b>
+    </span>)}
+    {previous && <small>{tr("对比上局")} · {tr(plans[previous.plan])}
+      {totals.map((value,i) => {
+        const diff = value - previous.damage[i];
+        return <em key={i} data-trend={diff===0?"same":(i ? diff<0 : diff>0)?"up":"down"}>
+          {tr(i ? "承伤" : "输出")} {diff>0?"+":""}{diff}
+        </em>;
+      })}
+    </small>}
+  </div>;
+}
+
+function Collection({f,scene,save,go,initial}) {
+  const [busy,wait]=state(false);
+  const items=[
+    ...regalia.map((name,i)=>({name,i,group:0,quality:Math.floor(i/2),
+      owned:i===8?f.botWins?.length===6:i<=f.unlockedTier,
+      hint:i===8?tr("擂台挑战")+" "+(f.botWins?.length??0)+"/6":
+      tr(ranks[i])+" · "+(i?tr("排位分")+" "+(f.mine?f.elo+"/":"≥ ")+thresholds[i-1]:tr("首场排位解锁段位外观"))})),
+    ...pets.map(({name,days},i)=>({name,i,group:1,quality:i+1,owned:f.frameDays>=days,
+      hint:days?tr("每日目标")+" "+(f.frameDays??0)+"/"+days+" "+tr("天"):tr("创建我的战士")})),
+    ...honors.map((name,i)=>({name,i,group:2,quality:i<8?2:3,owned:f.titles?.includes(i),
+      hint:i<8?tr("战斗风格")+" · "+tr(styles[i])+" · "+tr("至少 5 场排位")+(f.mine?" · "+(f.stats?.games??0):""):tr(featsText[i-8])})),
+    ...badges.map((b,i)=>({name:b.name,i,group:3,quality:b.tier+1,owned:f.earned?.includes(b.id),
+      hint:tr(b.desc)+" "+(f.stats?.[b.stat]??0)+"/"+b.goal}))
+  ];
+  const [tab,change]=state(0),[key,pick]=state(initial||regalia[4]);
+  const a=items.find(x=>x.name===key)??items[0];
+  const owned=f.mine && a.owned;
+  const field=["outfit","pet","honor"][a.group];
+  const equipped=owned && field && f[field]===a.i;
+  const colors=["#d2cbdc","#83dfff","#d1a0ff","#ffd575","#ff9db9"];
+  return <div className="vault">
+    <h2>{tr("收藏图鉴")} <small>{items.filter(x=>f.mine&&x.owned).length} / {items.length}</small></h2>
+    <div className="vaultTabs">{["全部","段位翅膀","伙伴","称号","徽章"].map((name,j)=>
+      <button key={j} aria-pressed={tab===j} onClick={()=>{change(j);pick(items.find(x=>!j||x.group===j-1)!.name)}}>{tr(name)}</button>)}</div>
+    <div className="vaultBody">
+      <div className="vaultView" style={{color:colors[a.quality]}}>
+        <div className="vaultScene" style={{backgroundImage:"linear-gradient(#100e2440,#100e24bb),url("+scene+")"}}>
+          <WingedAvatar f={f.config} tier={a.group===0?a.i:f.outfit??-1} pet={a.group===1?a.i:f.pet??-1}/>
+          <b key={key}>{a.group===3?<Medal id={badges[a.i].id}/>:tr(a.name)}</b>
+        </div>
+        <strong>{tr(["普通","稀有","史诗","传说","神话"][a.quality])} · {tr(owned?"已解锁":"预览")}</strong>
+        <small>{a.hint}</small>
+        {owned && field ? <button className="yellow" disabled={busy} onClick={async()=>{
+          wait(true);try{await save(field,equipped?-1:a.i)}finally{wait(false)}
+        }}>{tr(equipped?"卸下":"立即佩戴")}</button>:
+        <button onClick={()=>go(a)}>{tr(!f.mine?"创建我的战士":a.group===3||a.group===1?"荣耀殿堂":a.group===0&&a.i===8?"战士外观":"前往排位")}</button>}
+      </div>
+      <div className="vaultGrid" key={tab}>{items.filter(x=>!tab||x.group===tab-1).map(x=>
+        <button key={x.group+"-"+x.i} aria-pressed={a===x} style={{color:colors[x.quality]}} onClick={()=>pick(x.name)}>
+          <span>{f.mine&&x.owned?"✓":"◇"}</span>{tr(x.name)}
+        </button>)}</div>
+    </div>
+  </div>;
+}
+
+function GrowthGoals({fighter:f}) {
+  const pet = pets.find(p => p.days > f.frameDays);
+  const tier = f.unlockedTier + 1;
+  return <section className="growthGoals">
+    <RankProgress score={f.elo}/>
+    <span><Feather/>{tier===0 ? tr("首场排位解锁段位外观") : tier>=ranks.length ?
+      tr("段位翅膀已集齐") : <>{tr(regalia[tier])} · +{Math.max(0,thresholds[tier-1]-f.elo)} {tr("分")}</>}</span>
+    <span>{pet ? <><img alt="" width="26" height="26" src={companion(pets.indexOf(pet),0).toDataURL()}/>
+      {tr(pet.name)} · {tr("每日目标")} {f.frameDays}/{pet.days} {tr("天")}</> : tr("伙伴已集齐")}</span>
+  </section>;
+}
+
 function insight(m) {
   const i = m.winner === 1 ? 1 : 0;
   const row = m.report.counts[i];
@@ -688,6 +788,20 @@ function Stage({ suspended, m, open, play, finish, next }) {
       game.destroy(true);
     };
   }, []);
+  function showReport() {
+    if (wide) leaveWide();
+    silence();
+    open({
+      report: m,
+      seek: (frame: number) => {
+        // Keep the last strike visible instead of immediately covering it with the result.
+        ctl.seek = Math.max(0, Math.min(frame, m.t - 1));
+        ctl.pause = true;
+        pause(true);
+        open(null);
+      },
+    });
+  }
   function toggle() {
     if (end || paused) unlock();
     else silence();
@@ -701,15 +815,13 @@ function Stage({ suspended, m, open, play, finish, next }) {
       onTouchEnd={unlock}
     >
       <div ref={ref} />
-      {!end && (
-        <div className="battleTools">
-          <SoundControl />
-          <button onClick={wide ? leaveWide : enterWide}>
-            {tr(wide ? "退出全屏" : "横屏全屏")}
-          </button>
-        </div>
-      )}
-      <div className="hud">
+      <div className="battleTools" style={{visibility: end ? "hidden" : "visible"}}>
+        <SoundControl />
+        <button onClick={wide ? leaveWide : enterWide}>
+          {tr(wide ? "退出全屏" : "横屏全屏")}
+        </button>
+      </div>
+      <div className="hud" data-running={!paused && !suspended && !end}>
         {m.input.map((f, i) => (
           <div key={i} style={{ color: sides[i] }}>
             <b>
@@ -741,7 +853,7 @@ function Stage({ suspended, m, open, play, finish, next }) {
                   ).length;
                   return (
                     hits > 1 && (
-                      <strong className="hitChain">
+                      <strong key={hits} className="hitChain" data-chain={hits>=8?8:hits>=5?5:hits>=3?3:2}>
                         {hits}
                         {tr(" 连击")}
                       </strong>
@@ -792,13 +904,28 @@ function Stage({ suspended, m, open, play, finish, next }) {
         {m.version>=23 && t>=750 && <small>{tr(t>=1200?"终局":"决战")}</small>}
       </div>
       {end && (
-        <div className="finish" role="status">
+        <div className="finish" role="status" data-victory={m.localRun ? m.winner === 0 : m.winner >= 0} data-loss={!!m.localRun && m.winner===1}>
+          <div className="resultDuel" aria-hidden="true">
+            {m.input.map((f,i) => <div key={i} data-won={m.winner === i}>
+              <Avatar f={f} size={90} />
+              <b>{m.frames[t][i][2]} HP</b>
+            </div>)}
+          </div>
           <strong>
+            {(m.localRun ? m.winner===0 : m.winner>=0) && <Trophy className="winnerCup" aria-hidden="true" />}
             {m.winner < 0
               ? tr("平局")
+              : m.localRun && m.winner===1 ? tr("落败") + " · " + fighterName(m.input[1],m.ids[1]) + tr(" 获胜")
               : fighterName(m.input[m.winner], m.ids?.[m.winner]) + tr(" 获胜")}
           </strong>
           <div className="summaryLine">{insight(m)}</div>
+          {m.localRun && m.localPlan && <RoundStats m={m}/>}
+          {m.localRun && m.rewards?.[0]?.length>0 && <button className="newPrize"
+            onClick={()=>open({vault:true,initial:m.rewards[0][0]})}>✦ {m.rewards[0].map(name=>tr(name)).join(" · ")} ›</button>}
+          {m.localRun && !m.rewards?.[0]?.length && (m.newTiers?.[0]>=0||m.gained?.[0]?.length>0) &&
+            <button className="newPrize" onClick={()=>open({vault:true,initial:m.newTiers?.[0]>=0?regalia[m.newTiers[0]]:badge(m.gained[0][0])?.name})}>
+              ✦ {tr("收藏图鉴")} ›
+            </button>}
           {m.newTiers?.map(
             (tier, i) =>
               tier >= 0 && (
@@ -811,30 +938,29 @@ function Stage({ suspended, m, open, play, finish, next }) {
           )}
           {m.gained?.some((g) => g.length > 0) && (
             <small>
-              {m.gained
-                .map((g, i) =>
-                  g.length
-                    ? fighterName(m.input[i], m.ids?.[i]) +
-                      tr(" 解锁 ") +
-                      g.map((id) => tr(badge(id)?.name)).join("、")
-                    : "",
-                )
-                .filter(Boolean)
-                .join(" · ")}
+              {m.gained.map((g,i) => g.length > 0 && (
+                <span className="earnedMedals" key={i}>
+                  {fighterName(m.input[i],m.ids?.[i])}{tr(" 解锁 ")}
+                  {g.map(id=><Medal id={id} key={id}/>)}
+                </span>
+              ))}
             </small>
           )}
           {next?.create && <button className="yellow duelCreate" onClick={next.create.run}>
             <Swords/>{tr(next.create.label)}
+          </button>}
+          {next?.retry && <button className="yellow retryPlan" onClick={next.retry}>
+            <Swords/>{tr("换战术再战")}
           </button>}
           <div className="flex gap-2">
             <button onClick={toggle}>
               <RotateCcw />
               {tr("重播")}
             </button>
-            <button onClick={() => open({ report: m })}>
+            <button onClick={showReport}>
               {tr("查看战报")}
             </button>
-            <button className={next?.create ? "" : "yellow"} onClick={next?.run ?? play}>
+            <button className={next?.create || next?.retry ? "" : "yellow"} onClick={next?.run ?? play}>
               {tr(next?.label ?? "再战一场")}
             </button>
           </div>
@@ -861,12 +987,7 @@ function Stage({ suspended, m, open, play, finish, next }) {
         >
           {speed}×
         </button>
-        <button
-          onClick={() => {
-            if (wide) leaveWide();
-            open({ report: m });
-          }}
-        >
+        <button onClick={showReport}>
           <BarChart3 />
           {tr("战报")}
         </button>
@@ -890,10 +1011,12 @@ function SkillSample({f, skill, slot}) {
     let id=0;
     const still=!playback || matchMedia("(prefers-reduced-motion: reduce)").matches;
     function draw(now:number){
-      const t=still?0.38:(now-start)/700;
+      const t=still?0.6:(now-start)/1000;
       c.setTransform(1,0,0,1,96,96);
       c.clearRect(-96,-96,192,192);
-      skillFx(c,f.weapon,slot,skillColor(skill,f.color),t>=1?.38:t,true,still,skill.accent);
+      const impact=t>=.35;
+      const progress=t>=1?.38:impact?(t-.35)/.65:t/.35;
+      skillFx(c,f.weapon,slot,skillColor(skill,f.color),progress,impact,still,skill.accent);
       if(!still && t<1) id=requestAnimationFrame(draw);
     }
     draw(start);
@@ -901,7 +1024,7 @@ function SkillSample({f, skill, slot}) {
   },[playback,f.weapon,f.color,skill.tint,skill.accent,slot]);
   return <button type="button" style={{flexDirection:"column",minWidth:0,padding:3}} onClick={()=>replay(n=>n+1)}>
     <canvas ref={ref} width={192} height={192} style={{width:"100%",maxWidth:96,imageRendering:"pixelated"}}/>
-    <span style={{overflowWrap:"anywhere"}}>{skill.name}</span>
+    <span style={{overflowWrap:"anywhere"}}>{presets.includes(f) ? tr(skill.name) : skill.name}</span>
   </button>;
 }
 function Look({ f, copy }) {
@@ -1361,20 +1484,30 @@ function Review({ d, refresh, copy }) {
           {g.body}
         </div>
       ))}
-      <button
-        disabled={busy || !!(d.tree && remaining)}
-        className="yellow"
-        onClick={() => decide(true)}
-      >
-        {tr("确认发布")}
-      </button>
-      {d.tree && remaining > 0 && (
-        <span>
-          {tr("还需选择 ")}
-          {remaining}
-          {tr(" 招")}
-        </span>
-      )}
+      <div className={d.tree ? "draftActions" : undefined}>
+        {d.tree && (
+          <button className="draftProgress" disabled={busy} onClick={event => {
+            const tree = event.currentTarget.closest(".review")?.querySelector(".branchTree");
+            const missing = branches.findIndex(k => !Object.hasOwn(effects, k));
+            const target = missing < 0
+              ? tree?.querySelector<HTMLButtonElement>(".treeTabs [aria-pressed=true]")
+              : tree?.querySelectorAll<HTMLButtonElement>(".treeTabs button")[missing];
+            target?.click();
+            target?.focus({preventScroll:true});
+            (target ?? tree)?.scrollIntoView({block:"center"});
+          }}>
+            <span>{tr(remaining ? "还需选择" : "逐招调整")}</span>
+            <b>{remaining || "✓"}</b>
+          </button>
+        )}
+        <button
+          disabled={busy || !!(d.tree && remaining)}
+          className="yellow"
+          onClick={() => decide(true)}
+        >
+          {tr("确认发布")}
+        </button>
+      </div>
       <button disabled={busy} onClick={() => decide(false)}>
         {tr("放弃草稿")}
       </button>{" "}
@@ -1632,6 +1765,7 @@ function Detail({ lab, initialTab = "概览", f, item, refresh, edit, sync, wing
         </div>
         {career && (
           <div className="regalia">
+            {honors[career.title] && <strong className="honorName">✦ {tr(honors[career.title])}</strong>}
             {tr(career.rank)} · {tr(career.style || "初登擂台")}
             <div>
               {career.pins.map((id) => (
@@ -1645,7 +1779,7 @@ function Detail({ lab, initialTab = "概览", f, item, refresh, edit, sync, wing
         )}
       </div>
       <div className="sheet">
-        <div className="sheetTabs">
+        <div className="sheetTabs" data-count={tabs.length}>
           {tabs.map((t) => (
             <button
               key={t}
@@ -1695,6 +1829,9 @@ function Detail({ lab, initialTab = "概览", f, item, refresh, edit, sync, wing
           )}
           {(tab === "概览" || tab === "技能") && (
             <>
+              {tab==="技能" && <div className="skillSamples">
+                {f.skills.map((skill,slot)=><SkillSample key={slot} f={f} skill={skill} slot={slot}/>)}
+              </div>}
               {tab==="技能"&&f.spec!=null&&<p>{tr("武器专精")} · {specs[f.weapon][f.spec].map(v=>tr(v)).join(" · ")}</p>}
               {c.skills.map((s, i) => (
                 <div key={i} className="move">
@@ -1774,6 +1911,11 @@ function Detail({ lab, initialTab = "概览", f, item, refresh, edit, sync, wing
           )}
           {item?.mine && tab === "生涯" &&
             <button className="yellow" onClick={() => lab(item)}>{tr("战术研究室")}</button>}
+          {career?.persona && tab==="概览" && <div className="persona">
+            <strong>{tr("战斗风格")} · {tr(career.style||"初登擂台")} · {career.persona.games}/10</strong>
+            {["进攻","防御","机动","爆发","控制"].map((name,i)=><label key={name}>{tr(name)}
+              <progress max={100} value={career.persona.axes[i]}/>{career.persona.axes[i]}</label>)}
+          </div>}
           {career && tab === "概览" && (
             <div className="careerLine">
               <span>
@@ -1870,7 +2012,10 @@ function Detail({ lab, initialTab = "概览", f, item, refresh, edit, sync, wing
                 set={set}
                 size={4}
               />
-              {!item.history.length && <p>{tr("尚无战斗记录")}</p>}
+              {!item.history.length && <div className="careerEmpty">
+                <Swords/><b>{tr("尚无战斗记录")}</b>
+                {item.mine && <p>{tr("使用这名战士完成对战后，可在这里回看战报。")}</p>}
+              </div>}
               <div className="chronicle">
                 {item.history.slice(page * 4, page * 4 + 4).map((h) => {
                   const i = h.ids.indexOf(item.id),
@@ -1908,7 +2053,7 @@ function Detail({ lab, initialTab = "概览", f, item, refresh, edit, sync, wing
     </div>
   );
 }
-function Report({ lab, m, copy, retry, mine, review }) {
+function Report({ lab, m, copy, retry, mine, review, seek }) {
   const eligible = m.id
     ? mine.filter((x) => x.mine && m.ids?.includes(x.id))
     : [];
@@ -2023,13 +2168,22 @@ function Report({ lab, m, copy, retry, mine, review }) {
             )}
           </b>
         </div>
-        {["总伤害", "命中率", "暴击次数"].map((label, j) => (
-          <div className="statRow" key={label}>
-            <b>{stats[0][j]}</b>
-            <span>{tr(label)}</span>
-            <b>{stats[1][j]}</b>
-          </div>
-        ))}
+        {["总伤害", "命中率", "暴击次数"].map((label, j) => {
+          const values = stats.map(row => parseFloat(row[j]) || 0);
+          const peak = Math.max(j === 1 ? 100 : 1, ...values);
+          return (
+            <div className="statRow" key={label}>
+              <b>{stats[0][j]}</b>
+              <span>{tr(label)}</span>
+              <b>{stats[1][j]}</b>
+              {values.map((value,i) => (
+                <div className="statTrack" key={i} aria-hidden="true">
+                  <i style={{width: (value / peak) * 100 + "%", background: sides[i]}} />
+                </div>
+              ))}
+            </div>
+          );
+        })}
       </div>
       <p>{insight(m)}</p>
       {owner && (
@@ -2188,7 +2342,9 @@ function Report({ lab, m, copy, retry, mine, review }) {
         <summary>{tr("关键决策与生命变化")}</summary>
         {m.events.map((e, k) => (
           <p key={k}>
-            {(e.t / 30).toFixed(1)}s　
+            <button className="eventTime" onClick={() => seek(e.t)} title={tr("回放至此处")}>
+              <Play />{(e.t / 30).toFixed(1)}s
+            </button>　
             {e.type === "retire"
               ? tr("场地")
               : fighterName(m.input[e.i], m.ids?.[e.i])}
@@ -2256,6 +2412,115 @@ function Report({ lab, m, copy, retry, mine, review }) {
     </>
   );
 }
+const agentLinks = new Map([
+  ["Codex / ChatGPT", "codex://new?prompt="],
+  ["Claude Desktop", "claude://claude.ai/new?q="],
+  ["Claude Code", "claude://code/new?q="],
+  ["Cursor", "cursor://anysphere.cursor-deeplink/prompt?text="],
+]);
+const agentKey = "brawl.agent";
+
+function AgentSetup() {
+  const [preferred, prefer] = state(() => {
+    try {
+      const name = localStorage.getItem(agentKey);
+      if (agentLinks.has(name)) return name;
+    } catch { /* Storage is optional. */ }
+    return "";
+  });
+  const [choosing, choose] = state(false);
+  const [busy, wait] = state(false);
+  const [manual, show] = state("");
+  const [notice, say] = state("");
+  const pending = useRef<AbortController | null>(null);
+  effect(() => () => pending.current?.abort(), []);
+
+  async function create(name = "") {
+    pending.current?.abort();
+    const request = new AbortController();
+    pending.current = request;
+    const { signal } = request;
+    wait(true);
+    choose(false);
+    say("");
+    show("");
+    try {
+      const { code } = await api("codes", {});
+      if (signal.aborted) return;
+      const prompt = tr("请按 ") + location.origin +
+        tr("/skill.md 接入 Agent Brawl，绑定码 ") + code +
+        tr("。逐题等我回复，选项消失时用文字重发当前题。");
+      let copied = false;
+      try {
+        await navigator.clipboard.writeText(prompt);
+        copied = true;
+      } catch { /* A deep link still works without clipboard permission. */ }
+      if (signal.aborted) return;
+      const link = agentLinks.get(name);
+      function fallback() {
+        if (!copied) show(prompt);
+        say(!copied ? "请手动复制下方提示词，粘贴到 Agent 对话框。" :
+          link ? "如果没有打开，提示词已复制，请粘贴到 Agent 对话框。" : "已复制到剪贴板");
+        request.abort();
+      }
+      if (!link) return fallback();
+      prefer(name);
+      try { localStorage.setItem(agentKey, name); } catch { /* Session only. */ }
+
+      // Protocol handlers have no success callback. A chooser may also blur
+      // the window, so check again on focus unless the page was hidden.
+      const timer = window.setTimeout(() => {
+        if (document.hasFocus()) fallback();
+        else window.addEventListener("focus", fallback, { signal, once: true });
+      }, 2200);
+      signal.addEventListener("abort", () => clearTimeout(timer));
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) request.abort();
+      }, { signal });
+      const anchor = document.createElement("a");
+      anchor.href = link + encodeURIComponent(prompt);
+      try { anchor.click(); } catch { fallback(); }
+    } catch {
+      say("获取绑定码失败，请重试。");
+    } finally {
+      if (pending.current === request) wait(false);
+    }
+  }
+
+  return (
+    <div>
+      <button className="yellow" disabled={busy} aria-expanded={choosing}
+        onClick={() => preferred && !choosing ? create(preferred) : choose(!choosing)}>
+        {tr("一键创建角色")}{preferred && !choosing && " · " + preferred}
+      </button>
+      {preferred && !choosing && (
+        <button disabled={busy} onClick={() => choose(true)}>{tr("切换 Agent")}</button>
+      )}
+      <button disabled={busy} onClick={() => create()}><Copy />{tr("仅复制提示词")}</button>
+      {choosing && (
+        <div>
+          <p>{tr("选择已安装的桌面应用，下次将直接打开。")}</p>
+          {Array.from(agentLinks.keys(), name => (
+            <button key={name} disabled={busy} onClick={() => create(name)}>{name}</button>
+          ))}
+        </div>
+      )}
+      <div role="status">{tr(notice)}</div>
+      {manual && <p className="select-all whitespace-pre-wrap">{manual}</p>}
+    </div>
+  );
+}
+
+function RankProgress({ score }: { score: number }) {
+  const next = thresholds.findIndex(target => score < target);
+  if (next < 0) return <strong>{tr("最高段位")}</strong>;
+  const base = thresholds[next - 1] ?? 0;
+  return <div className="rankProgress">
+    <progress aria-label={tr(ranks[next+1])} value={Math.max(0,score-base)} max={thresholds[next]-base}/>
+    <small>{tr("距下一段位")} · {tr(ranks[next+1])}　+{thresholds[next]-score}</small>
+  </div>;
+}
+
 function App() {
   useTranslation();
   const [page, go] = state(location.hash === "#art" ? 3 : 0),
@@ -2277,14 +2542,20 @@ function App() {
     [selection, pick] = state(["bot0", "bot1"]),
     [ready, setReady] = state(false),
     [m, show] = state<any>({ mode: "待出战" }),
-    [scene] = state(skyline),
+    [scene] = state(() => skyline(true)),
     [drafts, setDrafts] = state<any[]>([]),
     [season,setSeason]=state(-1),
     [map, setMap] = state(0),
     [previewMaps, enablePreviews] = state(false),
-    [plan, setPlan] = state("default"),
-    [binding, setBinding] = state(false),
-    [prompt, setPrompt] = state("");
+    [plan, setPlan] = state("default");
+  const deck = useRef<HTMLDivElement>(null);
+  effect(() => {
+    const strip = deck.current;
+    const selected = strip?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (strip && selected && previewMaps) {
+      strip.scrollLeft = selected.offsetLeft - (strip.clientWidth - selected.offsetWidth) / 2;
+    }
+  }, [map, previewMaps, page]);
   const mine = list.filter((x) => x.mine),
     all = [...bots, ...list],
     roster = mine.length ? mine : bots,
@@ -2367,7 +2638,7 @@ function App() {
           if (challenger) open({duel:target.id, fighter:challenger.id});
         } }
       : m.localRun && m.ids[0].startsWith("bot")
-      ? { label: "创建我的战士", run: () => go(3) }
+      ? { label: "创建我的战士", run: () => go(3), retry: () => play(m.ids[0], m.ids[1], true) }
       : m.localRun === key && m.ids?.[1]?.startsWith("bot")
         ? m.winner === 0
           ? target
@@ -2468,21 +2739,21 @@ function App() {
     const id = setInterval(refresh, 850);
     return () => clearInterval(id);
   }, [page, me]);
-  async function play(fighter = pair[0], opponent: any = pair[1]) {
+  async function play(fighter = pair[0], opponent: any = pair[1], retry = false) {
     if (!ready) return message("正在加载战士，请稍候");
     if (mine.length && !mine.some((x) => x.id === fighter))
       return message("请选择自己的战士");
     if (fighter.startsWith("bot") && opponent && !opponent.startsWith("bot"))
       return message("挑战玩家需要先选择自己的战士");
-    setPlan("default");
+    setPlan(retry ? m.localPlan : "default");
     open({
-      battle: (plan: string) => startFight(fighter, opponent, plan),
+      battle: (plan: string) => startFight(fighter, opponent, plan, false, retry),
       fighter,
       opponent,
       random: !opponent && !fighter.startsWith("bot"),
     });
   }
-  async function startFight(fighter: string, opponent: any, plan: string, friendly = false) {
+  async function startFight(fighter: string, opponent: any, plan: string, friendly = false, retry = false) {
     unlock();
     const result = await api("matches", {
       map,
@@ -2497,6 +2768,10 @@ function App() {
     show({
       ...result,
 
+      localPlan: plan,
+      lastRound: retry && result.ids.every((id,i) => id === m.ids[i]) &&
+        result.map === m.map && result.versions.every((v,i) => v === m.versions[i])
+        ? { plan:m.localPlan, damage:damagePair(m) } : undefined,
       queueRanked: !opponent && !fighter.startsWith("bot"),
       localRun: friendly ? undefined :
         fighter + "@" + (fighter.startsWith("bot") ? 0 : result.versions[0]),
@@ -2531,14 +2806,20 @@ function App() {
         }
       >
         {page === 2 && <b>#{i + 1}</b>}
-        <Avatar f={x.config} owner={x} />
+        {page === 1 && !x.v && !x.mine ? (
+          <div className="fighterArt" style={{ backgroundImage: "url(" + mapPreview(i) + ")" }}>
+            <span>0{i + 1}</span>
+            <Avatar f={x.config} owner={x} size={120} />
+          </div>
+        ) : <Avatar f={x.config} owner={x} />}
+        {page === 2 && <strong className="rating">{x.elo}<small>{tr(x.rank)}</small></strong>}
         <div className="grow">
           <b>
             {fighterName(x.config, x.id)} {tr(x.mine ? "· 我的" : "")}
           </b>
           {page === 1 && (
             <small className="originTag">
-              {tr(x.mine ? "已拥有" : x.v ? "玩家创建" : "系统预设")}
+              {tr(x.mine ? "已拥有" : x.v ? "玩家创建" : weapons[x.config.weapon])}
             </small>
           )}
           {x.creator && (
@@ -2549,7 +2830,7 @@ function App() {
           )}{" "}
           <p>
             {tr(
-              x.v
+              page === 2 ? schemeName(x.v) + (x.style ? " · " + x.style : "") : x.v
                 ? schemeName(x.v) +
                     " · 排位分 " +
                     x.elo +
@@ -2559,74 +2840,77 @@ function App() {
                 : x.config.bio,
             )}
           </p>
+          {honors[x.honor] && <small className="honorName">✦ {tr(honors[x.honor])}</small>}
           {x.pins?.map((id) => (
             <Medal id={id} key={id} />
           ))}
         </div>
-        <button onClick={() => detail(x)}>{tr("详情")}</button>
-        {x.mine && (
-          <button onClick={() => open({ tactics: x })}>
-            {tr("编辑 Build")}
-          </button>
-        )}
-        {x.mine && (
-          <button
-            style={{ color: "#ff8da8" }}
-            onClick={async () => {
-              if (
-                !window.confirm(
-                  tr("删除「") +
-                    x.config.name +
-                    tr(
-                      "」？角色、历史方案和未发布草稿将永久移除，同时撤销对应 Agent 凭据。已完成的对局回放仍会保留。",
-                    ),
-                )
-              )
-                return;
-              await api("fighters/" + x.id + "/delete", { confirm: x.id });
-              pick((prev) => (prev.includes(x.id) ? ["bot0", "bot1"] : prev));
-              await refresh();
-              message("已删除角色并撤销对应凭据");
-            }}
-          >
-            {tr("删除角色")}
-          </button>
-        )}
-        {x.mine ? (
-          <button
-            onClick={() => {
-              pick([x.id, "bot0"]);
-              home();
-            }}
-          >
-            {tr("出战")}
-          </button>
-        ) : (
-          <button
-            onClick={() =>
-              x.v && !mine.length
-                ? go(3)
-                : play(
-                    mine.find((f) => f.id === pair[0])?.id ||
-                      mine[0]?.id ||
-                      (x.id === "bot0" ? "bot1" : "bot0"),
-                    x.id,
+        <div className="fighterActions">
+          <button onClick={() => detail(x)}>{tr("详情")}</button>
+          {x.mine && (
+            <button onClick={() => open({ tactics: x })}>
+              {tr("编辑 Build")}
+            </button>
+          )}
+          {x.mine && page === 3 && (
+            <button
+              style={{ color: "#ff8da8" }}
+              onClick={async () => {
+                if (
+                  !window.confirm(
+                    tr("删除「") +
+                      x.config.name +
+                      tr(
+                        "」？角色、历史方案和未发布草稿将永久移除，同时撤销对应 Agent 凭据。已完成的对局回放仍会保留。",
+                      ),
                   )
-            }
-          >
-            {tr(
-              page !== 1
-                ? "挑战"
-                : x.v
-                  ? mine.length
-                    ? "挑战"
-                    : "创建战士后挑战"
-                  : mine.length
-                    ? "训练"
-                    : "试玩",
-            )}
-          </button>
-        )}
+                )
+                  return;
+                await api("fighters/" + x.id + "/delete", { confirm: x.id });
+                pick((prev) => (prev.includes(x.id) ? ["bot0", "bot1"] : prev));
+                await refresh();
+                message("已删除角色并撤销对应凭据");
+              }}
+            >
+              {tr("删除角色")}
+            </button>
+          )}
+          {x.mine ? (
+            <button
+              onClick={() => {
+                pick([x.id, "bot0"]);
+                home();
+              }}
+            >
+              {tr("出战")}
+            </button>
+          ) : (
+            <button
+              onClick={() =>
+                x.v && !mine.length
+                  ? go(3)
+                  : play(
+                      mine.find((f) => f.id === pair[0])?.id ||
+                        mine[0]?.id ||
+                        (x.id === "bot0" ? "bot1" : "bot0"),
+                      x.id,
+                    )
+              }
+            >
+              {tr(
+                page !== 1
+                  ? "挑战"
+                  : x.v
+                    ? mine.length
+                      ? "挑战"
+                      : "创建战士后挑战"
+                    : mine.length
+                      ? "训练"
+                      : "试玩",
+              )}
+            </button>
+          )}
+        </div>
       </article>
     );
   }
@@ -2711,24 +2995,32 @@ function App() {
             {m.mode === "待出战" ? (
               <>
                 <section
-                  className="lobby"
-                  style={{ backgroundImage: "url(" + scene + ")" }}
+                  className="lobby arenaLobby"
                 >
-                  <div className="showdown">
-                    {[active, choices[1]].map(({ config }, i) => (
-                      <div className="contender" key={i}>
-                        <WingedAvatar
-                          f={config}
-                          pet={choices[i].pet ?? -1}
-                          tier={choices[i].outfit ?? -1}
-                        />
-                        <strong>{fighterName(config, choices[i].id)}</strong>
-                      </div>
-                    ))}
-                    <i aria-hidden="true">VS</i>
+                  <div className="duelScene">
+                    <div key={map} className="mapBackdrop" aria-hidden="true"
+                      style={{ backgroundImage: "url(" + (map ? mapPreview(map) : scene) + ")" }} />
+                    <div className="arenaDust" aria-hidden="true" />
+                    <div className="mapSwitch">
+                      <button aria-label={tr("上一张地图")} onClick={() => setMap((map + arenas.length - 1) % arenas.length)}><ChevronRight /></button>
+                      <span aria-live="polite">{tr(arenas[map].name)}</span>
+                      <button aria-label={tr("下一张地图")} onClick={() => setMap((map + 1) % arenas.length)}><ChevronRight /></button>
+                    </div>
+                    <div className="showdown">
+                      {[active, choices[1]].map(({ config }, i) => (
+                        <div className="contender" key={choices[i].id + ":" + i}>
+                          <WingedAvatar
+                            f={config}
+                            pet={choices[i].pet ?? -1}
+                            tier={choices[i].outfit ?? -1}
+                          />
+                          <strong><b>P{i+1}</b>{fighterName(config, choices[i].id)}<small>{tr(weapons[config.weapon])}</small></strong>
+                        </div>
+                      ))}
+                      <i aria-hidden="true">VS</i>
+                    </div>
                   </div>
                   <div className="invitation" data-player={!!active.mine}>
-                    <small>1V1　/　{tr(arenas[map].name)}</small>
                     {active.mine ? (
                       <>
                         <h1>{fighterName(active.config, active.id)}</h1>
@@ -2809,6 +3101,10 @@ function App() {
                         </span>
                       </button>
                     )}
+                    <button className="vaultLink" onClick={()=>open({vault:true})}><Trophy/><span>{tr("收藏图鉴")}</span></button>
+                    <button className="fxLink" onClick={()=>open({showcase:true})}>
+                      <Play /><span>{tr("特效预览")}</span>
+                    </button>
                     <button className="friendLink" onClick={()=>open({ invite:active })}>
                       <Link /><span>{tr("好友擂台")}<small>{tr("邀请好友")}</small></span>
                     </button>
@@ -2825,7 +3121,7 @@ function App() {
               </>
             ) : (
               <>
-                <div className="heading">
+                <div className="heading matchHeading">
                   <h2>
                     {tr(arenas[m.map ?? 0].name)}{m.season != null && " · "+tr(seasons[m.season])+" · "+tr(m.weather)} · {tr(m.mode)}{" "}
                     {m.signal && omens[m.signal]?.[1]}
@@ -2838,7 +3134,7 @@ function App() {
             )}
             {m.mode !== "待出战" && (
               <Stage
-                suspended={!!(dialog?.battle || dialog?.poster || dialog?.duel)}
+                suspended={!!(dialog?.battle || dialog?.report || dialog?.poster || dialog?.duel)}
                 key={m.id || "demo" + m.seed + ":" + m.map}
                 m={m}
                 open={open}
@@ -2847,6 +3143,7 @@ function App() {
                 play={() => play()}
               />
             )}
+            {active.mine && m.mode === "待出战" && <GrowthGoals fighter={active}/>}
             {m.mode === "待出战" && (
               <details className="setup" onToggle={e => { enablePreviews(e.currentTarget.open); }}>
                 <summary id="setup">
@@ -2877,7 +3174,7 @@ function App() {
                   {m.mode === "待出战" && <SoundControl />}
                 </div>
                 {previewMaps && <Climate map={map} season={season} setSeason={setSeason}/>}
-                <div className="mapDeck">
+                <div className="mapDeck" ref={deck}>
                   {arenas.map((g, i) => (
                     <button key={g.name} aria-pressed={map === i} onClick={() => setMap(i)}>
                       <img loading="lazy" src={previewMaps ? mapPreview(i) : undefined} alt="" />
@@ -3039,7 +3336,10 @@ function App() {
           </>
         ) : (
           <>
-            <h1 className="pageTitle" style={{backgroundImage: "linear-gradient(90deg,#161931 5%,transparent 95%),url(" + mapPreview(page) + ")"}}>{React.createElement([Gamepad2, Users, Trophy, Bot, Swords][page])}{tr(title[page])}</h1>
+            <h1 className="pageTitle" style={{backgroundImage: "linear-gradient(90deg,#101228 1%,#10122891 42%,transparent 95%),url(" + mapPreview(page) + ")"}}>
+              {React.createElement([Gamepad2, Users, Trophy, Bot, Swords][page])}
+              {tr(title[page])}
+            </h1>
             {page === 4 &&
               ready &&
               (!me ? (
@@ -3048,22 +3348,25 @@ function App() {
                   {connect}
                 </article>
               ) : !mine.length ? (
-                <button className="yellow" onClick={() => go(3)}>
-                  {tr("创建我的战士")}
-                </button>
+                <article className="rankIntro">
+                  <Trophy />
+                  <div><h2>{tr("排位匹配")}</h2>
+                  <p>{tr("发布战士后即可匹配对手。试玩和训练不计排位分。")}</p></div>
+                  <button className="yellow" onClick={() => go(3)}>{tr("创建我的战士")}</button>
+                </article>
               ) : (
                 <>
                   {mine.map((x) => (
                     <article
                       key={x.id}
-                      className="flex flex-wrap items-center gap-3"
+                      className="rankFighter"
                     >
-                      <Avatar f={x.config} />
-                      <b>{fighterName(x.config, x.id)}</b>
-                      <span className="grow">
-                        {tr(x.rank)} · {x.elo}
-                        {tr(" 分")}
-                      </span>
+                      <Avatar f={x.config} size={104} />
+                      <div className="rankIdentity">
+                        <b>{fighterName(x.config, x.id)}</b>
+                        <span>{tr(x.rank)} · {x.elo}{tr(" 分")}</span>
+                        <RankProgress score={x.elo} />
+                      </div>
                       <button onClick={() => detail(x)}>{tr("详情")}</button>
                       <button
                         className="yellow"
@@ -3114,29 +3417,30 @@ function App() {
                     {mine.map(row)}
                   </>
                 )}
-                <h2>
-                  {tr("其他玩家 · ")}
-                  {list.length - mine.length}
-                </h2>
-                {list.length === mine.length ? (
-                  <p>{tr("还没有其他玩家发布战士。")}</p>
-                ) : (
-                  list.filter((x) => !x.mine).map(row)
-                )}
+                {list.length > mine.length && <>
+                  <h2>{tr("其他玩家 · ")}{list.length - mine.length}</h2>
+                  {list.filter(x => !x.mine).map(row)}
+                </>}
                 <h2>
                   {tr("预设战士 · ")}
                   {bots.length}
                 </h2>
                 <p>{tr("试玩和训练不计排位分。")}</p>
                 <div className="presetList">{bots.map(row)}</div>
+                {list.length === mine.length && <p>{tr("还没有其他玩家发布战士。")}</p>}
               </div>
             )}
             {page === 2 &&
               (list.length ? (
-                <div className="standings">{list.map(row)}</div>
+                <div className="standings">
+                  <div className="podium">{list.slice(0,3).map(row)}</div>
+                  {list.slice(3).map((x,i) => row(x,i+3))}
+                </div>
               ) : (
-                <article>
-                  {tr("还没有上榜的战士。")}
+                <article className="rankIntro">
+                  <Trophy />
+                  <div><h2>{tr("还没有上榜的战士。")}</h2>
+                  <p>{tr("发布战士后即可匹配对手。试玩和训练不计排位分。")}</p></div>
                   <button onClick={() => go(3)}>
                     {tr("接入第一位 Agent")}
                   </button>
@@ -3150,56 +3454,23 @@ function App() {
                 {drafts.map((d) => (
                   <Review copy={copy} key={d.id} d={d} refresh={refresh} />
                 ))}
-                <article>
+                <article className="agentGuide">
                   <h2>{tr("和 Agent 一起设计战士")}</h2>
+                  <ol>
+                    {["发送提示词", "在 Agent 中设计战士", "回到这里预览并发布"].map((step,i) =>
+                      <li key={step}><b>0{i+1}</b>{tr(step)}</li>
+                    )}
+                  </ol>
+                  <p>{tr("绑定码 10 分钟内有效。")}</p>
+                  {me ? <AgentSetup /> : connect}
+                  <details className="mt-4">
+                  <summary>{tr("设计示例与帮助")}</summary>
                   <p>
                     {tr(
-                      "复制提示到自己的 Agent 对话框，直接在对话里选择或填写配点、武器、技能和外观。描述外观时，也可以顺便说「黑铁长剑带金纹，剑光像冰蓝月牙，大招带点金色」，不说就由 Agent 搭配。生成后回这里点技能树，预览并发布。绑定码 10 分钟内有效。选项消失时，回复「重发」或直接输入选择。",
+                      "在 Agent 对话框中确认并发送提示词，然后选择或填写配点、武器、技能和外观。描述外观时，也可以顺便说「黑铁长剑带金纹，剑光像冰蓝月牙，大招带点金色」，不说就由 Agent 搭配。生成后回这里点技能树，预览并发布。绑定码 10 分钟内有效。选项消失时，回复「重发」或直接输入选择。",
                     )}
                   </p>
-                  {me ? (
-                    <>
-                      <button
-                        className="yellow"
-                        disabled={binding}
-                        onClick={async () => {
-                          setBinding(true);
-                          try {
-                            const { code } = await api("codes", {});
-                            const s =
-                              tr("请按 ") +
-                              location.origin +
-                              tr("/skill.md 接入 Agent Brawl，绑定码 ") +
-                              code +
-                              tr(
-                                "。逐题等我回复，选项消失时用文字重发当前题。",
-                              );
-                            setPrompt("");
-                            try {
-                              await copy(s);
-                            } catch {
-                              setPrompt(s);
-                              message("请展开接入提示手动复制");
-                            }
-                          } finally {
-                            setBinding(false);
-                          }
-                        }}
-                      >
-                        {" "}
-                        <Copy />
-                        {tr("一键复制接入提示")}
-                      </button>
-                      {prompt && (
-                        <details>
-                          <summary>{tr("查看接入提示")}</summary>
-                          <p className="whitespace-pre-wrap">{prompt}</p>
-                        </details>
-                      )}
-                    </>
-                  ) : (
-                    connect
-                  )}
+                  </details>
                   <details className="mt-4">
                     <summary>{tr("接入文档与接口")}</summary>
                     <a href="/skill.md" target="_blank">
@@ -3221,9 +3492,9 @@ function App() {
           <section
             role="dialog"
             aria-modal="true"
-            aria-label={tr(dialog.lab ? "战术研究室" : dialog.poster ? "战绩海报" : dialog.invite ? "挑战邀请卡" : dialog.duel ? "好友擂台" : dialog.petGallery ? "像素伙伴" : dialog.patches ? "更新日志" : dialog.login ? "登录" : dialog.gallery ? "战士外观" : title[page])}
+            aria-label={tr(dialog.vault ? "收藏图鉴" : dialog.showcase ? "特效预览" : dialog.report ? "战斗复盘" : dialog.lab ? "战术研究室" : dialog.poster ? "战绩海报" : dialog.invite ? "挑战邀请卡" : dialog.duel ? "好友擂台" : dialog.petGallery ? "像素伙伴" : dialog.patches ? "更新日志" : dialog.login ? "登录" : dialog.gallery ? "战士外观" : title[page])}
             className={
-              dialog.lab ? "labPanel" : dialog.login ? "accountPanel" : dialog.f ? "dossier" : dialog.report ? "matchReview" : undefined
+              dialog.vault ? "vaultPanel" : dialog.showcase ? "fxPanel" : dialog.lab ? "labPanel" : dialog.login ? "accountPanel" : dialog.f ? "dossier" : dialog.report ? "matchReview" : undefined
             }
             onClick={(e) => e.stopPropagation()}
           >
@@ -3234,15 +3505,27 @@ function App() {
             >
               <X />
             </button>
+            {dialog.vault && <Collection f={active} scene={scene} initial={dialog.initial}
+              save={async(field,id)=>{
+                if(field==="outfit") return equip(active,id);
+                await api("fighters/"+active.id+"/"+field,{[field]:id});await refresh();
+              }}
+              go={a=>{
+                if(!active.mine){open(null);go(3)}
+                else if(a.group===3||a.group===1) detail(active,"荣耀殿堂");
+                else if(a.group===0&&a.i===8) open({gallery:true});
+                else play(active.id,null);
+              }}/>}
+            {dialog.showcase && <Showcase active={active.config} scene={scene} />}
             {dialog.lab && <Lab {...dialog.lab} api={api} copy={copy} close={() => open(dialog.previous)} />}
             {(dialog.invite || dialog.poster) && <ShareCard fighter={dialog.invite} match={dialog.poster} map={map} copy={copy} />}
             {dialog.duel && <div className="modePick friendMatch">
               <h2>{tr("好友擂台")}</h2>
               <p>{tr(arenas[map].name)} · {tr("不计排位")}</p>
-              <div className="friendPair">
-                {[dialog.fighter,dialog.duel].map(id=>{
+              <div className="friendPair" style={{backgroundImage: "linear-gradient(#10122766,#101227b3),url(" + mapPreview(map) + ")"}}>
+                {[dialog.fighter,dialog.duel].map((id,i)=>{
                   const x=all.find(f=>f.id===id);
-                  return x && <div key={id}><WingedAvatar f={x.config} tier={x.outfit??-1} pet={x.pet??-1}/><strong>{fighterName(x.config,id)}</strong></div>
+                  return x && <div key={id}><b>{tr(i ? "邀请方" : "我方")}</b><WingedAvatar f={x.config} tier={x.outfit??-1} pet={x.pet??-1}/><strong>{fighterName(x.config,id)}</strong></div>
                 })}
               </div>
               <label>{tr("选择出战战士")}
@@ -3268,11 +3551,11 @@ function App() {
             {dialog.patches && (
               <div className="patchNotes">
                 <h2>{tr("更新日志")}</h2>
-                {releases.map(({ heading, notes }) => (
-                  <article key={heading}>
-                    <h3>{heading}</h3>
+                {releases.map(({ heading, notes }, index) => (
+                  <details key={heading} open={index === 0}>
+                    <summary>{heading}</summary>
                     <ul>{notes.map(note => <li key={note}>{tr(note)}</li>)}</ul>
-                  </article>
+                  </details>
                 ))}
               </div>
             )}
@@ -3323,6 +3606,19 @@ function App() {
                     ))}
                   </select>
                 </label>
+                <p className="planHint" aria-live="polite">{tr(planHints[plan])}</p>
+                {page === 0 && m.mode === "待出战" && !dialog.random && (
+                  <button className="adjustSetup" onClick={() => {
+                    open(null);
+                    const setup = document.querySelector<HTMLDetailsElement>("details.setup");
+                    if (!setup) return;
+                    setup.open = true;
+                    requestAnimationFrame(() => {
+                      setup.querySelector("summary")?.focus({preventScroll:true});
+                      setup.scrollIntoView({block:"start"});
+                    });
+                  }}>{tr("选择对手与地图")} <ChevronRight /></button>
+                )}
                 <button onClick={() => dialog.battle(plan)}>
                   <Bot />
                   <span>
@@ -3391,7 +3687,7 @@ function App() {
                 <AccountForm create={!!dialog.create} />
               ))}
             {dialog.report && (
-              <Report lab={lab}
+              <Report lab={lab} seek={dialog.seek}
                 mine={me ? mine : []}
                 review={() => {
                   open(null);
@@ -3408,7 +3704,7 @@ function App() {
                   dialog.report.localRun &&
                   dialog.report.ids.every((id, i) => id === pair[i])
                     ? (plan) => {
-                        play();
+                        play(pair[0], pair[1], m.id === dialog.report.id);
                         setPlan(plan);
                       }
                     : null
@@ -3502,6 +3798,10 @@ function Choose() {
     <main style={{ maxWidth: 720, paddingTop: 32 }}>
       <LanguagePicker />
       <h1>{tr("设计你的战士")}</h1>
+      <div className="choiceProgress">
+        <progress value={values.filter(v => v.trim()).length} max={values.length} aria-label={tr("设计你的战士")} />
+        <b>{values.filter(v => v.trim()).length} / {values.length}</b>
+      </div>
       <p>
         {tr(
           "点选或输入想法，完成后把设定贴回 Agent 对话。这里只生成文字，不发布角色。",

@@ -232,6 +232,16 @@ export default function Lab({
   }
   const winRate = t("胜率", "勝率", "Win rate");
   const buildTitle = t("历史排位表现", "歷史排位表現", "Ranked history");
+  if (!rows.length) return (
+    <div className="pbLab">
+      <h2>{tr("战术研究室")}</h2>
+      <div className="careerEmpty">
+        <b>{tr("尚无战斗记录")}</b>
+        <p>{tr("使用这名战士完成对战后，可在这里回看战报。")}</p>
+        <button onClick={close}>{tr("关闭")}</button>
+      </div>
+    </div>
+  );
   return (
     <div className="pbLab">
       <h2>{t("战术研究室", "戰術研究室", "Tactics Lab")}</h2>

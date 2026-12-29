@@ -6,7 +6,7 @@ import { readableRules, readableInput, labeledCounts } from "./analysis-data";
 import { skillLabels, skillActions } from "./controls";
 import { pets,seasonAt,weatherFor } from "./world";
 import { arenas } from "./maps";
-import { syncRankGear, recordRank, award, career, candidates, ranks, rank } from "./career";
+import { honors, syncRankGear, recordRank, award, career, candidates, ranks, rank } from "./career";
 import { weekly, signals, omens, plans, strategy } from "./arena";
 import { ronin } from "./costume";
 import { parts, artSchema } from "./engine";
@@ -276,6 +276,9 @@ function route(method: "GET" | "POST", path: string, handler: any, body?: any) {
           glowDay: f.career?.daily?.done ? f.career.daily.day : undefined,
           ...(owns(f) ? { daily: career(f).daily } : {}),
           style: f.career?.style,
+          honor: f.career?.equippedTitle,
+          persona: f.career?.persona,
+          ...(owns(f) ? { titles:f.career?.titles ?? [], earned:Object.keys(f.career?.earned??{}), stats:f.career?.stats??{} } : {}),
           ...(owns(f) ? { inbox: f.inbox ?? [] } : {}),
           v: f.versions.length,
           config: f.versions.at(-1),
@@ -804,6 +807,14 @@ get("fighters/:id", async ({ fighter, id, s }) => {
     history: s.history.filter((h) => h.ids.includes(id)),
   };
 });
+post("fighters/:id/honor", { honor:{type:"integer",minimum:-1,maximum:15} },
+  ({user,id,fighter,b})=>{
+    const f=fighter(id);
+    check(user && f?.owner===user);
+    check(b.honor===-1 || f.career?.titles?.includes(b.honor),"称号未解锁",400);
+    if(f.career) f.career.equippedTitle=b.honor<0?undefined:b.honor;
+    return {honor:f.career?.equippedTitle};
+  });
 post(
   "fighters/:id/pet",
   { pet: { type: "integer", minimum: -1, maximum: pets.length - 1 } },
@@ -1544,6 +1555,8 @@ post(
       winner: result.winner,
       at,
       gained: [[], []] as string[][],
+      honors: pair.map(f=>f.career?.equippedTitle),
+      rewards: [[],[]] as string[][],
       mode: friendly ? "好友擂台 · 非排位" : signal
         ? "异象试炼 · " + omens[signal][0] + " · 非排位"
         : ranked
@@ -1564,7 +1577,17 @@ post(
           rival.count >= 5
         )
           return [];
-        return award(f, pair[1 - i], match, i, i ? -gap : gap, summary.at);
+        const before = f.career?.titles?.length ?? 0;
+        const previous = f.career?.style;
+        const days = f.career?.stats?.days ?? 0;
+        const gained = award(f, pair[1-i], match, i, i ? -gap : gap, summary.at);
+        const c = f.career;
+        summary.rewards[i] = [
+          ...c.titles.slice(before).map(k=>honors[k]),
+          ...pets.filter(p=>p.days>days && p.days<=c.stats.days).map(p=>p.name),
+          ...(previous!==c.style && c.style ? [c.style] : [])
+        ];
+        return gained;
       });
       other.inbox = [
         {

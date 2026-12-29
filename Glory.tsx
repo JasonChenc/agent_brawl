@@ -123,7 +123,7 @@ export function Glory({ item, api, refresh, tab, c, set }) {
               {tr("只看已获得")}
             </button>
             {pages > 1 && (
-              <>
+              <div className="vaultPages">
                 <button disabled={!page} onClick={() => turn(page - 1)}>
                   {tr("上一页")}
                 </button>
@@ -134,7 +134,7 @@ export function Glory({ item, api, refresh, tab, c, set }) {
                 >
                   {tr("下一页")}
                 </button>
-              </>
+              </div>
             )}
           </div>
           <small className="vaultHint">

@@ -46,8 +46,52 @@ try {
   await guest.locator(".stage").screenshot({path:"duel-end.png"});
   await guest.locator(".duelCreate").click();
   await guest.getByText("本地体验 登录").click();
-  await guest.getByText("一键复制接入提示").waitFor();
+  await guest.getByText("一键创建角色").waitFor();
   await guest.close();
+  const setup = await browser.newPage({
+    locale: "zh-CN",
+    permissions: ["clipboard-read", "clipboard-write"],
+    viewport: { width: 375, height: 812 },
+  });
+  setup.setDefaultTimeout(6000);
+  await setup.addInitScript(() => {
+    sessionStorage.setItem("user", "one");
+    const click = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () {
+      if (/^(codex|claude|cursor):/.test(this.href)) {
+        document.body.dataset.agentLink = this.href;
+        return;
+      }
+      click.call(this);
+    };
+  });
+  await setup.goto(base);
+  await setup.getByText("接入 Agent", { exact: true }).click();
+  const create = setup.getByRole("button", { name: /一键创建角色/ });
+  await create.click();
+  for (const [name, prefix] of [
+    ["Claude Desktop", "claude://claude.ai/new?q="],
+    ["Claude Code", "claude://code/new?q="],
+    ["Codex / ChatGPT", "codex://new?prompt="],
+    ["Cursor", "cursor://anysphere.cursor-deeplink/prompt?text="],
+  ]) {
+    if (name !== "Claude Desktop") await setup.getByText("切换 Agent").click();
+    await setup.getByRole("button", { name, exact: true }).click();
+    await setup.waitForFunction((url) => document.body.dataset.agentLink?.startsWith(url), prefix);
+    const link = await setup.evaluate(() => document.body.dataset.agentLink);
+    assert.equal(decodeURIComponent(link.slice(prefix.length)), await setup.evaluate(() => navigator.clipboard.readText()));
+    assert(await setup.evaluate(() => document.body.scrollWidth <= innerWidth));
+  }
+  await setup.reload();
+  if (!(await create.count())) await setup.getByText("接入 Agent", { exact: true }).click();
+  await create.click();
+  await setup.getByText(/如果没有打开/).waitFor();
+  assert(await setup.evaluate(() => document.body.dataset.agentLink?.startsWith("cursor://")));
+  await setup.evaluate(() => Object.defineProperty(navigator, "clipboard", { value: undefined }));
+  await setup.getByText("仅复制提示词").click();
+  await setup.getByText(/请手动复制下方/).waitFor();
+  await setup.getByText(/请按 .*skill.md/).first().waitFor();
+  await setup.close();
   const users = [];
   async function pickSkills(p) {
     const publish = p.getByRole("button", { name: "确认发布", exact: true });
@@ -99,7 +143,9 @@ try {
     await p.getByText("接入 Agent", { exact: true }).click();
     assert.equal(await p.locator("main select").count(), 0);
     assert.equal(await p.locator(".effectList>div").count(), 0);
-    await p.getByText("一键复制接入提示").click();
+    await p.getByText("一键创建角色").click();
+    await p.getByText("Claude Desktop").waitFor();
+    await p.getByText("仅复制提示词").click();
     await p.getByText("已复制到剪贴板").waitFor();
     const prompt = await p.evaluate(() => navigator.clipboard.readText());
     assert(
@@ -209,10 +255,39 @@ try {
   const spectator = await browser.newPage({locale:"zh-CN"});
   await spectator.addInitScript(() => sessionStorage.setItem("user", "one"));
   spectator.setDefaultTimeout(5000);
+  await spectator.setViewportSize({ width: 1366, height: 768 });
   await spectator.goto(base + "/?match=" + exhibition.id);
+  const timeline = spectator.getByLabel("回放进度");
+  await timeline.waitFor();
+  assert(await spectator.locator(".controls").evaluate(el =>
+    el.getBoundingClientRect().bottom <= innerHeight
+  ));
   await spectator.getByText("战报", { exact: true }).click();
   await spectator.getByText(/战斗复盘/).waitFor();
   assert.equal(await spectator.locator("section .coach").count(), 0);
+  const frozen = await timeline.inputValue();
+  await spectator.waitForTimeout(250);
+  assert.equal(await timeline.inputValue(), frozen);
+  await spectator.keyboard.press("Escape");
+  await spectator.waitForFunction(value =>
+    document.querySelector<HTMLInputElement>(".controls input").value !== value, frozen);
+  await spectator.getByLabel("暂停", { exact: true }).click();
+  await spectator.setViewportSize({ width: 320, height: 640 });
+  assert(await timeline.evaluate(el => el.clientWidth >= innerWidth * 0.6 && el.clientHeight >= 44));
+  await spectator.getByText("战报", { exact: true }).click();
+  await spectator.keyboard.press("Escape");
+  await spectator.getByLabel("播放", { exact: true }).waitFor();
+  const y = await timeline.evaluate(el => el.getBoundingClientRect().top);
+  await timeline.press("End");
+  await spectator.locator(".finish").waitFor();
+  assert.equal(await timeline.evaluate(el => el.getBoundingClientRect().top), y);
+  await spectator.getByText("查看战报", {exact:true}).click();
+  await spectator.getByText("关键决策与生命变化", {exact:true}).click();
+  const event = spectator.locator(".eventTime").first();
+  const seconds = parseFloat(await event.innerText());
+  await event.click();
+  await spectator.getByLabel("播放", {exact:true}).waitFor();
+  assert(Math.abs(Number(await timeline.inputValue()) / 30 - seconds) < 0.1);
   await spectator.close();
   const arena = await browser.newPage({locale:"zh-CN",viewport:{width:390,height:844}});
   arena.setDefaultTimeout(5000);
@@ -422,6 +497,8 @@ try {
   await a.p.setViewportSize({ width: 390, height: 844 });
   await card.screenshot({ path: "profile-mobile.png", animations: "disabled" });
   assert(await fits());
+  await a.p.setViewportSize({ width: 320, height: 640 });
+  assert(await card.locator(".sheetTabs").evaluate(el => el.scrollWidth <= el.clientWidth));
   await a.p.setViewportSize({ width: 1280, height: 720 });
   await card.getByText("外观", { exact: true }).click();
   for (const [width, height] of [[1280,720],[390,844],[375,667]]) {

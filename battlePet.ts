@@ -1,4 +1,4 @@
-import { companion } from "./companion";
+import { companion, petGesture } from "./companion";
 
 // Use match time and seed so pausing, seeking and replaying preserve reactions.
 export function battlePet(
@@ -68,9 +68,16 @@ export function battlePet(
       y -= hop * zoom * (startle ? 4 : 8);
     }
   }
+  const idle = !calm && !outro && mood === "idle" ? petGesture(id,time) : null;
+  if (idle) {
+    x += side * idle.x;
+    y += idle.y;
+    mood = idle.mood;
+  }
   c.save();
   c.translate(Math.round(x), Math.round(y));
   c.scale(face * zoom, zoom);
+  if (idle) c.rotate(idle.tilt);
   c.drawImage(companion(id, calm ? 0 : time + outro, mood), -32, -32, 64, 64);
   const pixel = (a, b, w, h, col) => {
     c.fillStyle = col;

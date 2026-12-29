@@ -488,6 +488,15 @@ for (let i = 0; i < 5; i++)
   await call("matches", b.token, { fighter: b.fighter });
 const rating = await call(hero);
 assert.equal(rating.career.stats.games, 5);
+assert.equal(rating.career.persona.games,5);
+assert(rating.career.persona.axes.every(v=>Number.isFinite(v)&&v>=0&&v<=100));
+const honor = rating.career.titles.find(k=>k<8);
+assert(Number.isInteger(honor));
+await call(hero+"/honor","two",{honor},403);
+await call(hero+"/honor","one",{honor:(honor+1)%8},400);
+await call(hero+"/honor","one",{honor});
+assert.equal((await call(hero)).career.title,honor);
+await call(hero+"/honor","one",{honor:-1});
 assert.equal(rating.career.ranked.games, 6);
 for (const [elo, outfit, tier, expected] of [[1199,4,3,-1],[1349,5,4,-1],[1200,4,4,4],[850,3,3,3],[900,8,3,8]]) {
   const f = { elo, outfit, unlockedTier: 7 };

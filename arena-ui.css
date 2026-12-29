@@ -1,0 +1,295 @@
+/* Versus marquee and roster */
+main .arenaLobby {min-height:0;background:#141629;border-color:#53486d;box-shadow:0 5px 0 #080918}
+main .arenaLobby::before {display:none}
+.duelScene {position:relative;isolation:isolate;height:clamp(260px,24vw,324px);background-position:center;background-size:cover;overflow:hidden}
+.duelScene::after {content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#100d2b77,transparent 27% 73%,#100d2b77),linear-gradient(transparent 70%,#110f26b3)}
+.arenaLobby .showdown {height:100%;inset:0 14%;align-items:end}
+.arenaLobby .contender {width:39%;height:100%;position:relative;display:flex;align-items:center;justify-content:center}
+.arenaLobby .contender .wingPortrait {width:min(82%,25vw,295px);margin-bottom:16px}
+.arenaLobby .contender strong {position:absolute;bottom:13px;min-width:68%;padding:7px 16px;border:0;border-left:4px solid var(--accent);background:linear-gradient(100deg,#171629,#201e3af2);border-radius:0;box-shadow:0 3px #090b1b;line-height:1.3}
+.arenaLobby .contender strong b {color:var(--accent);font:bold 14px monospace;margin-right:12px}
+.arenaLobby .contender strong small {margin-left:12px;font-size:13px;color:#c1bfd6}
+.arenaLobby .showdown i {top:49%;font-size:clamp(52px,6vw,82px);color:#ffec95;letter-spacing:-.1em;padding-right:.1em;text-shadow:0 4px #ec722f,0 8px #79254b}
+.mapSwitch {position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:1;display:flex;align-items:center;white-space:nowrap;background:#10122bea;color:#fff4cd;border:1px solid #c1a47580;font-size:14px;font-weight:700}
+.mapSwitch button {margin:0;min-width:40px;min-height:38px;padding:0;color:#ffda83;background:none}
+.mapSwitch button:first-child svg {transform:rotate(180deg)}
+.mapSwitch button:hover {background:#fff2}
+.arenaLobby .invitation {max-width:none;padding:20px 3%;display:grid;align-items:center;grid-template-columns:1fr auto;gap:6px 18px;text-align:left;background:linear-gradient(105deg,#23203c,#121428);border-top:1px solid #7b6077}
+.arenaLobby .invitation h1,.arenaLobby .invitation[data-player=true] h1 {font-size:clamp(24px,2.5vw,36px);line-height:1.25;margin:0;grid-column:1}
+.arenaLobby .invitation h1 br {display:none}
+.arenaLobby .invitation em {margin-left:.3em}
+.arenaLobby .invitation p,.arenaLobby .invitation .fighterStats {margin:0;grid-column:1;font-size:14px;color:#c3c5de}
+.arenaLobby .invitation>div {grid-area:1/2;justify-content:flex-end}
+.arenaLobby .invitation[data-player=true]>div {grid-row:1/span 2}
+.arenaLobby .invitation>span {grid-area:2/2;text-align:right;margin:0;color:#b9bad1;font-size:12px}
+.arenaLobby .invitation button {min-height:46px}
+main .crew .lineup button {border-radius:3px;position:relative;background:linear-gradient(110deg,#262942,#191b2f);padding:8px;gap:6px}
+main .crew .lineup button[aria-pressed=true] {background:linear-gradient(110deg,#49343b,#262238);border-color:#ffda77}
+main .crew .lineup button img {width:56px!important;height:56px}
+main .pageTitle {min-height:136px;background-position:center 55%;font-size:32px;letter-spacing:.02em}
+main .pageTitle svg {width:36px;height:36px}
+main .presetList {grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+main .presetList article[data-origin=preset] {display:grid;grid-template-columns:1fr 1fr;padding:0 12px 12px;gap:10px;overflow:hidden;border-radius:5px}
+.fighterArt {position:relative;isolation:isolate;grid-column:1/-1;margin:0 -12px;display:grid;place-items:center;height:138px;background-size:cover;background-position:center;image-rendering:pixelated}
+.fighterArt:before {content:"";position:absolute;inset:0;background:linear-gradient(#0b102343,#13152b44 60%,#161926);z-index:-1}
+.fighterArt span {position:absolute;left:10px;top:8px;font:800 14px monospace;background:#12152ada;padding:3px 8px;color:#ffe3a3}
+.fighterArt img {filter:drop-shadow(0 6px 0 #11132377)}
+main .presetList .grow {grid-column:1/-1;align-self:start}
+main .presetList .grow b {font-size:18px}
+main .presetList [data-origin=preset] .originTag {display:inline-block;background:#292d47;color:#e3dffe}
+main .presetList article[data-origin=preset] button {grid-column:auto;min-height:42px;justify-content:center}
+main .presetList article[data-origin=preset] button:last-child {background:#393043;color:#ffdb83;border:1px solid #815d44}
+.fighterActions {display:contents}
+main .standings .podium {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));background:#10111f;gap:12px;padding-bottom:12px}
+main[data-page="2"] .podium article {--metal:#ffd375;position:relative;justify-content:center;padding:24px 12px 18px;gap:8px;background:radial-gradient(ellipse at 50% 0,#55402f,#1b1d31 75%);border-top:3px solid var(--metal)}
+main[data-page="2"] .podium article:nth-child(2) {--metal:#c7dafa;background:radial-gradient(ellipse at 50% 0,#344763,#1b1d31 75%)}
+main[data-page="2"] .podium article:nth-child(3) {--metal:#ffaf8b;background:radial-gradient(ellipse at 50% 0,#503342,#1b1d31 75%)}
+main .podium article>b:first-child {position:absolute;top:12px;left:12px;font:italic 900 26px Arial;color:var(--metal)}
+main .podium article>img {width:104px!important}
+main .podium article .grow {flex:0 0 100%;text-align:center;overflow-wrap:anywhere}
+main .podium article .grow>b {font-size:18px}
+main .standings>.flex>b:first-child {color:#b0b6d1}
+main .standings .rating {color:var(--metal,#ffdc85);font-weight:900;font-size:23px}
+.rating small {display:block;font-size:13px}
+main .rankFighter {display:flex;align-items:center;gap:16px;background:linear-gradient(110deg,#232d4c,#191b31);border-left:3px solid var(--gold)}
+.rankIdentity {flex:1;min-width:0;overflow-wrap:anywhere}
+.rankIdentity>b {display:block;font-size:22px}
+.rankIdentity>span {color:var(--gold)}
+.rankProgress {display:grid;gap:4px;max-width:410px;margin-top:8px}
+.rankProgress progress {width:100%;accent-color:#ffd469;height:9px}
+.rankProgress small {color:#ced2ee}
+.resultDuel {display:flex;align-items:end;justify-content:center;gap:32px}
+.resultDuel>div {display:grid;justify-items:center;filter:grayscale(.8);opacity:.65}
+.resultDuel>div[data-won=true] {filter:none;opacity:1;color:#ffdc79}
+.resultDuel>div:last-child img {transform:scaleX(-1)}
+.resultDuel b {font:700 14px monospace}
+.stage .finish {background:linear-gradient(#0e0d22ad,#14132be8 67%,#101123)}
+@media(max-width:900px){
+  main .presetList {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .arenaLobby .showdown {inset:0 5%}
+  .arenaLobby .invitation {grid-template-columns:1fr;text-align:center;padding:16px 8px}
+  .arenaLobby .invitation>div,.arenaLobby .invitation[data-player=true]>div,.arenaLobby .invitation>span {grid-area:auto;justify-content:center;text-align:center}
+  .arenaLobby .invitation .fighterStats {justify-content:center}
+  .arenaLobby .invitation>div {margin-top:6px}
+  .arenaLobby .invitation>span {margin-top:5px}
+}
+@media(max-width:760px){
+  main .pageTitle {min-height:98px;font-size:24px}
+  .duelScene {height:234px;background-position:center;background-size:auto 100%}
+  .arenaLobby .showdown {inset:0 1%}
+  .arenaLobby .contender {width:43%}
+  .arenaLobby .contender .wingPortrait {width:100%;max-width:162px;margin:10px 0 0}
+  .arenaLobby .contender strong {bottom:10px;font-size:14px;min-width:80%;padding:4px 6px}
+  .arenaLobby .contender strong small {display:none}
+  .arenaLobby .contender strong b {font-size:12px;margin-right:6px}
+  .arenaLobby .showdown i {font-size:41px;top:53%}
+  .mapSwitch {top:6px;font-size:12px}
+  .mapSwitch button {min-width:44px;min-height:40px}
+  .arenaLobby .invitation h1,html:lang(en) .arenaLobby .invitation h1 {font-size:clamp(19px,6vw,26px)}
+  .arenaLobby .invitation p {font-size:13px}
+  .arenaLobby .invitation button {font-size:13px;padding-inline:8px}
+  main .crew .lineup button {gap:2px;padding:6px 1px}
+  main .crew .lineup button img {width:38px!important;height:38px}
+  main .presetList {gap:8px}
+  main .presetList article[data-origin=preset] {gap:6px;padding:0 7px 7px;align-content:start}
+  main .presetList article[data-origin=preset] .grow {grid-row:auto}
+  .fighterArt {height:106px;margin-inline:-7px}
+  .fighterArt img {width:90px!important}
+  .fighterArt span {font-size:11px;left:4px;top:4px;padding:1px 4px}
+  main .presetList .grow b {font-size:15px}
+  main .presetList .grow p {font-size:12px}
+  main .presetList .originTag {font-size:11px;margin:0 0 0 3px;padding:2px}
+  main .presetList article[data-origin=preset] button {padding:6px 1px;align-self:end}
+  main[data-page="2"] .podium article {padding:14px 8px;gap:6px}
+  main .podium article>b:first-child {position:static;font-size:18px;min-width:26px}
+  main .podium article>img {width:62px!important}
+  main .podium article .grow {flex:1 1 96px;text-align:left}
+  main .podium .rating {font-size:17px}
+  main .rankFighter {display:grid;grid-template-columns:auto 1fr;gap:8px}
+  main .rankFighter>img {width:82px!important}
+  .rankFighter button {min-height:44px;margin:0}
+}
+@media(max-height:640px),(max-width:700px){
+  .resultDuel img {width:58px!important}
+  .resultDuel b {font-size:11px}
+  .stage .finish {gap:6px}
+  .stage .finish:has(.duelCreate) .resultDuel {display:none}
+}
+.matchReview .scoreboard {border-radius:5px;padding:16px;background:linear-gradient(105deg,#16374a,#191c35 46%,#191c35 54%,#402037)}
+.matchReview .statRow {border-top:0;padding:6px 0;row-gap:4px;font-variant-numeric:tabular-nums}
+.statTrack {height:5px;background:#111427;display:flex;justify-content:end}
+.statTrack:last-child {grid-column:3;justify-content:start}
+.statTrack i {display:block}
+.matchReview .eventTime {font:700 13px monospace;gap:5px;min-height:40px;min-width:82px;color:#8aeafc;padding:6px}
+.eventTime svg {width:13px;height:13px}
+.matchReview p:has(.eventTime) {border-bottom:1px solid #383a53;padding:7px 0;margin:0;overflow-wrap:anywhere}
+.duelCard>div :is(a,button) {display:inline-flex;align-items:center;justify-content:center;padding:8px 14px;min-height:44px}
+.duelCard>div a {background:#303348;border-radius:4px;text-decoration:none}
+@media(prefers-reduced-motion:no-preference) and (hover:hover) {
+  .fighterArt img {transition:transform 200ms cubic-bezier(.16,1,.3,1)}
+  .presetList article:is(:hover,:focus-within) .fighterArt img {transform:translateY(-4px)}
+}
+@media(max-width:760px) {
+  .duelScene {background-size:cover}
+  .matchReview .scoreboard {padding:10px}
+  .matchReview .eventTime {min-height:44px}
+}
+/* Keep the selected stage and the opponent close together. */
+.setup .mapDeck {position:relative;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.setup .mapDeck button {border-radius:4px}
+.setup .mapDeck img {aspect-ratio:2.75;object-fit:cover}
+.friendPair {background-size:cover;background-position:center;image-rendering:pixelated;border:1px solid #515275}
+.friendPair>div {min-width:0;position:relative}
+.friendPair>div>b,.friendPair strong {display:inline-block;background:#12142cdd;color:#84e6ff;padding:4px 10px;max-width:100%;font-size:14px}
+.friendPair>div:last-child :is(b,strong) {color:#ffa091}
+.friendPair .wingPortrait {margin:-8px auto -4px}
+.careerEmpty {padding:32px 12px;text-align:center;color:#c4cde6;background:linear-gradient(130deg,#212647,#171a30)}
+.careerEmpty b {display:block;color:#ffdb87;margin:10px auto}
+.careerEmpty svg {margin:auto;width:36px;height:36px;color:#ffdb87}
+.pets>div button {background:radial-gradient(ellipse at 50% 32%,#544361,#242136 70%);border-radius:5px}
+.pets>div button:nth-child(2n):not([aria-pressed=true]) {background:radial-gradient(ellipse at 50% 32%,#245267,#162534 72%)}
+.pets button progress {height:8px;width:75%;accent-color:#ffce6a}
+@media(max-width:900px) {
+  .setup .mapDeck {display:flex;overflow-x:auto;scroll-snap-type:x proximity;scrollbar-width:thin;scrollbar-color:#93815d #25253c;padding:2px 0 8px}
+  .setup .mapDeck button {flex:0 0 clamp(122px,34vw,190px);scroll-snap-align:center;grid-template-columns:1fr;gap:2px;text-align:center}
+  .setup .mapDeck img {aspect-ratio:2.2}
+  .setup .mapDeck span {font-size:13px}
+}
+@media(max-width:760px){
+  main .standings .podium {display:block;padding:0}
+  main[data-page="2"] .podium article {display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:8px;align-items:center}
+  main .podium article>b:first-child {grid-row:1;grid-column:1}
+  main .podium article>img {grid-row:1;grid-column:2}
+  main .podium article .grow {grid-row:1;grid-column:3/-1;padding-left:4px;min-width:0}
+  main .podium article .grow>b {font-size:15px}
+  main .podium article .grow p {margin:0}
+  main .podium article .rating {grid-column:1/3;display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap}
+  main .podium article button {margin:0;min-height:40px;justify-content:center}
+  main .podium article .fighterActions {grid-column:3/-1;display:flex;flex-wrap:wrap;gap:5px}
+  main .podium article .fighterActions button {padding:6px 8px;flex:auto;font-size:13px}
+}
+/* Arena motion. Keep the controls stationary while the scenery changes. */
+.mapBackdrop,.arenaDust {position:absolute;inset:0;pointer-events:none}
+.mapBackdrop {z-index:-2;background-position:center;background-size:cover}
+@media (prefers-reduced-motion:no-preference) {
+  .arenaLobby,.stage,.scoreboard {--snap:cubic-bezier(.16,1,.3,1)}
+  .mapBackdrop {animation:openStage 280ms var(--snap)}
+  @keyframes openStage {
+    from {opacity:.4;transform:scale(1.09) translateY(-2%)}
+  }
+  .arenaDust:before,.arenaDust:after {
+    content:"";position:absolute;top:85%;left:0;width:4px;height:4px;
+    box-shadow:6vw 0 #ffb972,14vw -75px #fff4ab,22vw 24px #ff907e,29vw -124px #ffdb87,
+      38vw -12px #ff964e,47vw -64px #ffefb1,54vw -25px #ffbe70,65vw -104px #ffc281,
+      73vw 10px #ff9783,80vw -22px #ffde78,94vw -60px #ffcc99;
+    animation:drift 6s linear infinite;
+  }
+  .arenaDust:after {left:-5%;animation-delay:-3s;animation-duration:8s}
+  @keyframes drift {
+    0% {opacity:0;transform:translate(0,30px)}
+    20%,65% {opacity:.8}
+    100% {opacity:0;transform:translate(35px,-165px)}
+  }
+  .arenaLobby .contender .wingPortrait canvas {animation:takePosition 280ms var(--snap)}
+  @keyframes takePosition {
+    from {opacity:.15;transform:translate(-24%,-12%)}
+    70% {opacity:1;transform:translate(1%,2%)}
+  }
+  .arenaLobby .contender strong {animation:namePlate 240ms var(--snap) both}
+  @keyframes namePlate {from {opacity:0;transform:translateY(10px)}}
+  .arenaLobby .contender:before {
+    content:"";position:absolute;bottom:21%;width:48%;height:5px;
+    background:var(--accent);box-shadow:0 -8px var(--accent),0 9px var(--accent);
+    opacity:0;animation:landing 280ms 110ms var(--snap);
+  }
+  @keyframes landing {
+    from {opacity:.95;transform:scaleX(.45)}
+    to {opacity:0;transform:scaleX(1.75)}
+  }
+  .arenaLobby .showdown i {animation:versus 280ms var(--snap)}
+  @keyframes versus {from {opacity:0;transform:translate(-50%,-50%) rotate(-16deg) scale(1.55)}}
+  .hud[data-running=true] .hitChain {animation:chain 160ms var(--snap)}
+  @keyframes chain {from {transform:translateY(3px) scale(1.22)}}
+  .stage .finish[data-victory=true]:before,.stage .finish[data-victory=true]:after {
+    content:"";position:absolute;top:43%;left:50%;width:6px;height:6px;pointer-events:none;
+    box-shadow:-102px -32px #ffba51,-62px -69px #fff4ac,80px -76px #ffbc42,108px -25px #fff4ac,
+      122px 19px #ffce5c,-115px 13px #ffcd62,96px 66px #ffae40,-91px 58px #fff2cf;
+    opacity:0;animation:prizeBurst 480ms 100ms var(--snap);
+  }
+  .stage .finish[data-victory=true]:after {rotate:18deg;animation-delay:180ms}
+  @keyframes prizeBurst {
+    from {opacity:0;transform:scale(.55)}
+    24% {opacity:1}
+    to {opacity:0;transform:translateY(12px) scale(1.45)}
+  }
+  .resultDuel [data-won=true] {animation:champion 280ms 80ms var(--snap) backwards}
+  @keyframes champion {from {opacity:.4;transform:translateY(18px) scale(.85)}}
+  .finish .summaryLine {animation:namePlate 240ms 120ms var(--snap) backwards}
+  .statTrack i {transform-origin:right;animation:compareStats 280ms var(--snap)}
+  .statTrack:last-child i {transform-origin:left}
+  @keyframes compareStats {from {transform:scaleX(.05)}}
+}
+.roundStats,.roundStats small,.growthGoals,.growthGoals span {display:flex;align-items:center;justify-content:center;gap:6px 14px;flex-wrap:wrap}
+.roundStats {font-size:14px;color:#cdcfe9;font-variant-numeric:tabular-nums}
+.roundStats b,.growthGoals svg {color:#ffe091}
+.roundStats small {width:100%;font-size:12px}
+.roundStats em {font-style:normal}
+.roundStats [data-trend=up] {color:#7ff6c3}
+.roundStats [data-trend=down] {color:#ff9b96}
+.growthGoals {padding:10px;font-size:13px;color:#efefff}
+.growthGoals svg {width:17px}
+.growthGoals progress {accent-color:#ffd36b;width:80px;margin-right:8px}
+.modePick .planHint {color:#ffdf96;font-size:14px;margin:8px 0 14px}
+.stage .finish:has(.retryPlan) {gap:8px}
+@media(max-width:760px){
+ .stage .finish:has(.retryPlan) {gap:5px;padding:5px}
+ .stage .finish:has(.retryPlan) .resultDuel {display:none}
+ .stage .finish:has(.retryPlan) button {padding:6px;font-size:12px;min-height:34px}
+ .roundStats,.roundStats small {font-size:11px;gap:3px 7px}
+}
+.stage .finish[data-loss=true] strong {color:#ffc2ba;text-shadow:0 3px #642b47}
+.overlay .vaultPanel {width:min(94vw,880px);padding:18px;max-height:94dvh}
+.vault h2 {font-size:21px;margin:4px 0 18px}
+.vault h2 small {color:#ffdc84;font: bold 14px monospace}
+.vaultTabs {display:flex;gap:5px;margin-bottom:12px;clear:both}
+.vaultTabs button {flex:1;font-size:14px;padding:8px 4px}
+.vaultBody {display:grid;grid-template-columns:1.1fr 1fr;gap:14px}
+.vaultView {grid-column:2;grid-row:1;text-align:center;display:grid;justify-items:center;gap:8px;align-content:start}
+.vaultScene {isolation:isolate;position:relative;overflow:hidden;width:100%;height:clamp(180px,34dvh,305px);background-size:cover;background-position:center;display:grid;justify-items:center;align-content:center;border:1px solid currentColor;border-radius:10px}
+.vaultScene .wingPortrait {width:min(28dvh,260px);height:auto;margin:0}
+.vaultScene b {font-size:19px;text-shadow:1px 2px 2px #060619}
+.vaultView small {color:#ced3ee;min-height:2.6em}
+.vaultGrid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;overflow:auto;align-content:start;height:clamp(325px,calc(34dvh + 150px),455px);scrollbar-width:thin}
+.vaultGrid button {justify-content:start;text-align:left;font-size:14px;min-height:48px;padding:7px;background:#17182d;border:1px solid #363956}
+.vaultGrid button[aria-pressed=true],.vaultTabs button[aria-pressed=true] {background:#3a3045;border-color:currentColor;box-shadow:inset 3px 0 currentColor}
+.vaultTabs button[aria-pressed=true],.honorName,.stage .finish button.newPrize {color:#ffda79}
+.honorName {display:block}
+.persona {padding:12px;background:#15152a;color:#ffdb84}
+.persona label {display:grid;grid-template-columns:1fr 2fr 30px;align-items:center;gap:8px;color:#d3dafb;font-size:13px;margin-top:6px}
+.persona progress {width:100%;accent-color:#8ce7d5}
+@media(prefers-reduced-motion:no-preference){
+ .vaultScene b,.newPrize {animation:prizeIn .36s cubic-bezier(.2,.9,.25,1) both}
+ @keyframes prizeIn {from{opacity:0;transform:translateY(9px) scale(.86)}65%{transform:scale(1.05)}}
+}
+@media(max-width:700px){
+ .overlay .vaultPanel {padding:12px}
+ .vaultBody {display:flex;flex-direction:column;gap:10px}
+ .vaultScene {height:24dvh}
+ .vaultScene .wingPortrait {width:20dvh}
+ .vaultGrid {height:clamp(130px,calc(66dvh - 242px),340px)}
+ .vaultGrid button,.vaultTabs button {font-size:12px;padding:5px 2px}
+ .vaultView {gap:4px}
+ .vaultView small {font-size:12px}
+ .vaultTabs button {min-height:38px}
+ .vaultTabs button:nth-child(2){flex:1.6}
+}
+
+.vaultPanel .vaultView strong {font-size:15px;color:inherit}
+.vaultPanel .vaultView button {min-height:40px;padding:8px 22px}
+.vaultPanel .vaultGrid button {gap:7px;padding-inline:9px}
+.vaultPanel .vaultGrid {align-items:stretch;align-content:start;row-gap:6px}
+.vaultPanel .vaultGrid button {margin:0}
+.hud .hitChain[data-chain="3"] {color:#ffe178}
+.hud .hitChain[data-chain="5"] {color:#ffab5a;text-shadow:1px 1px #833122}
+.hud .hitChain[data-chain="8"] {color:#ff89ab;text-shadow:0 0 6px #e23e68}
+@media(max-width:700px){.vaultPanel .vaultGrid {height:clamp(120px,calc(66dvh - 262px),340px)}}

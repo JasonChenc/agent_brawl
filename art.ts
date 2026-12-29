@@ -18,7 +18,7 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
   const groundId = m.map ?? 0,
     scene = m.season == null ? null : livingScene(groundId,m.season,m.seed),
     bg = scene ? null : ground(groundId),
-    calm = matchMedia("(prefers-reduced-motion: reduce)").matches,
+    motionPreference = matchMedia("(prefers-reduced-motion: reduce)"),
     zoom = arenas[groundId].zoom;
   const worldX = (x: number) => 540 + (x - 540) / zoom,
     worldY = (y: number) => 342 + (y - 342) / zoom;
@@ -89,10 +89,15 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
     c.fillStyle = col;
     c.fillText(str, x, y);
   }
+  const narrow = matchMedia("(max-width:760px)");
+  const knockout = m.winner>=0 && m.frames[m.t]?.[1-m.winner]?.[2]===0;
+  let lastImpact = -100;
   function draw(dt: number) {
+    const calm = motionPreference.matches;
     const seeking = control.seek != null;
     if (seeking) {
       silence();
+      lastImpact = -100;
       time = control.seek;
       outro=0;settled=false;
       control.seek = null;
@@ -101,11 +106,11 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
     }
     if (!control.pause && stop <= 0)
       time +=
-        Math.min(dt, 50) * 0.03 * control.speed * (time > m.t - 11 ? 0.38 : 1);
+        Math.min(dt, 50) * 0.03 * control.speed * (!calm && knockout && time > m.t - 11 && control.speed<=1 ? 0.35 : 1);
     stop -= dt;
     if(time>=m.t){
       if(calm||seeking)outro=45;
-      else if(!control.pause)outro=Math.min(45,outro+Math.min(dt,50)*.03*control.speed);
+      else if(!control.pause && stop<=0 && last===m.t)outro=Math.min(45,outro+Math.min(dt,50)*.03*control.speed);
     }
     time = Math.min(time, m.t);
     const t = Math.floor(time),
@@ -116,27 +121,44 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
         time - e.t < (e.kind === "mine" ? 70 : e.type === "mark" ? 60 : 32) &&
         time >= e.t,
     );
-    const hit = fx.find((e) => e.type === "hit" && time - e.t < 3);
-    if (t !== last) {
-      if (seeking) audio([], -1, -1);
-      else if (!control.pause) audio(fx, last, t);
-      if (!seeking && hit && hit.t > last)
-        stop = hit.crit ? 80 : hit.j === 3 ? 35 : 65;
+    const hits = fx.filter(e=>e.type==="hit"&&!e.blocked && time-e.t<4);
+    const hit = hits.find(e=>e.crit) ?? hits.at(-1);
+    const crack = m.version>=10 && fx.find(e=>e.type==="stun" && time-e.t<15);
+    if(t!==last){
+      if(seeking) audio([], -1,-1);
+      else if(!control.pause) audio(fx,last,t);
+      if(!seeking && !calm && !control.pause && control.speed<=1){
+        const perfect = fx.some(e=>e.t>last && e.type==="block" && e.perfect);
+        const hold = knockout && t===m.t ? 200 : crack && crack.t>last ? 160 :
+          t-lastImpact<4 ? 0 : hit?.crit && hit.t>last ? 100 : perfect ? 80 :
+          hit && hit.t>last ? hit.j===3 ? 25 : 55 : 0;
+        if(hold){ stop=hold; lastImpact=t; }
+      }
       onTick(t,false);
-      last = t;
+      last=t;
     }
     if(outro>=45&&!settled){settled=true;onTick(t,true)}
     c.save();
-    c.imageSmoothingEnabled = false;
-    if (hit && !control.pause && !calm && !outro) {
-      const force =
-        (hit.crit ? 6 : hit.j === 3 ? 1 : 3) * (1 - (time - hit.t) / 3);
-      c.translate(
-        Math.round(force * Math.cos(time * 5)),
-        Math.round(force * Math.sin(time * 6)),
-      );
+    const focus = knockout && !calm && control.speed<=1 ?
+      Math.min(1,Math.max(0,(time-m.t+11)/11)) * Math.max(0,1-outro/22) : 0;
+    if(focus){
+      const [x,y]=frame[1-m.winner];
+      const cx=Math.max(0,Math.min(1080,540+(x-540)*zoom));
+      const cy=Math.max(0,Math.min(520,342+(Y(y)-382)*zoom));
+      c.translate(cx,cy);c.scale(1+.16*focus,1+.16*focus);c.translate(-cx,-cy);
     }
-    c.drawImage(scene ? scene(time) : bg, 0, 0, 1080, 520);
+    if(hit && (hit.crit || hit.j!==3) && !control.pause && !seeking && !calm && !outro){
+      const force=(hit.crit?10:3)*(1-(time-hit.t)/4)*(narrow.matches ? .52 : 1);
+      c.translate(Math.round(force*Math.cos(time*5)),Math.round(force*Math.sin(time*6)));
+    }
+    c.drawImage(scene ? scene(calm ? 0 : time) : bg, 0, 0, 1080, 520);
+    if(focus) r("rgba(12,6,29,"+focus*.55+")",0,0,1080,520);
+    if(!calm && !outro && frame.every((v,i)=>v[2]<m.frames[0][i][2]*.2)){
+      c.globalAlpha=.35+.2*Math.cos(time*.22);
+      for(let j=0;j<5;j++) for(const edge of [0,1])
+        r("#fc425f",edge?1074-j*6:j*6,0,6,520-j*16);
+      c.globalAlpha=1;
+    }
     m.pets?.forEach((id,i)=>{
       if(id<0)return;
       const [x,y]=frame[i];
@@ -383,7 +405,7 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
               c.translate(0,-Math.round(jump));
               if(m.outfits?.[i]>=0){
                 c.save();c.translate(0,-42);c.scale(4/3,4/3);
-                rankArt(c,m.outfits[i],(time+age)/30);c.restore();
+                rankArt(c,m.outfits[i],calm ? 0 : (time+age)/30);c.restore();
               }
               c.drawImage(sprites[i][age<9?3:age<22?4:0],-48,-85,96,96);
               if(age>17){
@@ -500,7 +522,7 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
             c.save();
             c.translate(0, -42);
             c.scale(4 / 3, 4 / 3);
-            rankArt(c, m.outfits[i], time / 30);
+            rankArt(c, m.outfits[i], calm ? 0 : time / 30);
             c.restore();
           }
           c.drawImage(
@@ -514,7 +536,7 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
             const tip = tips.get(body)!;
             c.save();
             c.translate(-48 + (tip.x * 4) / 3, -85 + (tip.y * 4) / 3);
-            aura(c, hue, time, pose === 4);
+            aura(c, hue, calm ? 0 : time, pose === 4, weapon);
             c.restore();
           }
           if (swing) {
@@ -596,7 +618,7 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
             c.drawImage(arms[i].weapon, -size / 2, -size / 2, size, size);
             const tip = tips.get(arms[i].weapon)!;
             c.translate(((tip.x - 36) * size) / 72, ((tip.y - 36) * size) / 72);
-            aura(c, tint, time, thrust > 0.45);
+            aura(c, tint, calm ? 0 : time, thrust > 0.45, weapon);
             c.restore();
           }
           if (frame[i][6]) {
@@ -617,6 +639,43 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
       });
     });
     layers.sort((a, b) => a.depth - b.depth).forEach((layer) => layer.paint());
+    if(!calm && (crack || (knockout && t===m.t))){
+      const ko=knockout && t===m.t;
+      const age=ko?outro:time-crack.t;
+      const [x,y]=frame[1-(ko?m.winner:crack.i)];
+      const weapon=ko?m.input[m.winner].weapon:-1;
+      if(age<16){
+        c.save();
+        c.translate(x,Y(y)-40);
+        c.globalAlpha=1-age/16;
+        const color=ko?["#ffe898","#cf92ff","#ff9551","#ffbf65","#6affe1","#ff7399"][weapon]:"#83edff";
+        const reach=42+age*6;
+        c.fillStyle=color;
+        for(let k=0;k<(narrow.matches?12:24);k++){
+          const a=k*2.4,d=reach*(.55+(k%5)/8);
+          c.fillRect(Math.cos(a)*d,Math.sin(a)*d+age*age*.12,4+k%6,5);
+        }
+        c.strokeStyle=color;c.lineWidth=5;
+        if(weapon===1||weapon===3||!ko){
+          c.beginPath();c.arc(0,0,reach,0,Math.PI*2);c.stroke();
+          if(weapon===1) {c.rotate(age*.12);c.strokeRect(-reach*.7,-reach*.7,reach*1.4,reach*1.4)}
+        }else if(weapon===2){
+          for(let side of [-1,1]) for(let j=0;j<7;j++)
+            c.fillRect(side*j*reach/5,36-j%2*10,side*reach/5,8);
+        }else{
+          c.rotate(weapon===4?0:-.74);
+          c.fillRect(-reach*1.75,-4,reach*3.5,8);
+          if(weapon===5){c.rotate(1.48);c.fillRect(-reach*1.4,-3,reach*2.8,6)}
+        }
+        c.restore();
+        if(!ko)label("BREAK",x,Y(y)-126-age,"#92f5ff",32);
+      }
+      if(ko && outro>5 && outro<40){
+        c.save();c.globalAlpha=Math.min(1,(40-outro)/7);
+        label("K.O.",540,worldY(201),"#ffdc72",Math.round((68+22*Math.max(0,1-(outro-5)/5))/zoom));
+        c.restore();
+      }
+    }
     if(outro){c.restore();return;}
     markers.forEach((paint) => paint());
     frame.forEach(([x,py,hp],i)=>{
@@ -1151,6 +1210,37 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
         label("伤害 +35%", x, y - 110 - a, col, 16);
       if (e.type === "hit") {
         const kind=m.input[e.i].skills[e.j]?.effect;
+        // Replay-clock burst. Anchor the sparks at contact, even if knockback moves the target.
+        if (!calm && !e.blocked && a < 12 && (e.crit || e.hp <= 0 || kind === "heavy")) {
+          const [tx, ty] = m.frames[e.t][1 - e.i];
+          const progress = a / 12;
+          const travel = 1 - (1 - progress) ** 3;
+          const gold = e.crit || e.hp <= 0;
+          c.save();
+          c.translate(tx, Y(ty) - 32);
+          c.scale(tx >= m.frames[e.t][e.i][0] ? 1 : -1, 1);
+          c.globalAlpha = 1 - progress * progress;
+          // A broken pixel ring keeps the interior and damage digits clear.
+          const radius = 22 + travel * (gold ? 76 : 48);
+          for (let n = 0; n < 32; n++) {
+            if (n % 4 === 0) continue;
+            const angle = n * Math.PI / 16;
+            r(gold ? "#ffd468" : col, Math.round(Math.cos(angle)*radius),
+              Math.round(Math.sin(angle)*radius*.72), 5, 4);
+          }
+          for (let n = -4; n <= 4; n++) {
+            const angle = n * .36;
+            const speed = (n % 2 ? 100 : 145) * (gold ? 1 : .72);
+            c.save();
+            c.translate(Math.cos(angle)*speed*travel,
+              Math.sin(angle)*speed*travel*.7 + 32*progress**2);
+            c.rotate(angle);
+            r(gold ? "#ff983e" : col, 0, -3, 32*(1-progress), 6);
+            r("#fff9d6", 0, -1, 20*(1-progress), 3);
+            c.restore();
+          }
+          c.restore();
+        }
         if(!e.blocked && a<10 && !calm && (kind==="heavy"||kind==="push"||kind==="finish")){
           c.save();
           c.globalAlpha=1-a/10;

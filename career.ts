@@ -87,7 +87,7 @@ export function career(f: any) {
   return {
     ...c,
     ranked: f.rankedStats,
-    title: undefined,
+    title: c.equippedTitle,
     rank: rank(f.elo),
     daily:
       c.daily?.day === new Date().toISOString().slice(0, 10)
@@ -159,26 +159,52 @@ export function award(
   rival.version = current;
   rival.lost = m.winner === 1 - i;
   rival.name = m.input[1 - i].name;
-  c.recent = [
-    {
-      dodge: own.filter((e) => e.type === "dodge").length,
-      block: d.blocks,
-      skill: m.report.counts[i].slice(0, 3).reduce((n, v) => n + v.damage, 0),
-      basic: m.report.counts[i][3].damage,
-    },
-    ...c.recent,
-  ].slice(0, 10);
-  const total = (k) => c.recent.reduce((n, x) => n + x[k], 0);
-  c.style =
-    total("block") >= 3 * c.recent.length
-      ? "防守反击"
-      : total("dodge") >= 2 * c.recent.length
-        ? "灵活游击"
-        : total("skill") > total("basic")
-          ? "技能专家"
-          : "普攻高手";
+  const hits = own.filter(e => e.type === "hit" && !e.blocked && e.damage > 0);
+  let chain = 0, combo = 0, peak = 0, windowDamage = 0, start = 0;
+  hits.forEach((hit,k) => {
+    chain = k && hit.t - hits[k-1].t <= 30 ? chain+1 : 1;
+    combo = Math.max(combo,chain);
+    windowDamage += hit.damage;
+    while (hits[start].t < hit.t-60) windowDamage -= hits[start++].damage;
+    peak = Math.max(peak,windowDamage);
+  });
+  const damage = hits.reduce((sum,h)=>sum+h.damage,0);
+  const sample = {
+    dodge: own.filter(e=>e.type==="dodge").length, block:d.blocks,
+    skill:m.report.counts[i].slice(0,3).reduce((n,v)=>n+v.damage,0),
+    basic:m.report.counts[i][3].damage,
+    pace:hits.length*30/Math.max(30,m.t??30), breaks:adds.breaks,
+    peak:peak/Math.max(1,damage), combo, comeback:adds.close
+  };
+  c.recent = [sample,...(c.recent??[])].slice(0,10);
+  const avg = key => c.recent.reduce((n,x)=>n+(x[key]??0),0)/c.recent.length;
+  const score = n=>Math.min(100,Math.round(n*100));
+  const axes = [score(avg("pace")/1.6),score(avg("block")/6),score(avg("dodge")/5),
+    score(avg("peak")/.65),score(avg("breaks")/5)];
+  c.persona = {axes, games:c.recent.length};
+  const unlocked = c.titles ??= [];
+  if(c.recent.length>=5){
+    const weights = [avg("pace")/1.1,avg("block")/3,avg("dodge")/2,avg("peak")/.4,
+      avg("breaks")/3,avg("skill")/Math.max(1,avg("skill")+avg("basic"))/.65,avg("combo")/4,avg("comeback")/.2];
+    const old = styles.indexOf(c.style);
+    const best = weights.indexOf(Math.max(...weights));
+    const index = old>=0 && weights[best]<weights[old]+.15 ? old : best;
+    c.style = styles[index];
+    if(!unlocked.includes(index)) unlocked.push(index);
+  }
+  const feats = [won && m.hp[i]<=10,won && oldGap>=200,
+    won && m.frames?.length && m.hp[i]===m.frames[0][i][2] && !m.events.some(e=>e.type==="hit"&&e.i!==i&&e.damage>0),
+    s.streak>=10,won && m.t<=300,d.blocks>=10,adds.revenge,
+    weaponNames.every((_,k)=>s["w"+k]>0)];
+  feats.forEach((done,k)=>{if(done&&!unlocked.includes(k+8)) unlocked.push(k+8)});
   const gained = badges.filter((b) => !c.earned[b.id] && s[b.stat] >= b.goal);
   for (const b of gained)
     c.earned[b.id] = { at: now, match: m.id, version: current };
   return gained.map((b) => b.id);
 }
+
+
+export const styles = ["狂战型","防反型","游击型","爆发型","控制型","技能型","连击型","逆境型"];
+export const honors = ["不灭狂刃","钢铁壁垒","无影猎手","瞬杀之星","战场支配者","奥术大师","无限连斩","绝境之王",
+  "丝血传奇","越级挑战者","完美无瑕","不倒战神","闪电终结者","铜墙铁壁","复仇者","武器大师"];
+export const featsText = ["剩余不超过 10 HP 获胜","击败高出 200 分的对手","无伤获胜","排位连胜 10 场","10 秒内获胜","单场格挡 10 次","更新方案后复仇成功","六种武器各获胜一次"];

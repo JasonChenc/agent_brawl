@@ -53,6 +53,24 @@ export function skillFx(
       r(core, x, y - w, 1, Math.ceil(w * 0.45));
     }
   }
+  // Each skill slot uses a distinct charge seal and impact silhouette.
+  if (!calm) {
+    const count = [4, 6, 8][slot] ?? 4;
+    const radius = impact ? 8 + u * (25 + slot * 5) : 9 + 22 * (1-t);
+    const spin = (impact ? u : t) * Math.PI * .65;
+    g.save();
+    g.globalAlpha = impact ? (1-t)**2 : .8;
+    for(let i=0; i<count; i++) {
+      const angle = spin + i * Math.PI * 2 / count;
+      const x = round(radius*Math.cos(angle)), y = round(radius*Math.sin(angle));
+      star(x,y,slot+1);
+      for (let k=1; k<=6; k++) {
+        const a = angle - k*.075;
+        r(k<3 ? hot : tint, round(radius*Math.cos(a)),round(radius*Math.sin(a)),2,2);
+      }
+    }
+    g.restore();
+  }
   if (!impact) {
     // Gather motes at the grip before release.
     for (let i = 0; i < 7; i++) {

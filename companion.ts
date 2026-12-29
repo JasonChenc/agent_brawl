@@ -287,3 +287,40 @@ export function companion(id: number, time: number, mood: PetMood = "idle") {
   frames.set(key, c.canvas);
   return c.canvas;
 }
+
+// A complete gesture returns to the resting pose at both ends of each cycle.
+export function petGesture(id:number, tick:number) {
+  const u = (tick % 90) / 90;
+  const lift = Math.sin(Math.PI*u) ** 2;
+  const beat = Math.sin(2*Math.PI*u);
+  const mood: PetMood = u < .18 || u > .82 ? "idle"
+    : (["wink","joy","proud","spark"] as const)[id];
+  switch (id) {
+    case 0: return {mood,x:3*beat*lift,y:-3*lift,tilt:.19*beat*lift};
+    case 1: return {mood,x:0,y:-9*Math.abs(beat)*lift,tilt:0};
+    case 2: return {mood,x:7*beat*lift,y:-5*lift,tilt:-.22*beat*lift};
+    default: return {mood,x:5*beat*lift,y:-8*lift,tilt:.14*beat};
+  }
+}
+
+export function drawPet(c:CanvasRenderingContext2D,id:number,tick:number) {
+  const {x,y,tilt,mood}=petGesture(id,tick);
+  const tint=["#ffb983","#84ffc8","#ff9147","#b19bff"][id];
+  c.save();
+  c.translate(32+Math.round(x),34+Math.round(y));
+  c.rotate(tilt);
+  c.drawImage(companion(id,tick,mood),-32,-32);
+  c.restore();
+  if(mood==="idle")return;
+  const u=(tick%90)/90;
+  c.save();
+  c.fillStyle=tint;
+  c.globalAlpha=Math.sin(Math.PI*u)**2;
+  for(let n=0;n<6;n++){
+    const a=u*Math.PI*2+n*1.0472;
+    const px=Math.round(32+Math.cos(a)*28),py=Math.round(30+Math.sin(a)*26);
+    c.fillRect(px-2,py,5,1);
+    c.fillRect(px,py-2,1,5);
+  }
+  c.restore();
+}

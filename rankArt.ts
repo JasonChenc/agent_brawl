@@ -82,13 +82,19 @@ const shades = [
   ["#122989", "#186bff"],
 ];
 const cache = new Map<number, HTMLCanvasElement>();
-export function rankArt(c: CanvasRenderingContext2D, t: number, time: number) {
+export function rankArt(c: CanvasRenderingContext2D, t: number, time: number, reveal = 1) {
   if (!shades[t]) return;
   const frame = Math.floor(time * 30) % 72;
   const key = 72 * t + frame;
   if (!cache.has(key)) cache.set(key, plumage(t, frame));
   c.save();
   c.imageSmoothingEnabled = false;
+  // Unfurl from the shoulder line. The cached idle frame stays reusable.
+  const spread = 1 - (1 - reveal) ** 3;
+  if (reveal < 1) {
+    c.scale(.24 + .76 * spread, .55 + .45 * spread);
+    c.globalAlpha *= Math.min(1, reveal * 4);
+  }
   c.drawImage(cache.get(key)!, -64, -66);
   c.restore();
 }
@@ -167,7 +173,7 @@ function plumage(t: number, frame: number) {
       ] as const) {
         ribbons.forEach(([span, height, curl], i) => {
           const wave = phase - i * 0.38;
-          const end = span + 2 * Math.cos(wave);
+          const end = span - 1 + 4 * Math.cos(wave);
           let last = 0;
           for (let x = 9; x <= end; x++) {
             const u = (x - 9) / (end - 9);
@@ -177,7 +183,7 @@ function plumage(t: number, frame: number) {
                 i * 2 -
                 height * lift +
                 curl * 0.48 * u ** 5 +
-                4 * u * Math.sin(wave - 2.5 * u),
+                10 * u * Math.sin(wave - 2.5 * u),
             );
             if (x === 9) last = y;
             const w = round(width * (1 - u ** 1.9));
@@ -190,6 +196,14 @@ function plumage(t: number, frame: number) {
               Math.abs(last - y) + 2 * w + 1,
             );
             last = y;
+          }
+          if (width === 1) {
+            const travel = ((frame + 12 * i) % 36) / 36;
+            const lift = Math.sin(travel * Math.PI * .54) ** 2;
+            c.globalAlpha = Math.sin(Math.PI * travel);
+            star(round(9 + (end - 9) * travel),
+              round(2 + i * 2 - height * lift + curl * .48 * travel ** 5
+                + 10 * travel * Math.sin(wave - 2.5 * travel)), 3);
           }
         });
       }
@@ -206,8 +220,9 @@ function plumage(t: number, frame: number) {
       c.globalAlpha = 1;
     } else {
       fans[t].forEach(([end, h], j) => {
-        const x = end + round(2 * Math.cos(phase - j * 0.22));
-        const y = h + round((2 + t * 0.35) * Math.sin(phase - j * 0.22));
+        const beat = phase - j * .34;
+        const x = end - round((1 - Math.cos(beat)) * (2 + t * .55));
+        const y = h + round((4 + t * .8) * Math.sin(beat));
         const bend = h > 0 ? -2 : t === 5 ? 0 : 4;
         const mx = round(x * 0.68),
           my = round(y * 0.6) + bend;
@@ -253,6 +268,13 @@ function plumage(t: number, frame: number) {
         p(light, 12, 6, mx - 3, my - w + 2, x, y, mx, my, 19, 7);
         p(white, mx - 3, my - w + 2, x, y, mx, my - w + 4);
         if (t >= 3) p(light, 15, 8, mx + 1, my + 3, mx - 3, my + 6, 19, 10);
+        const travel = ((frame + 72 - j * 3) % 72) / 42;
+        if (travel < 1) {
+          const px = round(12 + (x - 12) * travel);
+          const py = round(6 + (y - 6) * travel);
+          star(px, py, t >= 4 ? 2 : 1);
+          if (travel > .75) star(x, y, 2);
+        }
       });
       const y = round(2 * Math.sin(phase));
       p(ink, 13, y, 24, y - 10, 31, y - 6, 27, y + 4, 16, y + 10);
