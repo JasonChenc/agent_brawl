@@ -43,8 +43,8 @@ export function Climate({ map, season, setSeason }) {
       <Motion
         sceneKey={map * 4 + current}
         make={() => livingScene(map, current, 1)}
-        w={540}
-        h={260}
+        w={1080}
+        h={520}
         label={tr(seasons[current])}
       />
       <div>

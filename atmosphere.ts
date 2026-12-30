@@ -1,76 +1,39 @@
 import { sheet } from "./pixel";
-import { ground } from "./grounds";
+import { moonGrove } from "./moonGrove";
 import { landscape, animateLandscape } from "./landscapes";
 import { weatherFor } from "./world";
 
 export function livingScene(id: number, season: number, seed: number, backdrop?: (clock:number)=>HTMLCanvasElement) {
-  const base = backdrop ? backdrop(0) : id >= 3 ? landscape(id, false) : ground(id);
-  const layer = sheet(540, 260),
-    { c, rect: r } = layer;
-  const weather = weatherFor(id, season, seed);
-  const tint = ["#ff95be16", "#32dca915", "#ff942638", "#91caff45"][season];
+  if(id===0)backdrop??=moonGrove(season);
+  const base=backdrop?backdrop(0):landscape(id,false,season);
+  const layer=sheet(1080,520),{c,rect:r}=layer;
+  c.imageSmoothingEnabled=false;
+  const weather=weatherFor(id,season,seed);
+  const outdoor=[0,3,4,8].includes(id);
+  const tint=outdoor?["#ffaba618","#37e2cd0c","#ff952920","#c5edff48"][season]:
+    ["#ee88b11a","#10bbda12","#ff853326","#91caff38"][season];
   const fleck = ["#ffbbde", "#fffb89", "#ff9739", "#edfbff"][season];
   const rain = ["细雨", "阵雨", "秋雨"].includes(weather);
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const sin = Math.sin;
-  if (!backdrop && id === 0 && season !== 0) {
-    const pen = base.getContext("2d")!,
-      pix = pen.getImageData(0, 0, 540, 78),
-      d = pix.data;
-    for (let i = 0; i < d.length; i += 4) {
-      const x = (i / 4) % 540;
-      if (x > 126 && x < 414) continue;
-      const red = d[i],
-        g = d[i + 1],
-        b = d[i + 2];
-      if (red > g * 1.32 && b > g * 1.22 && red > b && red > 64) {
-        const v = red / 255;
-        const color = [
-          [0, 0, 0],
-          [80, 215, 151],
-          [255, 137, 43],
-          [207, 232, 255],
-        ][season];
-        for (let j = 0; j < 3; j++) d[i + j] = v * color[j];
-      }
-    }
-    pen.putImageData(pix, 0, 0);
-  }
-  // Remap the meadow's foliage once, before adding moving elements.
-  if (id === 3) {
-    const pen = base.getContext("2d")!,
-      pixels = pen.getImageData(0, 0, 540, 260),
-      d = pixels.data;
-    for (let j = 0; j < d.length; j += 4) {
-      const [red, g, b] = [d[j], d[j + 1], d[j + 2]];
-      if (g > red && g > b && j >= 540 * 4 * 38) {
-        if (season === 2) {
-          d[j] = g * 1.26;
-          d[j + 1] = g * 0.76;
-          d[j + 2] = b * 0.52;
-        }
-        if (season === 3) {
-          d[j] = g * 0.9 + 46;
-          d[j + 1] = g * 0.9 + 69;
-          d[j + 2] = g * 0.77 + 104;
-        }
-        if (season === 0) {
-          d[j] += 24;
-          d[j + 2] += 15;
-        }
-      }
-    }
-    pen.putImageData(pixels, 0, 0);
-  }
+  const detail=terrain(id,season,rain);
   let last = -1;
   return (clock: number) => {
     const t = calm ? 0 : Math.floor(clock / 2) * 2;
     if (t === last) return c.canvas;
     last = t;
+    c.setTransform(2,0,0,2,0,0);
     c.drawImage(backdrop ? backdrop(t) : base, 0, 0);
     if (id >= 3) animateLandscape(layer, id, t);
     r(tint, 0, 0, 540, 260);
-    if (rain) r("#1826573d", 0, 0, 540, 260);
+    c.drawImage(detail,0,0,540,260);
+    if (rain) r("#243a6080", 0, 0, 540, 260);
+    if(season===3 && (id===2||id===8)){
+      for(let i=0;i<10;i++){
+        const x=(71*i+t*.33)%710-160;
+        for(let j=0;j<7;j++)r("#dfedff0c",x+j*5,90+i*15+j,130-j*7,8);
+      }
+    }
     if (id === 1 || (id === 7 && season === 3)) {
       for (let x = 0; x < 540; x += 2) {
         const y =
@@ -117,13 +80,13 @@ export function livingScene(id: number, season: number, seed: number, backdrop?:
         }
       }
     }
-    for (let i = 0; i < 64; i++) {
+    for (let i = 0; i < (rain?138:season===3?96:64); i++) {
       const k = i * 131 + (seed % 181);
       const x = (k * 7 + t * 0.41 + 7 * sin(i + t * 0.046) + 540) % 540;
       const y = (i * 71 + t * (rain ? 3.5 : 0.54)) % 260;
       if (id === 6) {
         const v = 259 - y;
-        r("#baffff9c", x, v, 2);
+        r(["#95ffcb","#ffe4ab","#52baff","#edffff"][season], x, v, 2);
         r("#cdffff7c", x - 1, v + 1, 1, 2);
         r("#bbffff99", x + 2, v + 1, 1, 2);
         r(fleck, x, v + 3, 2);
@@ -143,8 +106,9 @@ export function livingScene(id: number, season: number, seed: number, backdrop?:
         if (i < 10)
           r(season === 3 ? "#dbeafe35" : "#ffbc5114", x, 80 + i * 16, 47, 2);
       } else if (rain) {
-        r("#d8eaff9c", x, y, 1, 5);
-        r("#defbff7d", x - 1, y + 5, 1, 2);
+        const len=season===1?6:3;
+        c.fillStyle="#dcf4ff80";
+        for(let j=0;j<len;j++)c.fillRect(Math.floor(x)-j*.5,Math.floor(y)+j*2,.5,2);
         if (i % 4 === 0)
           r("#dafaff66", x, 118 + i * 2, Math.floor((i + t * 0.4) % 9));
       } else if (season === 1 && id !== 1) {
@@ -154,10 +118,95 @@ export function livingScene(id: number, season: number, seed: number, backdrop?:
           r("#fffdac", x, v, 2, 2);
         }
       } else {
-        r(id === 1 ? "#ddfaff" : fleck, x, y, 2, 2);
+        if(season===3||id===1){
+          r("#f7ffffdd",x,y,i%3?1:2,2);
+          if(i%7===0){r("#f7ffffcc",x-1,y,4);r("#f7ffffcc",x,y-1,1,4)}
+        }else{
+          r(fleck,x,y,2,2);
+          r(season===0?"#ffe4ef":"#ffdc79",x+Math.round(sin(t*.14+i)),y-1,2);
+        }
         if (season === 2 && id !== 1) r("#ffbf60", x + 1, y - 1, 3, 2);
       }
     }
     return c.canvas;
   };
+}
+
+// Static fine detail is generated once per scene, separate from the weather clock.
+function terrain(id:number,s:number,rain:boolean){
+  const {c,rect:r}=sheet(1080,520);
+  let seed=4021+id*83;
+  const n=(limit:number)=>Math.floor((seed=seed*16807%2147483647)/2147483647*limit);
+  const grove=id===0, field=id===3, coast=id===4;
+  const open=grove||field||coast;
+  const hues=[
+    ["#91476c","#d87299","#ffacc2","#ffe0df"],
+    ["#145150","#23794e","#79bd4f","#d5ef8e"],
+    ["#7d2b32","#cc4a24","#ee852b","#ffda75"],
+    ["#617d9c","#88aace","#c8e7f6","#f8ffff"]
+  ][s];
+  const horizon=grove?158:184;
+  const shade=c.createLinearGradient(0,0,0,520);
+  shade.addColorStop(0,"#ffffff00");
+  shade.addColorStop(.32,open?["#ffdeb941","#ffe47c36","#ff984026","#dcefff66"][s]:"#ffffff00");
+  shade.addColorStop(.85,open?["#ffcd9930","#93dcaf22","#f5803825","#a4d6ff65"][s]:"#09103112");
+  shade.addColorStop(1,"#07193465");
+  c.fillStyle=shade;c.fillRect(0,0,1080,520);
+  // Fine grain runs along the direction of the surface.
+  for(let j=0;j<5500;j++){
+    const x=n(1080),y=horizon+n(520-horizon);
+    r(n(2)?"#fff4c322":"#10234529",x,y,1+n(coast?16:5));
+  }
+  if(open){
+    for(let i=0;i<9;i++){
+      const x=n(1050),w=12+n(78);
+      for(let j=0;j<22;j++){
+        const h=n(9),u=n(w);
+        r("#fffad824",x+u,12+i*9-h,4+n(24),h);
+      }
+    }
+    for(let i=0;i<400;i++){
+      const x=n(1080),y=horizon+n(320);
+      if(rain)r("#b2d9ff3d",x,y,n(24));
+      else if(s!==1 && n(3)===0)r(hues[2]+"b0",x,y,2+n(4),2);
+    }
+  }
+  if(grove||field){
+    for(const side of [0,1]){
+      const pos=(x:number)=>side?1079-x:x;
+      for(let branch=0;branch<12;branch++){
+        const reach=40+n(grove?186:102),y=n(90)-12;
+        for(let j=0;j<reach;j++)r("#432e3c",pos(j),y+Math.sin(j/40)*10-j*.16,2,Math.max(2,9-j/20));
+        for(let i=0;i<22;i++){
+          const u=n(reach),v=y+Math.sin(u/40)*10-u*.16;
+          for(let j=0;j<58;j++){
+            const dx=n(42)-21,dy=n(24)-12;
+            if(dx*dx+dy*dy*3>420)continue;
+            const tone=Math.min(3,Math.max(0,Math.floor(1.45-dy*.14+n(3)-1)));
+            r(hues[tone],pos(u+dx),v+dy,2+n(6),2+n(3));
+          }
+        }
+      }
+    }
+  }
+  if(open||id===5||id===1){
+    for(let j=0;j<2100;j++){
+      const x=n(1080),edge=Math.max(0,120-Math.min(x,1080-x));
+      const y=j%3?524-n(18+edge*.24):horizon+n(9);
+      if(s===3||id===1){
+        r("#adcee7",x,y,9,5);
+        r("#edfcff",x,y-2,8,3);
+      }else if(field||grove){
+        const h=3+n(12);
+        r(s===2?"#9e612d":"#316649",x,y-h,2,h);
+        r(s===2?"#f8bb52":"#91bb5b",x+1,y-h,1,h/2);
+        if(n(4)===0){
+          r(hues[2],x-2,y-h,6,3);
+          r(hues[3],x,y-h-2,3,6);
+          r("#ffda6c",x,y-h,2,2);
+        }
+      }else r(hues[n(4)]+"a0",x,y,2+n(4),2);
+    }
+  }
+  return c.canvas;
 }

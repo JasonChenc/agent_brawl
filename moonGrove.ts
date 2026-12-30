@@ -1,4 +1,4 @@
-export function moonGrove(): (time: number) => HTMLCanvasElement {
+export function moonGrove(season=-1): (time: number) => HTMLCanvasElement {
   function surface() {
     const el = document.createElement("canvas");
     el.width = 540;
@@ -33,11 +33,15 @@ export function moonGrove(): (time: number) => HTMLCanvasElement {
     jade = "#164455",
     gold = "#ffbf63";
   const sky = c.createLinearGradient(0, 0, 0, 74);
-  sky.addColorStop(0, "#102443");
-  sky.addColorStop(0.52, "#34848c");
+  if(season<0)sky.addColorStop(0, "#102443");
+  if(season<0)sky.addColorStop(0.52, "#34848c");
   sky.addColorStop(1, "#b9dbbd");
+  if(season>=0){
+    sky.addColorStop(.01,["#719dcd","#288fc5","#c05a50","#849bc6"][season]);
+    sky.addColorStop(.51,["#ffd4ce","#a5eff0","#ffc374","#d0ecfa"][season]);
+  }
   r(0, 0, 540, 78, sky);
-  for (let i = 0; i < 120; i++) r(rnd(540), rnd(45), 1, 1, "#fff6c58c");
+  for (let i = 0; i < 120; i++) r(rnd(540), rnd(45), 1, 1, season<0?"#fff6c58c":"#fff6c529");
   halo(260, 34, 117, "#ffdb87cf");
   halo(260, 34, 49, "#ffbf68");
   for (let y = -31; y <= 31; y++) {

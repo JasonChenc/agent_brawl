@@ -1,12 +1,12 @@
 import { sheet } from "./pixel";
 
-export function landscape(id: number, still = true) {
+export function landscape(id: number, still = true, season = -1) {
   const layer = sheet(540, 260),
     { c, rect: r, poly: p } = layer;
   let seed = 7823 + id * 321;
   const n = (m: number) =>
     Math.floor(((seed = (seed * 16807) % 2147483647) * m) / 2147483647);
-  const [sky, haze, fire, stone] = [
+  let [sky, haze, fire, stone] = [
     "10142e 4284ad 89fff0 334865",
     "210e24 cd3821 ffaf39 503039",
     "251435 c95872 ffd887 43384a",
@@ -18,6 +18,15 @@ export function landscape(id: number, still = true) {
   ][id - 1]
     .split(" ")
     .map((v) => "#" + v);
+  const daylight=season>=0 && [3,4,8].includes(id);
+  if(daylight){
+    sky=["#609fce","#218dca","#d87555","#708db9"][season];
+    haze=["#ffded4","#aff4ed","#ffd177","#e2f6ff"][season];
+    fire=["#fffae6","#fff7bc","#fff2bf","#ffffff"][season];
+    stone=(id===3?["#588366","#357563","#996040","#778ead"]:
+      id===4?["#99715c","#8c654f","#93513c","#6b8099"]:
+      ["#af634b","#b77952","#a25239","#866976"])[season];
+  }
   const ink = "#0c0c1d",
     white = "#fff4ce";
   function glow(x: number, y: number, d: number, color = fire) {
@@ -66,10 +75,19 @@ export function landscape(id: number, still = true) {
         ring(sun, 45, 78 + i * 2, 9 + i, -0.34, i === 4 ? white : fire + "aa");
     }
   }
+  if(daylight){
+    for(let i=0;i<18;i++){
+      const x=n(540),y=6+n(43);
+      for(let j=0;j<9;j++){
+        const h=1+n(5);
+        r("#fffaf44a",x+n(36),y-h,6+n(36),h);
+      }
+    }
+  }
   for (let i = 0; i < 520; i++) {
     const x = n(540),
       y = n(78);
-    r(i % 3 ? white + "80" : sky + "28", x, y, i % 3 ? 1 : 3 + n(44));
+    r(daylight?"#fffefa12":i % 3 ? white + "80" : sky + "28", x, y, i % 3 ? 1 : 3 + n(44));
   }
   if (id === 1)
     for (let x = 0; x < 540; x++) {
@@ -243,18 +261,45 @@ export function landscape(id: number, still = true) {
       for (let i = 0; i < 62; i++)
         r(haze + "45", x + n(w), y + 7 + n(56), n(18));
     }
-  r(ink, 0, 91, 540, 169);
-  for (let y = 91; y < 260;) {
+  r(daylight?stone:ink, 0, 91, 540, 169);
+  if(daylight && (id===3||id===8)){
+    const rolling=id===8;
+    const soil=c.createLinearGradient(0,91,0,260);
+    soil.addColorStop(0,stone);
+    soil.addColorStop(1,rolling?"#864634":season===3?"#7997b4":season===2?"#74412d":"#1c4941");
+    c.fillStyle=soil;c.fillRect(0,91,540,169);
+    for(let j=0;j<26;j++){
+      const phase=n(60),y=91+n(169);
+      for(let x=0;x<540;x+=2){
+        const v=y+Math.sin(x*.018+phase)*7+Math.sin(x*.034+phase)*2;
+        r(rolling?"#ffcf921d":"#b6f98a10",x,v,2,1+n(3));
+        r("#3113280e",x,v+3,2,4+n(5));
+      }
+    }
+    for(let j=0;j<2600;j++){
+      const x=n(540),y=92+n(168);
+      if(rolling)r(n(2)?"#ffd68845":"#62273144",x,y,1+n(6));
+      else{
+        r("#102b362b",x,y,3);
+        r("#fffba345",x,y-1,1,2);
+        r("#fffba338",x+2,y-2,1,2);
+      }
+    }
+  }else for (let y = 91; y < 260;) {
     const h = 6 + Math.floor((y - 91) / 12);
     for (let x = -n(55); x < 540;) {
-      const w = h * 2 + n(24);
+      const w = daylight&&id===4?112+n(60):h * 2 + n(24);
       r(stone, x, y, w - 1, h - 1);
       r(n(2) ? ink + "38" : haze + "19", x, y, w - 1, h - 1);
       r(fire + "45", x + 2, y, w - 5);
       r(ink + "69", x, y + h - 3, w - 1, 2);
       for (let j = 0; j < h; j++)
         r(n(2) ? ink + "47" : white + "13", x + n(w), y + n(h), 1 + n(7));
-      if (n(3) === 0)
+      if(daylight&&id===4){
+        r("#231b28aa",x+3,y+2,2,2);
+        r("#ffecb266",x+4,y+2);
+        for(let j=0;j<h;j++)r("#ffce9321",x+n(w),y+n(h),n(32));
+      }else if (n(3) === 0)
         for (let j = 0; j < h; j++)
           r(ink + "80", x + 6 + Math.round(j * 0.6) + n(2), y + j, 2);
       x += w;
@@ -303,7 +348,7 @@ export function landscape(id: number, still = true) {
   }
   const v = c.createRadialGradient(270, 108, 65, 270, 108, 310);
   v.addColorStop(0, "#06071812");
-  v.addColorStop(1, "#050416ab");
+  v.addColorStop(1, daylight?"#16243945":"#050416ab");
   c.fillStyle = v;
   c.fillRect(0, 0, 540, 260);
   if (still) animateLandscape(layer, id, 0);

@@ -1410,9 +1410,9 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
 }
 export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
   const {draw,ctx}=battlePainter(m,control,onTick,true);
-  const id=m.map??0, grove=id===0?moonGrove():undefined;
+  const id=m.map??0, grove=id===0&&m.season==null?moonGrove():undefined;
   const still=m.season==null&&!grove?ground(id):null;
-  const scene=m.season==null ? grove??(()=>still!) : livingScene(id,m.season,m.seed,grove);
+  const scene=m.season==null ? grove??(()=>still!) : livingScene(id,m.season,m.seed);
   const calm=matchMedia("(prefers-reduced-motion: reduce)");
   const canvas=document.createElement("canvas");
   canvas.width=1080;canvas.height=520;

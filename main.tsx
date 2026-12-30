@@ -21,17 +21,22 @@ import { tr, LanguagePicker, language } from "./i18n";
 import { regalia, tones, rankArt } from "./rankArt";
 import { schemeName } from "./controls";
 import { readableInput, labeledCounts } from "./analysis-data";
-import { moonGrove } from "./moonGrove";
+import { livingScene } from "./atmosphere";
 import { arenas } from "./maps";
 import { Climate, PetPortrait } from "./Nature";
 import { seasons, pets, basePets, hasPartner } from "./world";
 import { companion,idlePartnerSheet,paintPartner } from "./companion";
-import { ground } from "./grounds";
+import { seasonAt } from "./world";
 
 const thumbnails = new Map<number, string>();
-function mapPreview(i: number) {
-  if (!thumbnails.has(i)) thumbnails.set(i, (i===0?moonGrove()(0):ground(i)).toDataURL());
-  return thumbnails.get(i);
+function mapPreview(i:number,season=-1){
+  const current=season<0?seasonAt(Date.now()):season;
+  const key=i*4+current;
+  if(!thumbnails.has(key)){
+    const frame=livingScene(i,current,1)(0);
+    thumbnails.set(key,frame.toDataURL("image/webp",.94));
+  }
+  return thumbnails.get(key);
 }
 import { skillLabels, actionLabel } from "./controls";
 import { Glory, Medal } from "./Glory";
@@ -2946,7 +2951,7 @@ function App() {
                 >
                   <div className="duelScene">
                     <div key={map} className="mapBackdrop" aria-hidden="true"
-                      style={{ backgroundImage: "url(" + (map ? mapPreview(map) : scene) + ")" }} />
+                      style={{ backgroundImage: "url(" + mapPreview(map,season) + ")" }} />
                     <div className="arenaDust" aria-hidden="true" />
                     <div className="mapSwitch">
                       <button aria-label={tr("上一张地图")} onClick={() => setMap((map + arenas.length - 1) % arenas.length)}><ChevronRight /></button>
@@ -3120,7 +3125,7 @@ function App() {
                 <div className="mapDeck" ref={deck}>
                   {arenas.map((g, i) => (
                     <button key={g.name} aria-pressed={map === i} onClick={() => setMap(i)}>
-                      <img loading="lazy" src={previewMaps ? mapPreview(i) : undefined} alt="" />
+                      <img loading="lazy" src={previewMaps ? mapPreview(i,season) : undefined} alt="" />
                       <span>{map === i && "✓ "}{tr(g.name)}</span>
                       <small>{tr(g.style)}</small>
                     </button>

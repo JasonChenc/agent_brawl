@@ -170,7 +170,7 @@ main .rankFighter {display:flex;align-items:center;gap:16px;background:linear-gr
 }
 /* Arena motion. Keep the controls stationary while the scenery changes. */
 .mapBackdrop,.arenaDust {position:absolute;inset:0;pointer-events:none}
-.mapBackdrop {z-index:-2;background-position:center;background-size:cover}
+.mapBackdrop {z-index:-2;background-position:50% 12%;background-size:cover}
 @media (prefers-reduced-motion:no-preference) {
   .arenaLobby,.stage,.scoreboard {--snap:cubic-bezier(.16,1,.3,1)}
   .mapBackdrop {animation:openStage 280ms var(--snap)}
