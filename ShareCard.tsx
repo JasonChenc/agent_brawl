@@ -42,7 +42,7 @@ async function render(players, match, map, url) {
     c.translate(x, 350);
     c.scale(i ? -4 : 4, 4);
     rankArt(c, f.outfit ?? -1, 0.4);
-    c.drawImage(fighterCycle(f.config)(12), -36, -34);
+    c.drawImage(fighterCycle(f.config)(12), -36, -34,72,72);
     if (f.pet >= 0) c.drawImage(companion(f.pet, 12), -56, 3, 32, 32);
     c.restore();
     if (match?.winner === i) {

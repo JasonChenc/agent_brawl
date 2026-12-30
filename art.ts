@@ -1,36 +1,62 @@
+import {coloredTile} from "./sharedArt";
+import {museOf} from "./muses";
+import {museFrame,museFx,atlas,museEvent} from "./museArt";
 import {drawSecret} from "./secretFx";
-import {statesAt,paintStatus,icons} from "./statusFx";
+import {statesAt,paintStatus,paintBreak,icons} from "./statusFx";
 import { skillFx } from "./skillFx";
 import { tr } from "./i18n";
 import { rankArt } from "./rankArt";
 import { arenas, replayObstacles, intercept } from "./maps";
 import { battleAudio, silence } from "./sound";
 import { shapes, areas, flying } from "./attacks";
-import Phaser from "phaser";
+import {moonGrove} from "./moonGrove";
 import { skillColor, colors, sides, bounds } from "./engine";
 import { sheet, sprite, aura, tips, fighterCycle } from "./pixel";
 export { sprite };
-import { battlePet, petHighlights } from "./battlePet";
+import { battlePet, partnerLayer, petHighlights } from "./battlePet";
 import { livingScene } from "./atmosphere";
 import { ground } from "./grounds";
-export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
+export function battlePainter(m: any, control: any, onTick: any, layered = false, legacy = false) {
   const walls = replayObstacles(m.map ?? 0, m.version);
   const audio = battleAudio(m);
   const groundId = m.map ?? 0,
-    scene = m.season == null ? null : livingScene(groundId,m.season,m.seed),
-    bg = scene ? null : ground(groundId),
+    scene = layered || m.season == null ? null : livingScene(groundId,m.season,m.seed),
+    bg = layered || scene ? null : ground(groundId),
     motionPreference = matchMedia("(prefers-reduced-motion: reduce)"),
     zoom = arenas[groundId].zoom;
   const worldX = (x: number) => 540 + (x - 540) / zoom,
     worldY = (y: number) => 342 + (y - 342) / zoom;
+  const X = (x) => x,
+    Y = (y) => 155 + y * 0.72;
+  // Resolve lanes in event order once. Seeking and reverse scrubbing use the same origins.
+  const labels=new WeakMap<object,Map<string,{x:number;y:number}>>();
+  const anchors=new Map<any,{x:number;y:number}>();
+  let lanes:{x:number;y:number;until:number}[]=[];
+  for(const e of m.events){
+    if(!((e.type==="hit"||e.type==="tick")&&e.damage>0||e.type==="heal"&&e.value))continue;
+    const src=m.frames[e.t][e.i][0];
+    const dir=e.x<worldX(160)?1:e.x>worldX(920)?-1:e.x===src?(e.i?1:-1):e.x<src?-1:1;
+    const x0=e.x+dir*100/zoom,y0=Y(e.y)-79;
+    lanes=lanes.filter(b=>b.until>e.t);
+    let best=Infinity,x=x0,y=y0;
+    for(const ox of [0,1,-2,-3,2])for(const oy of [0,-1,1,-2,2,3,-3]){
+      const u=Math.max(worldX(90),Math.min(worldX(990),x0+dir*ox*108/zoom));
+      const v=Math.max(worldY(188),Math.min(worldY(483),y0+oy*48/zoom));
+      const overlap=lanes.filter(b=>Math.abs(u-b.x)<130/zoom&&Math.abs(v-b.y)<46/zoom).length;
+      const face=m.frames[e.t].some(f=>Math.abs(f[0]-u)<45+46/zoom&&Math.abs(Y(f[1])-60-v)<58);
+      const cost=overlap*10000+(face?800:0)+Math.abs(u-x0)+Math.abs(v-y0);
+      if(cost<best){best=cost;x=u;y=v}
+    }
+    anchors.set(e,{x,y});lanes.push({x,y,until:e.t+(e.type==="hit"?23:13)});
+  }
   const highlights=petHighlights(m);
-  const cycles = m.input.map(fighterCycle);
-  const sprites = m.input.map((f) => [0, 1, 2, 3, 4].map((i) => sprite(f, i)));
+  const cycles = m.input.map(f=>fighterCycle(f,legacy));
+  const sprites = m.input.map((f) => [0, 1, 2, 3, 4].map((i) => sprite(f, i,"full",legacy)));
   const arms = m.input.map((f) =>
-    [0, 2, 5].includes(f.weapon)
+    !museOf(f) && [0, 2, 5].includes(f.weapon)
       ? {
-          weapon: sprite(f, 0, "weapon"),
-          body: [3, 4].map((p) => sprite(f, p, "body")),
+          weapon: sprite(f, 0, "weapon",legacy),
+          body: [3, 4].map((p) => sprite(f, p, "body",legacy)),
         }
       : null,
   );
@@ -40,8 +66,6 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
     stop = 0;
   const { c: ctx, rect: r } = sheet(1080, 520),
     c = ctx;
-  const X = (x) => x,
-    Y = (y) => 155 + y * 0.72;
   // Cache pixel silhouettes once. All offsets are in simulation time, including seeks.
   const spectrum = [
     "#36ffae",
@@ -93,7 +117,7 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
   const narrow = matchMedia("(max-width:760px)");
   const knockout = m.winner>=0 && m.frames[m.t]?.[1-m.winner]?.[2]===0;
   let lastImpact = -100;
-  function draw(dt: number) {
+  function draw(dt: number, partners:ReturnType<typeof partnerLayer>[] = []) {
     const calm = motionPreference.matches;
     const seeking = control.seek != null;
     if (seeking) {
@@ -105,10 +129,13 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
       stop = 0;
       last = -1;
     }
-    if (!control.pause && stop <= 0)
+    // Consume only the covered portion of a frame. A hit never freezes the clock.
+    const elapsed=Math.min(50,Math.max(0,dt));
+    const impactMs=control.pause ? 0 : Math.min(elapsed,stop);
+    if (!control.pause)
       time +=
-        Math.min(dt, 50) * 0.03 * control.speed * (!calm && knockout && time > m.t - 11 && control.speed<=1 ? 0.35 : 1);
-    stop -= dt;
+        (elapsed - impactMs*.55) * 0.03 * control.speed * (!calm && knockout && time > m.t - 7 && control.speed<=1 ? 0.65 : 1);
+    stop -= impactMs;
     if(time>=m.t){
       if(calm||seeking)outro=45;
       else if(!control.pause && stop<=0 && last===m.t)outro=Math.min(45,outro+Math.min(dt,50)*.03*control.speed);
@@ -124,16 +151,15 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
     );
     const hits = fx.filter(e=>e.type==="hit"&&!e.blocked && time-e.t<4);
     const hit = hits.find(e=>e.crit) ?? hits.at(-1);
-    const crack = m.version>=10 && fx.find(e=>e.type==="stun" && time-e.t<15);
+    const breaks = fx.filter(e=>m.version>=10 && e.type==="stun" && time-e.t<15);
     if(t!==last){
       if(seeking) audio([], -1,-1);
       else if(!control.pause) audio(fx,last,t);
       if(!seeking && !calm && !control.pause && control.speed<=1){
         const perfect = fx.some(e=>e.t>last && e.type==="block" && e.perfect);
         // Keep the break burst moving even when the breaking hit is critical.
-        const hold = knockout && t===m.t ? 200 : crack ? 0 :
-          t-lastImpact<4 ? 0 : hit?.crit && hit.t>last ? 100 : perfect ? 80 :
-          hit && hit.t>last ? hit.j===3 ? 25 : 55 : 0;
+        const hold = knockout && t===m.t ? 48 : breaks.length ? 0 :
+          t-lastImpact<7 ? 0 : hit?.crit && hit.t>last ? 42 : perfect ? 32 : 0;
         if(hold){ stop=hold; lastImpact=t; }
       }
       onTick(t,false);
@@ -150,10 +176,11 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
       c.translate(cx,cy);c.scale(1+.16*focus,1+.16*focus);c.translate(-cx,-cy);
     }
     if(hit && (hit.crit || hit.j!==3) && !control.pause && !seeking && !calm && !outro){
-      const force=(hit.crit?10:3)*(1-(time-hit.t)/4)*(narrow.matches ? .52 : 1);
-      c.translate(Math.round(force*Math.cos(time*5)),Math.round(force*Math.sin(time*6)));
+      const force=(hit.crit?5:2)*(1-(time-hit.t)/4)*(narrow.matches ? .52 : 1);
+      c.translate(Math.round(force*Math.cos((time-hit.t)*1.6)),Math.round(force*Math.sin((time-hit.t)*1.8)));
     }
-    c.drawImage(scene ? scene(calm ? 0 : time) : bg, 0, 0, 1080, 520);
+    if (layered) { c.save(); c.resetTransform(); c.clearRect(0,0,1080,520); c.restore(); }
+    else c.drawImage(scene ? scene(calm ? 0 : time) : bg, 0, 0, 1080, 520);
     if(focus) r("rgba(12,6,29,"+focus*.55+")",0,0,1080,520);
     if(!calm && !outro && frame.every((v,i)=>v[2]<m.frames[0][i][2]*.2)){
       c.globalAlpha=.35+.2*Math.cos(time*.22);
@@ -165,7 +192,7 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
       if(id<0)return;
       const [x,y]=frame[i];
       battlePet(c,id,i,m.seed,m.winner,time,outro,highlights,calm,
-        540+(x-540)*zoom,342+(Y(y)-342)*zoom,zoom,m.discoveries?.[i],m.pets[1-i]===id);
+        540+(x-540)*zoom,342+(Y(y)-342)*zoom,zoom,m.discoveries?.[i],m.pets[1-i]===id,partners[i]);
     });
     if (!scene && !calm) for (let z = 0; z < 38; z++) {
       const u = (z * 143 + time * 0.61 + Math.sin(time * 0.05 + z) * 14) % 1080,
@@ -187,6 +214,9 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
       } else if (groundId === 8) r("#ffe09e77", (u + time * 3) % 1080, 180 + z * 8, 13, 2);
       else r("#ffadc4aa", u, v, 4 + 2 * Math.cos(z + time * 0.08), 3);
     }
+    // Screen-space camera, before map scaling. Both the fight and KO use it.
+    const camera = layered ? c.getTransform() : null;
+    const visualTime = time + outro;
     c.translate(540, 342);
     c.scale(zoom, zoom);
     c.translate(-540, -342);
@@ -289,6 +319,54 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
       });
     }
     // Only an actual dodge or dash can leave a silhouette, even on replay seeks.
+    const numbers:(()=>void)[]=[];
+    const notes: {event:object;text:string;x:number;y:number;w:number;h:number;draw:()=>void}[]=[];
+    const occupied:{x:number;y:number;w:number;h:number}[]=[];
+    function attached(i:number,isMuse:boolean){
+      if(outro||!frame[i][2])return;
+      c.save();
+      c.filter="none";c.shadowBlur=0;
+      if(isMuse)c.scale(1.13,1.19);
+      // Keep the eye line clear in local coordinates, even while recoiling.
+      c.beginPath();c.rect(-250,-250,500,500);
+      c.moveTo(23,-52);c.ellipse(3,-52,20,14,0,0,Math.PI*2);
+      c.clip("evenodd");
+      if(frame[i][6])paintStatus(c,"guard",time,-1,calm);
+      for(const e of statesAt(m.events,time,i,9)){
+        if(e.type==="guard"||(e.type==="heal"&&!e.value))continue;
+        paintStatus(c,e.type,time-e.t,time-e.until,calm);
+      }
+      const crack=breaks.find(e=>e.i!==i);
+      if(crack)paintBreak(c,time-crack.t,calm);
+      for(const e of fx)if(e.type==="synergy" && time-e.t<22){
+        const n=["冰裂","引燃","猎杀","穿甲","毒缚","回流"].indexOf(e.name);
+        if((n===5?e.i:1-e.i)===i)paintStatus(c,["slow","burn","bleed","pierce","root","heal"][n]??"mark",time-e.t,time-e.t-13,calm);
+      }
+      c.restore();
+    }
+    function number(e:any,value:string,tone:string,size:number,opacity:number,crit=false){
+      const tile=numberArt(value,tone,crit);
+      const h=size/zoom,w=h*tile.width/tile.height;
+      const anchor=anchors.get(e); if(!anchor)return;
+      const {x,y}=anchor;
+      occupied.push({x,y:y-10/zoom,w,h:h+20/zoom});
+      numbers.push(()=>{
+        c.save();c.translate(x,y-(calm?0:(time-e.t)*.85/zoom));c.shadowBlur=0;
+        c.globalAlpha=opacity;c.imageSmoothingEnabled=true;
+        c.drawImage(tile,-w/2,-h/2,w,h);c.restore();
+      });
+    }
+    function note(event:object,raw:string,x:number,y:number,color:string,size=18){
+      const text=tr(raw),font='800 '+size+'px "Segoe UI","Microsoft YaHei",sans-serif';
+      c.font=font;
+      const w=(Math.ceil(c.measureText(text).width)+16)/zoom,h=(size+9)/zoom,alpha=c.globalAlpha;
+      notes.push({event,text,x,y,w,h,draw:()=>{
+        c.globalAlpha=alpha;c.scale(1/zoom,1/zoom);c.font=font;
+        c.textAlign="center";c.textBaseline="middle";
+        c.fillStyle="#100f24db";c.fillRect(-w*zoom/2,-h*zoom/2,w*zoom,h*zoom);
+        c.fillStyle=color;c.fillRect(-w*zoom/2,-h*zoom/2,3,h*zoom);c.fillText(text,1,0);
+      }});
+    }
     frame.forEach(([px, py, hp], i) => {
       const move = fx.findLast(
         (e) =>
@@ -344,8 +422,8 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
       }
     });
     frame.forEach(([px, py, hp], i) => {
-      const frame0 = m.frames[Math.max(0, t - 3)][i];
-      const moving = frame0[0] !== px || frame0[1] !== py;
+
+
       const movingFrame =
         m.frames[Math.min(m.frames.length - 1, t + 3 - (t % 3))][i];
       const smooth =
@@ -353,6 +431,14 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
         movingFrame[2] === hp;
       const mix = smooth ? (time % 3) / 3 : time - t;
       const target = smooth ? movingFrame : next[i];
+      // Use the displayed segment, including the first step after a reversal.
+      const dxStep=target[0]-px, dyStep=target[1]-py;
+      const locked=outro || !hp || frame[i][6] || fx.some(e=>
+        e.i===i ? (e.type==="cast" && time<Math.max(e.t+9,e.end+4)) ||
+          (e.type==="dodge" && time-e.t<6)
+        : (e.type==="hit" && time-e.t<5) ||
+          ((e.type==="stun"||e.type==="stagger") && time<e.until));
+      const moving=!locked && Math.hypot(dxStep,dyStep)>=1 && Math.hypot(dxStep,dyStep)<34;
       const foot = {
         x: px + (target[0] - px) * mix,
         y: py + (target[1] - py) * mix,
@@ -370,11 +456,14 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
         }
       const x = X(foot.x),
         y = Y(foot.y);
+      occupied.push({x,y:y-52,w:112,h:132});
       layers.push({
         depth: y,
         paint: () => {
-          const col = sides[i],
-            dir = frame[1 - i][0] > px ? 1 : -1;
+          const col = sides[i];
+          const facing=frame[1-i][0]>px?1:-1;
+          const horizontal=Math.abs(dxStep)>=Math.max(1,Math.abs(dyStep)*.18);
+          const dir=moving && horizontal ? Math.sign(dxStep) : facing;
           c.save();
           c.fillStyle = "#09091cb0";
           c.beginPath();
@@ -382,11 +471,40 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
           c.fill();
           c.translate(Math.round(x), Math.round(y));
           c.scale(dir, 1);
+          const muse=museOf(m.input[i]);
+          if(muse){
+            const action=fx.findLast(e=>e.i===i&&e.type==="cast"&&time>=e.t&&time<Math.max(e.t+9,e.end+3));
+            const mode=outro?(m.winner<0?0:m.winner===i?6:7):action?(action.j===3?2:3+action.j):moving?1:0;
+            const tick=outro?Math.min(15,outro*.65):action?(time-action.t)*(mode===2?12:16)/Math.max(9,action.end+3-action.t):time*(moving?.58:.32);
+
+
+            const reaction=!outro&&!calm&&fx.findLast(e=>time>=e.t&&time-e.t<5&&
+              ((e.type==="hit"&&e.i!==i)||(e.type==="dodge"&&e.i===i&&!action)));
+            const body=reaction?museFrame(m.input[i],8,reaction.type==="dodge"?0:reaction.blocked?2:1):museFrame(m.input[i],mode,calm?0:tick);
+            if(fx.some(e=>e.type==="resonance"&&e.i===i&&time>=e.t&&time-e.t<10)){
+              const img=atlas(muse);
+              if(img.naturalWidth)c.drawImage(img,8*192,2112,192,192,-65,-80,34,34);
+            }
+            c.drawImage(body,-62,-116,124,124);
+            attached(i,true);
+            c.restore();
+            markers.push(()=>r(col,x-5,y-115,10,3));
+            return;
+          }
           if(outro){
             const age=outro;
             if(!hp){
               const fall=Math.min(1,age/12);
               c.translate(-14*fall,-Math.sin(fall*Math.PI)*15-10*fall);
+              if(!calm && age>=10 && age<20){
+                const u=(age-10)/10;
+                c.save();c.globalAlpha=1-u;
+                for(let j=0;j<12;j++){
+                  const x=(j%2?1:-1)*(13+u*(19+j*3));
+                  r(j%3?"#c9a88a":"#fff2c0",Math.round(x),Math.round(9-Math.sin(u*Math.PI)*(5+j%5)),5,2);
+                }
+                c.restore();
+              }
               c.rotate(-Math.PI/2*fall*fall);
               if(age<15)c.drawImage(sprites[i][0],-48,-85,96,96);
               else if(age<40){
@@ -396,7 +514,8 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
                   if(u>=1)continue;
                   c.globalAlpha=1-u*u;
                   const sx=n%12,sy=Math.floor(n/12);
-                  c.drawImage(sprites[i][0],sx*6,sy*6,6,6,
+                  const cell=sprites[i][0].width/12;
+                  c.drawImage(sprites[i][0],sx*cell,sy*cell,cell,cell,
                     Math.round(-48+sx*8+(20+seed%43)*u-35*u*u),
                     Math.round(-85+sy*8+(seed%31-15)*u*3),8,8);
                 }
@@ -404,6 +523,15 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
             }else if(m.winner===i){
               const v=Math.min(1,Math.max(0,(age-9)/21));
               const jump=calm?0:Math.sin(v*Math.PI)*26;
+              if(!calm && age>=27 && age<42){
+                const u=(age-27)/15;
+                c.save();c.globalAlpha=1-u;
+                for(let n=0;n<44;n++){
+                  const a=n*Math.PI/22;
+                  r(n%4?"#edac43":"#fff6bd",Math.round((16+48*u)*Math.cos(a)),Math.round((3+7*u)*Math.sin(a)),4,2);
+                }
+                c.restore();
+              }
               c.translate(0,-Math.round(jump));
               if(m.outfits?.[i]>=0){
                 c.save();c.translate(0,-42);c.scale(4/3,4/3);
@@ -516,7 +644,7 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
             c.stroke();
             c.restore();
           }
-          const hue = colors[m.input[i].color];
+          const hue = m.input[i].weaponTint ?? colors[m.input[i].color];
           const body = swing
             ? arms[i].body[phase < 0.45 ? 0 : 1]
             : hp && !action && !frozen ? cycles[i](time, moving) : sprites[i][pose];
@@ -539,6 +667,7 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
             96,
             96,
           );
+          attached(i,false);
           if (!swing && hp) {
             const tip = tips.get(body)!;
             c.save();
@@ -550,7 +679,7 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
             const axe = weapon === 2,
               knife = weapon === 5;
             const tint =
-              skillColor(m.input[i].skills[action.j], m.input[i].color);
+              action.j===3 ? hue : skillColor(m.input[i].skills[action.j], m.input[i].color);
             const ease = (v: number) => v * v * (3 - 2 * v);
             const angle = (v: number) =>
               action.contact
@@ -589,34 +718,10 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
             if (strike > 0) {
               c.save();
               c.globalAlpha = (1 - release) * 0.9;
-              if (knife) {
-                for (const side of [-1, 1]) {
-                  const y = side * 7;
-                  for (let k = 0; k < 13; k++) {
-                    c.globalAlpha = (1 - release) * (1 - k / 13);
-                    r(tint, reach - 3 * k - 2, y, 4, 3);
-                    r("#fffaff", reach - 3 * k, y, 3, 1);
-                  }
-                }
-              } else {
-                // Trace the path of the blade edge with short, tapered pixel bands.
-                for (let k = 0; k < 38; k++) {
-                  const u = k / 38,
-                    trail =
-                      angle(Math.max(0, strike - u * 0.76)) +
-                      tilt -
-                      angle(strike);
-                  const radius = reach - 9 * u;
-                  const width = (axe ? 23 : 16) * (1 - u);
-                  c.save();
-                  c.rotate(trail);
-                  c.globalAlpha = (1 - u) * (1 - release) * 0.7;
-                  r(tint, radius - width, -2, width + 2, 4);
-                  r(axe ? "#ffb459" : "#dcffff", radius - 2, -2, 3, 4);
-                  if (k % 6 === 0) r(tint, radius + 5 + (k % 7), 0, 3, 2);
-                  c.restore();
-                }
-              }
+              c.rotate(tilt);
+              const edge=coloredTile("skills",2,Math.min(5,Math.floor(strike*5)),tint);
+              const span=knife?62:axe?104:86;
+              c.drawImage(edge,reach-span*.72,-span/2,span,span);
               c.restore();
             }
             c.rotate(tilt + Math.PI / 2);
@@ -628,15 +733,6 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
             aura(c, tint, calm ? 0 : time, thrust > 0.45, weapon);
             c.restore();
           }
-          if (frame[i][6]) {
-            c.shadowBlur = 9;
-            c.shadowColor = "#60faff";
-            for (let k = -7; k <= 7; k++) {
-              const edge = 44 - Math.round(k * k * 0.32);
-              r("#46dfff55", edge - 15, -34 + k * 5, 15, 5);
-              r("#afffff", edge, -34 + k * 5, 4, 5);
-            }
-          }
           c.restore();
           markers.push(() => {
             for (let d = 0; d < 4; d++)
@@ -646,16 +742,19 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
       });
     });
     layers.sort((a, b) => a.depth - b.depth).forEach((layer) => layer.paint());
-    if(!calm && (crack || (knockout && t===m.t))){
-      const ko=knockout && t===m.t;
-      const age=ko?outro:time-crack.t;
-      const [x,y]=frame[1-(ko?m.winner:crack.i)];
-      const weapon=ko?m.input[m.winner].weapon:-1;
+    if(!outro)for(const crack of breaks){
+      const [x,y]=frame[1-crack.i];
+      note(crack,"破防",x,Y(y)-143,"#ffca69",19);
+    }
+    if(!calm && knockout && t===m.t){
+      const age=outro;
+      const [x,y]=frame[1-m.winner];
+      const weapon=m.input[m.winner].weapon;
       if(age<16){
         c.save();
         c.translate(x,Y(y)-40);
         c.globalAlpha=1-age/16;
-        const color=ko?["#ffe898","#cf92ff","#ff9551","#ffbf65","#6affe1","#ff7399"][weapon]:"#83edff";
+        const color=["#ffe898","#cf92ff","#ff9551","#ffbf65","#6affe1","#ff7399"][weapon];
         const reach=42+age*6;
         c.fillStyle=color;
         for(let k=0;k<(narrow.matches?12:24);k++){
@@ -663,7 +762,7 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
           c.fillRect(Math.cos(a)*d,Math.sin(a)*d+age*age*.12,4+k%6,5);
         }
         c.strokeStyle=color;c.lineWidth=5;
-        if(weapon===1||weapon===3||!ko){
+        if(weapon===1||weapon===3){
           c.beginPath();c.arc(0,0,reach,0,Math.PI*2);c.stroke();
           if(weapon===1) {c.rotate(age*.12);c.strokeRect(-reach*.7,-reach*.7,reach*1.4,reach*1.4)}
         }else if(weapon===2){
@@ -675,46 +774,38 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
           if(weapon===5){c.rotate(1.48);c.fillRect(-reach*1.4,-3,reach*2.8,6)}
         }
         c.restore();
-        if(!ko)label("BREAK",x,Y(y)-126-age,"#92f5ff",32);
+
       }
-      if(ko && outro>5 && outro<40){
+      if(outro>5 && outro<40){
         c.save();c.globalAlpha=Math.min(1,(40-outro)/7);
         label("K.O.",540,worldY(201),"#ffdc72",Math.round((68+22*Math.max(0,1-(outro-5)/5))/zoom));
         c.restore();
       }
     }
-    if(outro){c.restore();return;}
+    if(outro){c.restore();return {time, visualTime, camera, settled};}
     markers.forEach((paint) => paint());
-    frame.forEach(([x,py,hp],i)=>{
-      if(!hp)return;
-      c.save();
-      c.translate(Math.round(x),Math.round(Y(py)));
-      let overhead=0;
-      for(const e of statesAt(m.events,time,i,9)){
-        if(e.type==="guard" || (e.type==="heal"&&!e.value))continue;
-        c.save();
-        if(["silence","mark","stagger","weaken"].includes(e.type))c.translate([0,-21,21,-40][overhead++]??0,0);
-        paintStatus(c,e.type,time-e.t,time-e.until,calm);
-        c.restore();
-      }
-      c.restore();
-    });
-    // Reserve the upper strip for the HUD. Stack simultaneous hits away from it.
-    const damageBoxes: { x: number; y: number; half: number; size: number }[] =
-      [];
     for (const e of fx) {
       const a = time - e.t,
         col = skillColor(m.input[e.i].skills[e.j], m.input[e.i].color),
         x = e.x,
         y = Y(e.y);
 
-      if(e.type==="cast"){
+      const caster=museOf(m.input[e.i]);
+      if(caster&&e.type==="cast"&&a>=0){
+        if(time<=e.end+6)museFx(c,caster,e,a,Y);
+        continue;
+      }
+      if(caster && (e.type==="bullet"||e.type==="shape"||e.type==="hit")){
+        if(!e.blocked && a>=0)museEvent(c,caster,e,a,Y);
+        if(e.type!=="hit")continue;
+      }
+      if(!caster&&e.type==="cast"){
         const q=a/(e.end-e.t);
         if(e.j < 3 && q>=0 && q<1){
           const [cx,cy]=frame[e.i];
           c.save();
           c.translate(cx+(e.x>=cx?34:-34),Y(cy)-36);
-          skillFx(c,m.input[e.i].weapon,e.j,col,q,false,calm,m.input[e.i].skills[e.j]?.accent);
+          skillFx(c,m.input[e.i].weapon,e.j,col,q,false,calm,m.input[e.i].skills[e.j]?.accent,m.input[e.i].skills[e.j]?.delivery);
           c.restore();
         }
       }
@@ -869,40 +960,12 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
           c.shadowBlur = 6;
           c.shadowColor = col;
           c.globalAlpha = Math.max(0, 1 - Math.max(0, q - 1) * 2);
-          if (e.kind === "beam" || e.kind === "dash") {
-            const span = (e.contact - 42) * power;
-            for (let j = -1; j <= 1; j++) {
-              r(col, 30, j * 8, span * (1 - 0.18 * Math.abs(j)), 3);
-              r("#fff", 30, j * 8, span * 0.81, 1);
-            }
-          } else {
-            const sweep = {
-              pulse: Math.PI * 2,
-              blast: 1.83,
-              fan: Math.PI,
-              bolt: 1.18,
-            }[e.kind];
-            const rad = e.contact - 27;
-            c.globalAlpha *= 0.65;
-            for (let n = 0; n < 54; n++) {
-              const f = n / 53;
-              c.save();
-              c.rotate(-sweep * (1 - power) + sweep * (f - 1) * power);
-              const width = (e.kind === "blast" ? 24 : 14) * f * power;
-              r(col, rad - width - 7 * (1 - f), 0, width, 4);
-              if (n % 3 === 0) r("#fff", rad - 7 * (1 - f), 0, 3, 2);
-              c.restore();
-            }
+          if(e.j<3 && power>0){
+            const skill=m.input[e.i].skills[e.j];
+            c.translate(30+(e.contact-64)*power,0);
+            skillFx(c,m.input[e.i].weapon,e.j,col,power*.7,true,calm,skill?.accent,e.kind);
           }
           c.restore();
-          if (e.kind === "blast" && power > 0.9)
-            ring(
-              u + Math.cos(angle) * 80,
-              foot + Math.sin(angle) * 80,
-              24 + (q - 0.9) * 55,
-              col,
-              3,
-            );
           continue;
         }
         if (["mine", "counter", "link", "swap"].includes(e.kind)) {
@@ -1006,7 +1069,7 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
           continue;
         }
         c.shadowColor = col;
-        c.shadowBlur = 12;
+        c.shadowBlur = ["beam","fan","pulse"].includes(e.kind) ? 0 : 12;
         if (["beam", "fan", "pulse"].includes(e.kind)) {
           if (time < e.end + 5) {
             const dx = x - e.fromX,
@@ -1017,38 +1080,11 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
             c.scale(1, 0.72);
             c.rotate(angle);
             c.globalAlpha = q < 1 ? 0.65 : 1;
-            if (e.kind === "pulse") {
-              for (let k = 0; k < 60; k++) {
-                const rad = e.reach * Math.min(1, q);
-                r(
-                  col,
-                  Math.cos(k * 0.105) * rad,
-                  Math.sin(k * 0.105) * rad,
-                  7,
-                  7,
-                );
-              }
-            } else {
-              const fan = e.kind === "fan";
-              for (let j = fan ? -3 : 0; j <= (fan ? 3 : 0); j++) {
-                c.save();
-                c.rotate(j * 0.145);
-                if (!fan) {
-                  const h = q < 1 ? 3 : 22;
-                  r(col, 0, -h / 2, e.reach, h);
-                  r("#fff", 0, -h / 6, e.reach, h / 3);
-                } else
-                  for (let k = 0; k < 6; k++)
-                    r(
-                      k ? col : "#fff",
-                      Math.min(q, 1) * e.reach - k * 6,
-                      -4,
-                      6,
-                      8,
-                    );
-                c.restore();
-              }
-            }
+            const pulse=e.kind==="pulse", beam=e.kind==="beam";
+            const span=Math.max(1,e.reach*Math.min(1,q));
+            const tile=coloredTile("skills",pulse?5:beam?3:4,Math.min(5,Math.max(0,Math.round(q*4))),col);
+            if(pulse)c.drawImage(tile,-span,-span,span*2,span*2);
+            else c.drawImage(tile,0,beam?-32:-span*.5,span,beam?64:span);
             c.restore();
           }
         } else if (q < 1) {
@@ -1063,21 +1099,10 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
             c.rotate(angle);
             const len = Math.hypot(x - e.fromX, y - Y(e.fromY));
             c.translate(32 + speed * (len - 32), 0);
-            const width = e.j === 3 ? 4 : 7;
-            if (e.kind === "dash") {
-              c.strokeStyle = col;
-              c.lineWidth = 6;
-              c.beginPath();
-              c.arc(-35, 0, 38, -1.12, 1.12);
-              c.stroke();
-            }
-            for (let j = 0; j < 14; j++) {
-              c.globalAlpha = (14 - j) / 14;
-              const h = width * (1 - j / 14);
-              r(col, -j * 4, -h, 5, h * 2);
-              r("#fff", -j * 4, -h * 0.4, 4, h * 0.8);
-              if (j % 3 === 1) r(col, -j * 5, Math.sin(j + a) * 11, 3, 3);
-            }
+            const dash=e.kind==="dash";
+            const span=dash?86:e.j===3?44:62;
+            const tile=coloredTile("skills",dash?2:0,Math.round(Math.min(1,speed)*5),col);
+            c.drawImage(tile,-span*.65,-span/2,span,span);
             c.restore();
           }
         }
@@ -1099,12 +1124,12 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
       }
       if (e.type === "dodge" && a < 11) {
         c.globalAlpha = 1 - a / 11;
-        label("闪避", x, y - 15, col);
+        note(e,"闪避", x, y - 15, col);
         c.globalAlpha = 1;
       }
       if (e.type === "resolve" && a < 7) {
         if (e.landed) ring(x, y, 16 + a * 12, col, 7 - a);
-        else if (e.kind === "link") label("跑出射程", x, y - 90, col, 16);
+        else if (e.kind === "link") note(e,"跑出射程", x, y - 90, col, 16);
       }
       if ((e.type === "block" || e.type === "riposte") && a < 14) {
         const gold = e.perfect || e.type === "riposte";
@@ -1167,7 +1192,7 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
         } else if (!parry && a < 7) {
           ring(x, y - 32, 22 + a * 5, shade, 7 - a);
         }
-        label(
+        note(e,
           counter
             ? e.strong
               ? "精准反击"
@@ -1186,23 +1211,12 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
         c.globalAlpha=Math.min(1,(22-a)/6);
         const idx=["冰裂","引燃","猎杀","穿甲","毒缚","回流"].indexOf(e.name);
         const hue=["#87eaff","#ff883c","#ff517e","#ffe199","#83ea81","#70ffdd"][idx]??col;
-        for(let k=0;k<8;k++){
-          const theta=k*Math.PI/4+(calm?0:a*.07);
-          const radius=calm?36:idx===5?54-a*2:22+Math.min(1,a/10)*29;
-          const u=x+radius*Math.cos(theta),v=y-33+radius*Math.sin(theta);
-          r(hue,u-5,v-2,11,5);r(hue,u-2,v-5,5,11);r("#fff",u-1,v-1,3,3);
-        }
-        c.translate(x,y);
-        paintStatus(c,["slow","burn","bleed","pierce","root","heal"][idx]??"mark",a,-1,calm);
-        c.translate(-x,-y);
-        label(e.name,x,y-116,hue,22);
+        note(e,e.name,x,y-116,hue,22);
         c.restore();
       }
       if((e.type==="tick"||e.type==="heal")&&a<13&&(e.damage||e.value)){
-        const lane=["poison","bleed","burn"].indexOf(e.kind);
         const hue=icons[e.kind]?.[0]??"#88ffd1";
-        const dx=Math.max(worldX(34),Math.min(worldX(1046),x+(x>540?-65:65)));
-        label(e.type==="tick"?"−"+e.damage:"+"+e.value,dx,y-25-22*Math.max(0,lane)-(calm?0:a),hue,22/zoom);
+        number(e,e.type==="tick"?"−"+e.damage:"+"+e.value,hue,25,Math.min(1,(13-a)/4));
         if(e.type==="heal"&&!calm){
           const [sx,sy]=frame[1-e.i];
           for(let k=0;k<4;k++){
@@ -1212,13 +1226,13 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
         }
       }
       if (e.type === "finish" && a < 15)
-        label("追击 +30%", x, y - 128 - a, "#ffbc5f", 18);
+        note(e,"追击 +30%", x, y - 128 - a, "#ffbc5f", 18);
       if (e.type === "detonate" && a < 12)
-        label("伤害 +35%", x, y - 110 - a, col, 16);
+        note(e,"伤害 +35%", x, y - 110 - a, col, 16);
       if (e.type === "hit") {
         const kind=m.input[e.i].skills[e.j]?.effect;
         // Replay-clock burst. Anchor the sparks at contact, even if knockback moves the target.
-        if (!calm && !e.blocked && a < 12 && (e.crit || e.hp <= 0 || kind === "heavy")) {
+        if (!caster && !calm && !e.blocked && a < 12 && (e.crit || e.hp <= 0 || kind === "heavy")) {
           const [tx, ty] = m.frames[e.t][1 - e.i];
           const progress = a / 12;
           const travel = 1 - (1 - progress) ** 3;
@@ -1248,7 +1262,7 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
           }
           c.restore();
         }
-        if(!e.blocked && a<10 && !calm && (kind==="heavy"||kind==="push"||kind==="finish")){
+        if(!caster && !e.blocked && a<10 && !calm && (kind==="heavy"||kind==="push"||kind==="finish")){
           c.save();
           c.globalAlpha=1-a/10;
           c.translate(x,y);
@@ -1265,14 +1279,14 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
           }
           c.restore();
         }
-        if(e.j<3 && !e.blocked && a<16){
+        if(!caster && e.j<3 && !e.blocked && a<16){
           c.save();
           c.translate(x,y-32);
           c.scale(x < m.frames[e.t][e.i][0] ? -1 : 1,1);
-          skillFx(c,m.input[e.i].weapon,e.j,col,a/16,true,calm,m.input[e.i].skills[e.j]?.accent);
+          skillFx(c,m.input[e.i].weapon,e.j,col,a/16,true,calm,m.input[e.i].skills[e.j]?.accent,m.input[e.i].skills[e.j]?.delivery);
           c.restore();
         }
-        if (e.j === 3 && arms[e.i] && !e.blocked && a < 9) {
+        if (!caster && e.j === 3 && arms[e.i] && !e.blocked && a < 9) {
           const w = m.input[e.i].weapon;
           const [sx, sy] = m.frames[e.t][e.i];
           const d = Math.atan2(y - Y(sy), x - sx);
@@ -1315,7 +1329,7 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
           }
           c.restore();
         } else if (
-          (e.j === 3 && !arms[e.i]) &&
+          (!caster && e.j === 3 && !arms[e.i]) &&
           !e.blocked &&
           a < (e.j === 3 ? 6 : 11)
         ) {
@@ -1327,12 +1341,16 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
           c.rotate(angle);
           c.globalAlpha = 1 - a / 11;
           c.shadowColor = col;
-          c.shadowBlur = 6;
+          c.shadowBlur = 0;
           for (let k = 0; k < (e.crit ? 21 : 12); k++) {
             c.save();
             c.rotate(Math.sin(k * 19.7) * 1.19 + (k % 4 === 0 ? Math.PI : 0));
             const d = (3 + a * (5 + (k % 8))) * (e.crit ? 1.3 : 1);
-            r(k % 3 ? col : "#fff", d, 0, Math.max(2, 19 - a * 2), (k % 3) + 2);
+            const length=Math.max(2,19-a*2), height=k%3+2;
+            c.globalAlpha*=.24;
+            r(col,d-2,-2,length+4,height+4);
+            c.globalAlpha=1-a/11;
+            r(k%3?col:"#fff",d,0,length,height);
             c.restore();
           }
           if (a < 4) {
@@ -1342,98 +1360,145 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
           }
           c.restore();
         }
-        if (a < 23) {
-          c.save();
-          c.globalAlpha = Math.min(1, (23 - a) / 8);
-          const value = "-" + e.damage;
-          const unit = (e.crit ? 7 : e.j === 3 ? 4 : 5) / zoom;
-          const size = unit * 7 + (e.crit ? 36 / zoom : 0);
-          const half = (value.length * 6 - 1) * unit / 2;
-          const direction =
-            x < worldX(135) ? 1 : x > worldX(945) ? -1 : e.i ? -1 : 1;
-          const dx = Math.round(
-            Math.min(
-              worldX(1068) - half,
-              Math.max(worldX(12) + half, x + direction * (half + 38 + (calm ? 0 : a))),
-            ),
-          );
-          const floor = worldY(142) + size;
-          let dy = Math.round(
-            Math.max(floor, y - 65 - (calm ? 18 : a * 3) - (e.crit ? 52 : 0)),
-          );
-          for (let n = 0; n < damageBoxes.length; n++) {
-            const other = damageBoxes.find(
-              (b) =>
-                Math.abs(dx - b.x) < half + b.half &&
-                dy > b.y - b.size - 10 &&
-                dy - size < b.y + 10,
-            );
-            if (!other) break;
-            dy = other.y + size + 12;
-          }
-          if (dy > worldY(504)) dy = floor;
-          damageBoxes.push({ x: dx, y: dy, half, size });
-          c.translate(dx, dy);
-          c.shadowBlur = 0;
-          c.scale(unit, unit);
-          // Two passes keep adjacent strokes joined, even at fractional map zoom.
-          for (const outline of [true, false]) {
-            for (let n = 0; n < value.length; n++) {
-              const glyph = digits[value[n]];
-              if (!glyph) continue;
-              glyph.forEach((bits, row) => {
-                for (let col = 0; col < 5; col++) {
-                  if (!(bits & (16 >> col))) continue;
-                  const u = n * 6 + col - half / unit;
-                  const v = row - 7;
-                  if (outline) r("#170e26",u-1,v-1,3,3);
-                  else r(row < 4 ? (e.crit ? "#fff79d" : "#fffaff") :
-                    e.crit ? "#ffad32" : sides[1-e.i],u,v,1,1);
-                }
-              });
-            }
-          }
-          if (e.crit) {
-            c.scale(1/unit,1/unit);
-            label("暴击",0,-unit*7-10/zoom,"#ffdc54",22/zoom);
-          }
-          c.restore();
+        if(a<23 && e.damage>0){
+          number(e,"−"+e.damage,
+            e.crit?"#ffb338":sides[1-e.i],e.crit?43:e.j===3?30:34,Math.min(1,(23-a)/7),e.crit);
         }
       }
     }
+    for(const paint of numbers)paint();
+    for(const item of notes){
+      const {w,h,event,text}=item;
+      let positions=labels.get(event);
+      if(!positions){positions=new Map();labels.set(event,positions)}
+      const fixed=positions.get(text);
+      if(fixed){
+        occupied.push({...fixed,w,h});
+        c.save();c.translate(fixed.x,fixed.y);c.shadowBlur=0;item.draw();c.restore();
+        continue;
+      }
+      const clamp=(x:number)=>Math.min(worldX(1070)-w/2,Math.max(worldX(10)+w/2,x));
+      const top=worldY(137)+h/2,bottom=worldY(510)-h/2;
+      const y0=Math.max(top,Math.min(bottom,item.y));
+      let best=Infinity,px=0,py=0;
+      for(const offset of [0,-1,1,-2,2,-3,3]){
+        const x=clamp(item.x+offset*(w+9/zoom));
+        for(const dy of [0,-1,1,-2,2,-3,3,-4,4]){
+          const y=Math.min(bottom,Math.max(top,y0+dy*(h+6/zoom)));
+          const cost=Math.abs(x-item.x)+Math.abs(y-item.y);
+          if(cost>=best||occupied.some(b=>Math.abs(b.x-x)<(w+b.w)/2+3/zoom&&Math.abs(b.y-y)<(h+b.h)/2+3/zoom))continue;
+          best=cost;px=x;py=y;
+        }
+      }
+      if(best===Infinity){
+        // Crowded edge fights may need space beyond the local lanes.
+        for(let y=top;y<=bottom&&best===Infinity;y+=h+5/zoom)
+          for(let x=worldX(10)+w/2;x<=worldX(1070)-w/2;x+=w+5/zoom)
+            if(!occupied.some(b=>Math.abs(b.x-x)<(w+b.w)/2+2/zoom&&Math.abs(b.y-y)<(h+b.h)/2+2/zoom)){
+              px=x;py=y;best=0;break;
+            }
+        if(best===Infinity)continue;
+      }
+      positions.set(text,{x:px,y:py});
+      occupied.push({x:px,y:py,w,h});
+      c.save();c.translate(px,py);c.shadowBlur=0;item.draw();c.restore();
+    }
     c.restore();
+    return {time, visualTime, camera, settled};
   }
-  return new Phaser.Game({
-    type: Phaser.CANVAS,
-    parent: el,
-    width: 1080,
-    height: 520,
-    pixelArt: true,
-    banner: false,
-    audio: { noAudio: true },
-    scene: {
-      create(this: Phaser.Scene) {
-        this.textures.addCanvas("stage", ctx.canvas);
-        this.add.image(0, 0, "stage").setOrigin(0);
-      },
-      update(_time, dt) {
-        draw(dt);
-      },
-    },
-  });
+  return {draw,ctx};
+}
+export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
+  const {draw,ctx}=battlePainter(m,control,onTick,true);
+  const id=m.map??0, grove=id===0?moonGrove():undefined;
+  const still=m.season==null&&!grove?ground(id):null;
+  const scene=m.season==null ? grove??(()=>still!) : livingScene(id,m.season,m.seed,grove);
+  const calm=matchMedia("(prefers-reduced-motion: reduce)");
+  const canvas=document.createElement("canvas");
+  canvas.width=1080;canvas.height=520;
+  const fallback=canvas.getContext("2d")!;
+  fallback.imageSmoothingEnabled=false;
+  canvas.dataset.renderer="canvas";
+  el.append(canvas);
+  const partners=m.pets?.map((id:number)=>partnerLayer(el,id))??[];
+  let gone=false, raf=0, last=performance.now(), rendered=false, finished=false;
+  let gpu: Awaited<ReturnType<typeof import("./battleRenderer").createBattleRenderer>>|undefined;
+  function restore(){
+    if(!gpu)return;
+    gpu.canvas.replaceWith(canvas);
+    const old=gpu;gpu=undefined;rendered=false;
+    old.destroy();
+  }
+  import("./battleRenderer").then(async mod=>{
+    if(gone || finished || (control.seek!=null && control.seek>=m.t-30))return;
+    const next=await mod.createBattleRenderer(ctx.canvas,m);
+    if(gone){next.destroy();return;}
+    gpu=next;
+    next.canvas.addEventListener("webglcontextlost",restore,{once:true});
+    rendered=false;
+  }).catch(()=>{/* Canvas remains playable on devices without WebGL. */});
+  let nextPaint=0, backgroundTick=-1;
+  let bg:HTMLCanvasElement;
+  function frame(now:number){
+    if(gone)return;
+    raf=requestAnimationFrame(frame);
+    if(rendered && control.seek==null){
+      if(control.pause || finished){last=now;return}
+      if(now<nextPaint-1)return;
+    }
+    // Keep a stable 60 Hz presentation clock on high refresh displays.
+    nextPaint=(now-nextPaint>16 ? now : nextPaint)+1000/60;
+    const dt=Math.max(0,now-last);last=now;
+    const {visualTime:time,camera,settled}=draw(dt,partners);
+    finished=settled;
+    // Environment uses the simulation clock. Keep actors at display cadence.
+    const tick=calm.matches?0:Math.floor(time);
+    const changed=backgroundTick!==tick;
+    if(changed){bg=scene(tick);backgroundTick=tick;}
+    if(gpu){
+      try{
+        gpu.paint(bg,camera!,time,changed);
+        if(canvas.parentNode)canvas.replaceWith(gpu.canvas);
+      }catch{restore()}
+    }
+    if(!gpu){
+      fallback.save();fallback.setTransform(camera!);fallback.drawImage(bg,0,0,1080,520);fallback.restore();
+      fallback.drawImage(ctx.canvas,0,0);
+    }
+    rendered=true;
+
+  }
+  raf=requestAnimationFrame(frame);
+  return {destroy(remove:boolean){
+    gone=true;cancelAnimationFrame(raf);
+    gpu?.canvas.removeEventListener("webglcontextlost",restore);
+    gpu?.destroy();gpu=undefined;
+    for(const layer of partners)layer?.canvas.remove();
+    if(remove)canvas.remove();
+  }};
 }
 
 
-const digits: Record<string, number[]> = {
-  "-": [0,0,0,31,31,0,0],
-  0: [14,27,27,27,27,27,14],
-  1: [4,12,28,12,12,12,30],
-  2: [30,3,3,14,24,24,31],
-  3: [30,3,3,14,3,3,30],
-  4: [6,14,30,22,31,6,6],
-  5: [31,24,24,30,3,3,30],
-  6: [14,24,24,30,27,27,14],
-  7: [31,3,6,6,12,12,12],
-  8: [14,27,27,14,27,27,14],
-  9: [14,27,27,15,3,3,14],
-};
+const numberCache=new Map<string,HTMLCanvasElement>();
+function numberArt(value:string,tone:string,critical:boolean){
+  const key=value+tone+(critical?tr("暴击"):"");
+  const existing=numberCache.get(key);
+  if(existing)return existing;
+  const text=critical?tr("暴击")+" "+value:value;
+  const {c}=sheet(1,1);
+  const font='900 58px "Arial Black","Segoe UI","Microsoft YaHei",sans-serif';
+  c.font=font;
+  const width=Math.ceil(c.measureText(text).width)+28;
+  c.canvas.width=width;c.canvas.height=80;
+  c.font=font;c.textAlign="center";c.lineJoin="round";
+  c.transform(1,0,-.13,1,6,0);
+  c.lineWidth=11;c.strokeStyle="#110f25";c.strokeText(text,width/2,63);
+  c.lineWidth=6;c.strokeStyle=critical?"#9d3615":"#273251";c.strokeText(text,width/2,59);
+  const gradient=c.createLinearGradient(0,16,0,60);
+  gradient.addColorStop(0,"#fffef5");gradient.addColorStop(.38,critical?"#fff494":"#ffffff");
+  gradient.addColorStop(1,tone);
+  c.fillStyle=gradient;c.fillText(text,width/2,59);
+  if(numberCache.size>=128)numberCache.delete(numberCache.keys().next().value!);
+  numberCache.set(key,c.canvas);
+  return c.canvas;
+}

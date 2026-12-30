@@ -1,7 +1,9 @@
 import React, { useEffect, useRef } from "react";
 import { tr } from "./i18n";
 import { pets, seasons, seasonAt, weatherFor } from "./world";
-import { drawPet } from "./companion";
+import { companion } from "./companion";
+import { basePets } from "./world";
+import { muses } from "./muses";
 import { livingScene } from "./atmosphere";
 
 function Motion({ make, w, h, label, sceneKey }) {
@@ -67,20 +69,9 @@ export function Climate({ map, season, setSeason }) {
   );
 }
 export function PetPortrait({i}) {
-  return <Motion
-              w={64}
-              h={64}
-              label={tr(pets[i].name)}
-              sceneKey={i}
-              make={() => {
-                const canvas=document.createElement("canvas");
-                canvas.width=canvas.height=64;
-                const ctx=canvas.getContext("2d")!;
-                return t=>{
-                  ctx.clearRect(0,0,64,64);
-                  drawPet(ctx,i,t);
-                  return canvas;
-                };
-              }}
-            />;
+  const muse=muses[i-basePets.length];
+  const label=tr(pets[i].name);
+  if(muse)return <img src={muse.portrait} alt={label} decoding="async"/>;
+  return <Motion w={192} h={192} label={label} sceneKey={i}
+    make={()=>t=>companion(i,t)}/>;
 }

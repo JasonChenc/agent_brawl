@@ -23,9 +23,10 @@ const crests = [
  ["#ffcf81","M1 1h3l10 11v3h-3L1 4z M1 15v-3L12 1h3v3L4 15z"]
 ];
 export function HonorPlate({id}:{id:number}){
+ if(id===16)return <span className="honorPlate" data-motion={2} data-rare style={{color:"#ffda82"}}>✦ {tr(honors[id])} ✦</span>;
  if(!Number.isInteger(id)||!crests[id])return null;
- const [color,path]=crests[id];
- const crest=<svg aria-hidden="true" viewBox="0 0 16 16" shapeRendering="crispEdges"><path fill="currentColor" fillRule="evenodd" d={path}/></svg>;
+ const [color]=crests[id];
+ const crest=<svg aria-hidden="true" viewBox={`${id%4*64} ${Math.floor(id/4)*64} 64 64`}><image href="/shared/hd/titles.png" width="256" height="256"/></svg>;
  return <span className="honorPlate" data-motion={id%4} data-rare={id>=8} style={{color}}>
  {crest}<span>{tr(honors[id])}</span>{crest}</span>
 }

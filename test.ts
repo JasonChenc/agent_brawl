@@ -226,7 +226,14 @@ for (let focus = 0; focus < 6; focus++) {
   assert.equal(cfg.points[focus], 80);
   await call("fighters/validate", "", cfg);
 }
-const { ronin } = await call("art/templates");
+const { ronin, gilded } = await call("art/templates");
+await call("art/validate","",{art:gilded});
+const fine={part:"weapon",grid:144,commands:[{op:"line",color:"#FABB45",from:[72,72],to:[78,7]}]};
+await call("art/validate","",{art:{layers:[fine]}});
+const hd={part:"blink",grid:216,commands:[{op:"pixel",at:[215,90],color:"#223344"}]};
+await call("art/validate","",{art:{layers:[fine,hd]}});
+await call("art/validate","",{art:{layers:[{...hd,grid:144}]}},400);
+await call("art/validate","",{art:{layers:[{...fine,grid:72}]}},400);
 await call("art/validate", "", { art: ronin });
 const dot = { op: "pixel", color: "#112233", at: [34, 26] };
 for (const commands of [
@@ -249,7 +256,7 @@ for (const commands of [
   const { id:fid } = await call("fighters", agent.token, sample);
   const { code, base } = await call("fighters/" + fid + "/appearance-code", "one", {});
   assert.equal((await call("art/current", code)).id, base);
-  await call("art/patch", code, { fid, base, part:"face", commands:[dot] });
+  await call("art/patch", code, { fid, base, weaponTint:"#50FBA5", part:"face", commands:[dot] });
   assert(!(await call("fighters")).some(f => f.id === fid));
   const [draft] = await call("drafts", "one");
   assert.equal(draft.fid, fid);
@@ -258,6 +265,16 @@ for (const commands of [
   await call("agents/" + agent.id + "/revoke", "one", {});
 }
 const a = await join("one", { ...sample, art: ronin });
+{
+ const path="fighters/"+a.fighter+"/polish";
+ await call(path,"two",{v:1},403);
+ await call(path,"one",{v:1});
+ const [draft]=await call("drafts","one");
+ assert.equal(draft.config.polished,true);
+ assert.deepEqual(draft.config.art,ronin);
+ await call(path,"one",{v:1},409);
+ await call("drafts/"+draft.id+"/decide","one",{approve:false});
+}
 const respec = "fighters/" + a.fighter + "/respec";
 await call(respec, a.token, {}, 403);
 await call(respec, "two", {}, 403);
@@ -459,6 +476,22 @@ assert.equal(sampleSecret.secretGear[0],14);
 assert.deepEqual(sampleSecret.discoveries,[[],[]]);
 await call(secretRoute,"one",{equip:-1});
 await call(petRoute,"one",{pet:-1});
+await call(petRoute,"one",{pet:4},400);
+for(let round=0;round<4;round++){
+  const encounter=await call("matches","one",{fighter:a.fighter,opponent:"muse-deepseek",map:0});
+  assert.equal(encounter.rewards[0].includes("缔思琪"),encounter.winner===0);
+  if(encounter.winner!==0){
+    assert.deepEqual(encounter.gained[0],[]);
+    await call(petRoute,"one",{pet:4},400);
+    continue;
+  }
+  await call(petRoute,"one",{pet:4});
+  const rematch=await call("matches","one",{fighter:a.fighter,opponent:"muse-deepseek",map:0});
+  assert.equal(rematch.pets[0],4);
+  assert.ok(!rematch.rewards[0].includes("缔思琪"));
+  await call(petRoute,"one",{pet:-1});
+  break;
+}
 const savedScene=await call("matches/"+next.id+"/replay");
 assert.equal(savedScene.pets[1],0);
 assert.equal(savedScene.weather,next.weather);
@@ -477,7 +510,7 @@ assert.equal(
   (await call("leaderboard")).reduce((v, f) => v + f.elo, 0),
   2000,
 );
-assert.equal(badges.length, 60);
+assert.equal(badges.length, 63);
 {
   assert.deepEqual([0,1,2,3,6,7,13,14,29,30,90].map(frameLevel), [0,1,1,2,2,3,3,4,4,5,5]);
   const fighter: any = { versions: [{}] };
@@ -517,7 +550,7 @@ const hero = "fighters/" + a.fighter;
 const careerAfter = await call(hero);
 assert.equal(careerAfter.career.stats.games, 1);
 const testRun = await call(hero + "/train", a.token, { versions: [1, 2] });
-assert.equal(testRun[0].games, 120);
+assert.equal(testRun[0].games, 220);
 assert.deepEqual(
   testRun,
   await call(hero + "/train", a.token, { versions: [1, 2] }),

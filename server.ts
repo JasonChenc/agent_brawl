@@ -1,3 +1,5 @@
+import {muses,isMuse,wingProgress} from "./muses";
+import {museBots,museConfigs} from "./engine";
 import {discover} from "./secretRules";
 import { builds, specs } from "./builds";
 import { codeMail, languageOf, translate } from "./locale";
@@ -5,11 +7,11 @@ import nodemailer from "nodemailer";
 import { oauth, providers } from "./oauth";
 import { readableRules, readableInput, labeledCounts } from "./analysis-data";
 import { skillLabels, skillActions } from "./controls";
-import { pets,seasonAt,weatherFor } from "./world";
+import { equippedPet,hasPartner,pets,seasonAt,weatherFor } from "./world";
 import { arenas } from "./maps";
-import { honors, syncRankGear, recordRank, award, career, candidates, ranks, rank } from "./career";
+import { badges,honors, syncRankGear, recordRank, award, career, candidates, ranks, rank } from "./career";
 import { weekly, signals, omens, plans, strategy } from "./arena";
-import { ronin } from "./costume";
+import { ronin, gilded } from "./costume";
 import { parts, artSchema } from "./engine";
 import Fastify from "fastify";
 import serve from "@fastify/static";
@@ -272,9 +274,9 @@ function route(method: "GET" | "POST", path: string, handler: any, body?: any) {
           rank: rank(f.elo),
           unlockedTier: f.unlockedTier,
           outfit: f.outfit ?? -1,
-          botWins: f.botWins,
+          botWins: f.botWins, museWins:f.museWins??[], musePartners:f.museWins??[],
           pins: f.career?.pins ?? [],
-          pet: f.pet ?? -1,
+          pet: equippedPet(f),
           frameDays: f.career?.stats?.days ?? 0,
           glowDay: f.career?.daily?.done ? f.career.daily.day : undefined,
           ...(owns(f) ? { daily: career(f).daily } : {}),
@@ -700,7 +702,8 @@ get("catalog", () => {
   };
 });
 get("schema", () => schema);
-get("art/templates", () => ({ ronin }));
+get("muses",()=>muses);
+get("art/templates", () => ({ ronin, gilded }));
 get("art/parts", () => ({
   parts,
   canvas: 72,
@@ -725,6 +728,11 @@ function appearanceTarget(s, fid, user) {
   return { holder, current, v: f?.versions.length ?? 0 };
 }
 
+post("fighters/:id/polish", {v:{type:"integer",minimum:1}}, ({s,user,id,b})=>{
+  const {holder,current,v}=appearanceTarget(s,id,user);
+  check(!holder.draft && v===b.v && !current.config.polished,"请刷新后查看当前版本或草稿",409);
+  return stage(holder,{...current.config,polished:true},id);
+});
 post("fighters/:id/appearance-code", {}, ({ s, user, id }) => {
   const { holder, current, v } = appearanceTarget(s, id, user);
   const code = "art_" + randomUUID();
@@ -763,12 +771,14 @@ post(
   {
     base: field,
     fid: field,
+    weaponTint:schema.properties.weaponTint,
     palette:{type:"array",minItems:1,maxItems:3,items:{type:"object",additionalProperties:false,required:["slot"],properties:{slot:{type:"integer",minimum:0,maximum:2},tint:schema.properties.skills.items.properties.tint,accent:schema.properties.skills.items.properties.accent}}},
     changes: {type:"array",minItems:1,maxItems:parts.length,items:{
       type:"object",required:["part","commands"],additionalProperties:false,
-      properties:{part:{enum:parts},commands:{...artSchema.properties.layers.items.properties.commands,minItems:0}}
+      properties:{part:{enum:parts},grid:{enum:[72,144,216]},commands:{...artSchema.properties.layers.items.properties.commands,minItems:0}}
     }},
     part: { enum: parts },
+    grid: { enum: [72,144,216] },
     commands: {
       ...artSchema.properties.layers.items.properties.commands,
       minItems: 0,
@@ -778,7 +788,7 @@ post(
     const { s, b } = args;
     const { holder, current, grant } = appearanceAccess(args);
     if (grant || b.fid !== undefined) check(b.fid === current?.fid);
-    if (grant) check(Object.keys(b).every(k => ["fid","base","part","commands","changes","palette"].includes(k)),
+    if (grant) check(Object.keys(b).every(k => ["fid","base","part","commands","grid","changes","palette","weaponTint"].includes(k)),
       "只能修改外观", 400);
     if (b.palette !== undefined) {
       check(Array.isArray(b.palette) && b.palette.length > 0 && b.palette.length <= 3 &&
@@ -796,17 +806,18 @@ post(
     const single = b.part!==undefined || b.commands!==undefined;
     const changes = b.changes ?? (single ? [b] : []);
     check(!(single && b.changes) && Array.isArray(changes) &&
-      (changes.length || b.palette?.length) && changes.length<=parts.length &&
+      (changes.length || b.palette?.length || b.weaponTint) && changes.length<=parts.length &&
       changes.every(c=>c && parts.includes(c.part) && Array.isArray(c.commands)) &&
       new Set(changes.map(c=>c.part)).size===changes.length,
       "每个部件只能修改一次，请提供绘图指令数组",400);
     const layers = [...(current.config.art?.layers ?? [])];
-    for (const {part,commands} of changes) {
+    for (const {part,commands,grid} of changes) {
       const index = layers.findIndex(l=>l.part===part);
       if (index>=0) layers.splice(index,1);
-      if (commands.length) layers.push({part,commands});
+      if (commands.length) layers.push({part,commands,...(grid?{grid}:{})});
     }
     const config = { ...current.config };
+    if(b.weaponTint) config.weaponTint=b.weaponTint;
     if(b.palette){
       config.skills=config.skills.map((skill,i)=>{
         const update=b.palette.find(v=>v.slot===i);
@@ -853,9 +864,9 @@ get("fighters/:id", async ({ fighter, id, s }) => {
   check(f, "找不到战士", 404);
   return {
     unlockedTier: f.unlockedTier,
-    pet: f.pet ?? -1,
+    pet: equippedPet(f),
     outfit: f.outfit ?? -1,
-    botWins: f.botWins,
+    botWins: f.botWins, museWins:f.museWins??[], musePartners:f.museWins??[],
     creator: (await creators([f])).get(f.owner) ?? "玩家",
     career: career(f),
     versions: f.versions,
@@ -863,20 +874,20 @@ get("fighters/:id", async ({ fighter, id, s }) => {
   };
 });
 post("fighters/:id/secrets", {
-  equip:{type:"integer",minimum:-1,maximum:27},
-  seen:{type:"array",items:{type:"integer"},maxItems:28}
+  equip:{type:"integer",minimum:-1,maximum:28},
+  seen:{type:"array",items:{type:"integer"},maxItems:29}
 },({user,id,fighter,b})=>{
   const f=fighter(id);
   check(user && f?.owner===user);
-  const owned=(k:number)=>Number.isInteger(k)&&k>=0&&k<28&&!!f.secrets?.[k];
+  const owned=(k:number)=>Number.isInteger(k)&&k>=0&&k<29&&!!f.secrets?.[k];
   const {equip,seen=[]}=b;
-  check(Array.isArray(seen)&&seen.length<=28&&seen.every(owned)&&
+  check(Array.isArray(seen)&&seen.length<=29&&seen.every(owned)&&
     (equip===undefined||equip===-1||owned(equip)),"秘藏未解锁",400);
   for(const k of seen) f.secrets[k].seen=true;
   if(equip!==undefined)f.secret=equip;
   return {secret:f.secret??-1,secrets:f.secrets??{}};
 });
-post("fighters/:id/honor", { honor:{type:"integer",minimum:-1,maximum:15} },
+post("fighters/:id/honor", { honor:{type:"integer",minimum:-1,maximum:honors.length-1} },
   ({user,id,fighter,b})=>{
     const f=fighter(id);
     check(user && f?.owner===user);
@@ -891,7 +902,7 @@ post(
     const f = fighter(id);
     check(user && f?.owner === user);
     check(Number.isInteger(b.pet) && (b.pet === -1 ||
-      (pets[b.pet] && (f.career?.stats?.days ?? 0) >= pets[b.pet].days)), "伙伴未解锁", 400);
+      hasPartner(f,b.pet)), "伙伴未解锁", 400);
     f.pet = b.pet;
     return { pet: f.pet };
   },
@@ -905,7 +916,7 @@ post(
     check(
       Number.isInteger(b.tier) &&
         b.tier >= -1 &&
-        (b.tier <= f.unlockedTier || (b.tier === 8 && f.botWins.length === 6)),
+        (b.tier <= f.unlockedTier || (b.tier === 8 && wingProgress(f)>=6)),
       "尚未解锁该外观",
       400,
     );
@@ -974,7 +985,7 @@ post(
       let wins = 0,
         draws = 0,
         ticks = 0;
-      const scores = presets.map((op, i) => {
+      const scores = museConfigs.map((op, i) => {
         let score = 0;
         for (let k = 0; k < 20; k++) {
           const side = k % 2,
@@ -998,8 +1009,8 @@ post(
         v,
         wins,
         draws,
-        games: 120,
-        seconds: +(ticks / 3600).toFixed(1),
+        games: museBots.length*20,
+        seconds: +(ticks / (600*museBots.length)).toFixed(1),
         scores,
       };
     });
@@ -1515,7 +1526,7 @@ post(
       "手动模式已取消，请刷新后选择战术",
       400,
     );
-    const bot = (id: string) =>
+    const bot = (id: string) => isMuse(id) ? {id,versions:[museBots.find(v=>v.id===id)!.config]} :
       /^bot[0-5]$/.test(id) ? { id, versions: [presets[+id[3]]] } : null;
     const a = bot(b.fighter) || fighter(b.fighter);
     check(a && (!a.owner || owns(a)));
@@ -1548,11 +1559,7 @@ post(
       ? bot(b.opponent) || fighter(b.opponent)
       : ranked
         ? eligible[randomInt(eligible.length)]
-        : bot(
-            a.owner
-              ? "bot" + randomInt(6)
-              : "bot" + ((Number(a.id[3]) + 1 + randomInt(5)) % 6),
-          );
+        : bot(museBots.filter(b=>b.id!==a.id)[randomInt(museBots.length-Number(isMuse(a.id)))].id);
     check(
       other && a.id !== other.id && (a.owner || !other.owner || friendly),
       "请选择其他对手或登录",
@@ -1594,7 +1601,7 @@ post(
       400,
     );
     const pair = [a, other],
-      input = pair.map((f, i) =>
+      input = pair.map((f, i) => isMuse(f.id)?f.versions[0]:
         specialize(
           trial(
             equip(f.versions.at(-1), i ? 0 : b.kit, i ? undefined : b.mix),
@@ -1604,7 +1611,7 @@ post(
         ),
       ),
       seed = randomInt(4294967296);
-    input[0] = strategy(input[0], b.plan);
+    if(!isMuse(a.id))input[0] = strategy(input[0], b.plan);
     const result = simulate(input, seed, true, signal, map);
     const gap = other.elo - a.elo;
     const delta = ranked
@@ -1621,7 +1628,7 @@ post(
     const summary = {
       season,
       weather: weatherFor(map, season, seed),
-      pets: pair.map(f => f.pet ?? -1),
+      pets: pair.map(f => equippedPet(f)),
       outfits: pair.map((f) => f.outfit ?? -1),
       newTiers: pair.map((f) => {
         if (!ranked) return -1;
@@ -1694,14 +1701,30 @@ post(
         ...(other.inbox ?? []),
       ].slice(0, 30);
     }
-    if (
-      !friendly &&
-      a.owner &&
-      !other.owner &&
-      result.winner === 0 &&
-      !a.botWins.includes(other.id)
-    )
-      a.botWins.push(other.id);
+    if(!friendly && result.winner===0 && a.owner && !other.owner && isMuse(other.id)){
+      const wins=a.museWins??=[];
+      if(!wins.includes(other.id)){
+        wins.push(other.id);
+        summary.rewards[0].push(other.versions[0].name);
+      }
+      const count=new Set(wins.filter(isMuse)).size;
+      const c=a.career??={stats:{},earned:{},pins:[],rivals:{},recent:[]};
+      c.stats.museVictories=count;
+      for(const b of badges){
+        if(b.stat!=="museVictories"||count<b.goal||c.earned[b.id])continue;
+        c.earned[b.id]={at,match:summary.id,version:a.versions.length};
+        summary.gained[0].push(b.id);
+      }
+      const titles=c.titles??=[];
+      if(count>=6&&!titles.includes(16)){
+        titles.push(16);
+        summary.rewards[0].push(honors[16]);
+      }
+      if(count>=muses.length&&!a.secrets?.[28]){
+        (a.secrets??={})[28]={at,match:summary.id,seen:false};
+        summary.discoveries[0].push(28);
+      }
+    }
     if (a.owner) s.history.unshift(summary);
     return { ...summary, ...result };
   },

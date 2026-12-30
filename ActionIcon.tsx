@@ -41,7 +41,8 @@ const shapes = {
 };
 const palette = ["#fff9ed","#afcffb","#6685c9","#ffd16d"];
 export function ActionIcon({name}:{name:keyof typeof shapes}) {
-  return <svg className="actionGlyph" viewBox="0 0 16 16" aria-hidden="true" shapeRendering="crispEdges">
-    {shapes[name].map((d,i)=><path key={i} d={d} fill={palette[i]}/>)}
-  </svg>;
+  const i=Object.keys(shapes).indexOf(name);
+  return <svg className="actionGlyph" viewBox={`${i%5*64} ${Math.floor(i/5)*64} 64 64`} aria-hidden="true">
+    <image href="/shared/ui.png" width="320" height="320"/>
+  </svg>
 }

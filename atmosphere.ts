@@ -3,8 +3,8 @@ import { ground } from "./grounds";
 import { landscape, animateLandscape } from "./landscapes";
 import { weatherFor } from "./world";
 
-export function livingScene(id: number, season: number, seed: number) {
-  const base = id >= 3 ? landscape(id, false) : ground(id);
+export function livingScene(id: number, season: number, seed: number, backdrop?: (clock:number)=>HTMLCanvasElement) {
+  const base = backdrop ? backdrop(0) : id >= 3 ? landscape(id, false) : ground(id);
   const layer = sheet(540, 260),
     { c, rect: r } = layer;
   const weather = weatherFor(id, season, seed);
@@ -13,7 +13,7 @@ export function livingScene(id: number, season: number, seed: number) {
   const rain = ["细雨", "阵雨", "秋雨"].includes(weather);
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const sin = Math.sin;
-  if (id === 0 && season !== 0) {
+  if (!backdrop && id === 0 && season !== 0) {
     const pen = base.getContext("2d")!,
       pix = pen.getImageData(0, 0, 540, 78),
       d = pix.data;
@@ -67,7 +67,7 @@ export function livingScene(id: number, season: number, seed: number) {
     const t = calm ? 0 : Math.floor(clock / 2) * 2;
     if (t === last) return c.canvas;
     last = t;
-    c.drawImage(base, 0, 0);
+    c.drawImage(backdrop ? backdrop(t) : base, 0, 0);
     if (id >= 3) animateLandscape(layer, id, t);
     r(tint, 0, 0, 540, 260);
     if (rain) r("#1826573d", 0, 0, 540, 260);

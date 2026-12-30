@@ -31,7 +31,8 @@ const designs = [
   ["精密芯核","47c5ff","ffcf55","x.x.x.x/xxxxxxxxx/xxoooooxx/xxoxxxxxoxx/.xox+++xox./xxox+*+xoxx/.xox+++xox./xxoxxxxxoxx/xxoooooxx/xxxxxxxxx/x.x.x.x"],
   ["复仇准星","ff475e","ffbc68","+/xx.+.xx/xx..+..xx/x.......x/x..xxx..x/+++..x*x..+++/x..xxx..x/x.......x/xx..+..xx/xx.+.xx/+"],
   ["超越之阶","b381ff","72faff","*/xxx/xx*xx/xx*.*xx/xxx...xxx/x.......x/+/+++/++*++/++*.*++/+++...+++/+.......+"],
-  ["原初棱核","69ffd2","fff3a6","x/xxx/xx*xx/xx...xx/xx.xxx.xx/xx.x+*.x.xx/x.x++*++x.x/xx.x.+.x.xx/xx.xxx.xx/xx...xx/xxxxx/xxx/+"]
+  ["原初棱核","69ffd2","fff3a6","x/xxx/xx*xx/xx...xx/xx.xxx.xx/xx.x+*.x.xx/x.x++*++x.x/xx.x.+.x.xx/xx.xxx.xx/xx...xx/xxxxx/xxx/+"],
+  ["星轨王冠","ffba4a","fff3b9","*/xxx/x*x/+.xxx.+/xx.x.x.xx/xxxxxxxxx/+++++++++/xxxxxxxxx"]
 ] as const;
 
 export const secretRewardNames = designs.map(d=>d[0]);
@@ -94,7 +95,7 @@ export function drawSecret(c:CanvasRenderingContext2D,id:number,tick:number){
   const star=(x:number,y:number,f:number)=>{
     dot(x-2,y,2,6,2,f); dot(x,y-2,3,2,6,f); dot(x,y,4,2,2,f);
   };
-  if(id===9||id===19||id===22){
+  if(id===28||id===9||id===19||id===22){
     const y=-111+2*sin(a);
     stamp(0,y);
     for(const s of [-1,1]){

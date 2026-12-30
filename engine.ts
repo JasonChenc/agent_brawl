@@ -1,3 +1,4 @@
+import {museOf,museRoster,museProfiles} from "./muses";
 import {links} from "./builds";
 import { arenas, bounds } from "./maps";
 export { bounds } from "./maps";
@@ -127,11 +128,12 @@ export const parts = [
   "body",
   "hand",
   "face",
+  "blink",
   "head",
   "weapon",
   "fx",
 ];
-const point = arr(num(71), 2);
+const point = arr(num(215), 2);
 const ink = { type: "string", pattern: "^#[0-9a-fA-F]{6}$", maxLength: 7 };
 const command = (op: string, fields: any) =>
   obj({ op: { const: op }, color: ink, ...fields });
@@ -143,16 +145,16 @@ export const artSchema = obj({
         {
           oneOf: [
             command("pixel", { at: point }),
-            command("rect", { at: point, size: arr(num(72, 1), 2) }),
+            command("rect", { at: point, size: arr(num(216, 1), 2) }),
             command("line", { from: point, to: point }),
             command("polygon", { points: arr(point, 16, 3) }),
-            command("circle", { at: point, radius: num(18, 1) }),
+            command("circle", { at: point, radius: num(54, 1) }),
           ],
         },
         500,
         1,
       ),
-    }),
+    }, { grid: { enum: [72,144,216] } }),
     20,
     1,
   ),
@@ -165,12 +167,13 @@ function checkArt(art: any) {
   )
     throw Error("外观最多 500 条指令、32 色");
   let area = 0;
-  for (const c of commands) {
+  for (const layer of art.layers) for (const c of layer.commands) {
+    const side=layer.grid ?? 72;
     const [x, y] = c.at ?? [0, 0],
       r = c.radius ?? 0,
       [w, h] = c.size ?? [1, 1];
-    if (x - r < 0 || y - r < 0 || x + w + r > 72 || y + h + r > 72)
-      throw Error("图形超出 72×72 画布");
+    if (x - r < 0 || y - r < 0 || x + w + r > side || y + h + r > side || r > side/4)
+      throw Error("图形超出 "+side+"×"+side+" 画布");
     const pts =
       c.points ??
       (c.from
@@ -181,7 +184,8 @@ function checkArt(art: any) {
           ]);
     const span = (i) =>
       Math.max(...pts.map((p) => p[i])) - Math.min(...pts.map((p) => p[i])) + 1;
-    area += span(0) * span(1);
+    if (pts.some(([u,v])=>u>=side || v>=side)) throw Error("坐标超出图层");
+    area += span(0) * span(1) * (72/side)**2;
   }
   if (area > 60000)
     throw Error("外观过密，请减少大面积覆盖（包围盒总面积上限 60000）");
@@ -232,6 +236,8 @@ export const schema = obj(
     spec:num(2),
     guardStyle: { enum: Object.keys(guardStyles) },
     art: artSchema,
+    weaponTint: hexTint,
+    polished: { type: "boolean" },
     armor: num(2),
     back: num(2),
     boots: num(2),
@@ -677,6 +683,22 @@ export const posture = {
   bonus: 1.25,
 };
 
+export const museBots=museRoster();
+export const museConfigs=museBots.map(b=>b.config);
+export const tuning=[0.75, 0.726, 0.885, 0.856, 1.018, 0.895, 0.721, 0.762, 0.701, 0.96, 0.88];
+export function combatStats(f:any) {
+ const m=museOf(f);
+ if(!m)return compile(f);
+ const k=m.index;
+ const stats:any={...museProfiles[k].stats};
+
+ stats.skills=m.skills.map((a,j)=>({...a,tint:m.palette[0],power:3,range:1,cost:0,
+  damage:[87,102,153][j],cd:[3.6,5,7][j],
+  reach:([[300,390,385],[338,366,300],[385,175,423],[220,400,370],[335,136,142],[330,288,154],[360,310,390],[360,340,380],[370,380,330],[275,160,146],[345,155,355]][k][j])}));
+ stats.passives=[m.passive+" · "+m.trait];
+ return stats;
+}
+
 export function simulate(
   input: any[],
   seed: number,
@@ -688,7 +710,10 @@ export function simulate(
   const rng = () =>
     (n = (Math.imul(n, 1664525) + 1013904223) >>> 0) / 4294967296;
   const players = input.map((c, i) => ({
-    ...compile(c),
+    ...combatStats(c),
+    muse:museOf(c)?.index??-1,charge:0,lastMove:0,lastHurt:-100,prevSkill:-1,prevHit:-1,
+    history:[] as number[],shadows:[] as {x:number,y:number}[],anchor:null as any,
+    phaseUntil:0,castCount:0,lastForm:"",prevX:0,prevY:0,
     x: 540 + ((i ? 1 : -1) * arenas[map].gap) / 2,
     y: 260,
     spec:c.spec==null?-1:c.weapon*3+c.spec,
@@ -792,6 +817,10 @@ export function simulate(
       if (t >= g.until) g.blocking = false;
     });
     if (t % 3 === 0) {
+      for(const p of players){
+        if(p.anchor && p.anchor.until<=t){p.x=p.anchor.x;p.y=p.anchor.y;p.anchor=null;}
+        if(p.prevX!==p.x||p.prevY!==p.y)p.lastMove=t;
+      }
       const initial = players.map((p) => ({ x: p.x, y: p.y }));
       // Both planners see only projectiles and positions from the start of this tick.
       const moves = initial.map((p) => ({ ...p }));
@@ -923,7 +952,7 @@ export function simulate(
             action:
               !punish &&
               p.basicReach > 200 &&
-              Math.hypot(dx, dy * 0.72) < p.basicReach * 0.78
+              Math.hypot(dx, dy * 0.72) < p.basicReach * (p.muse>=0 ? .73 : .78)
                 ? "kite"
                 : "chase",
           },
@@ -938,6 +967,12 @@ export function simulate(
           const rule = rules[index + automatic.length];
           if (!conditions[rule.when]) { skip("condition"); continue; }
           const a = rule.action;
+          if(p.muse>=0){
+            if(a==="dodge" && (p.muse===7||p.muse===9) && p.ready[1]<=t && r<p.skills[1].reach)continue;
+            if(a==="W" && (p.muse===7||p.muse===9) && !incoming && r>115) continue;
+            if(a==="Q" && p.muse===0 && r>175&&!incoming)continue;
+            if(a==="R" && p.muse===2 && !conditions.broken&&players[1-i].marked<=t&&p.ready[0]<=t)continue;
+          }
           if (punish && (a === "retreat" || a === "dodge" || a === "kite"))
             { skip("punish"); continue; }
           if (punish && a === "chase" && canStrike) { skip("punish"); continue; }
@@ -947,6 +982,7 @@ export function simulate(
             if (t < p.ready[4]) { skip("cooldown"); continue; }
             const k =
               (rng() < 0.5 ? -1 : 1) * (85 + Math.max(0, p.speed - 300) * 0.25);
+            if(p.muse===9)p.charge=1;
             if (p.mobility) p.boostUntil = t + 45;
             emit("dodge", i, { x: p.x, y: p.y });
             steer(-y * k, x * k,true);
@@ -956,7 +992,7 @@ export function simulate(
           if (a === "kite") {
             const v =
               p.speed *
-              (input[i].weapon === 4 && r < 185 ? 0.1 : 0.06) *
+              ((p.muse>=0 ? p.muse===3||p.muse===6 : input[i].weapon===4) && r < 185 ? 0.1 : 0.06) *
               (p.slow > t ? 0.75 : 1);
             const flank = p.y < top + 55 ? 1 : p.y > 465 - top ? -1 : p.dir;
             steer(-x * v, (-y + 0.48 * flank) * v);
@@ -966,7 +1002,7 @@ export function simulate(
           if (a === "chase" || a === "retreat") {
             const v =
               p.speed *
-              0.1 *
+              (p.muse>=0 && a==="chase" ? .106 : .1) *
               (p.slow > t ? 0.75 : 1) *
               (a === "chase" ? 1 : -1);
             const approach =
@@ -993,16 +1029,16 @@ export function simulate(
                     p.atk *
                     0.42 *
                     p.tempo *
-                    catalog.basicPower[input[i].weapon],
+                    (museProfiles[p.muse]?.basicPower??catalog.basicPower[input[i].weapon]),
                   reach: p.basicReach,
                   cd: p.tempo / p.rate,
                   delivery: "bolt",
                   effect: "",
                 }
-              : p.skills[j];
+              : {...p.skills[j]};
           const contact =
             j !== 3 &&
-            isMelee(input[i].weapon) &&
+            (museProfiles[p.muse]?.melee??isMelee(input[i].weapon)) &&
             Object.hasOwn(meleeForms, s.delivery);
           if (
             contact &&
@@ -1025,6 +1061,35 @@ export function simulate(
             s.effect = "heavy";
             emit("riposte", i, { x: p.x, y: p.y, strong: g.strong });
             g.counterUntil = 0;
+          }
+          const k=p.muse;
+          if(k>=0){
+            if(k===10 && j===1){
+              p.ward=48;p.wardEnd=t+45;emit("shield",i,{until:p.wardEnd});
+            }
+            if(k===1 && j===1 && r<160){
+              p.ward=62;p.wardEnd=t+63;emit("shield",i,{until:p.wardEnd});
+              s.delivery="pulse";s.effect="push";
+            }
+            if(k===1 && j===3 && p.castCount%2)s.delivery="homing";
+            if(k===8 && j===1 && p.lastForm)s.delivery=p.lastForm;
+            if(k===5 && j===1)p.anchor={x:p.x,y:p.y,until:t+32};
+
+            if((k===0||k===5)&&j===0&&p.root<=t){
+              p.phaseUntil=t+6;
+              move(dx+x*45,dy+y*45);
+              emit("dodge",i,{x:p.x,y:p.y});
+            }
+            if(k===2 && j<3)s.damage*=1+Math.min(3,Math.floor((t-p.lastHurt)/30))*.055;
+            if(k===2 && j===2 && r>370)s.damage*=1.12;
+            if(k===4&&players[1-i].lastMove>0&&t-players[1-i].lastMove<6)s.damage*=1.1;
+            if(k===6 && j<3)p.charge=p.prevSkill===j?0:p.charge+1;
+            if((k===6&&p.charge>=3)||(k===0&&j<3&&p.charge>=3)||(k===8&&p.charge>=4)||(k===9&&p.charge)||(k===10&&j===2&&p.charge)){
+              s.damage*=1.32;p.charge=0;emit("resonance",i,{j,x:p.x,y:p.y});
+            }
+            if(j<3){p.prevSkill=j;p.lastForm=s.delivery;}
+            p.castCount++;
+            s.damage*=tuning[k]*1.018;
           }
           const blast = s.delivery === "blast",
             dash = s.delivery === "dash";
@@ -1081,6 +1146,8 @@ export function simulate(
             effect: s.effect,
             damage: s.damage,
           };
+          if(k===5&&j===2)Object.assign(shot,{shadows:p.shadows.slice()});
+          if(k===3)Object.assign(shot,{star:p.castCount%2});
           if (pattern)
             Object.assign(shot, {
               start: t,
@@ -1094,14 +1161,14 @@ export function simulate(
           queued.push(contact ? { ...shot, actor: p } : shot);
           emit("cast", i, shot);
           counts[i][j].casts++;
-          if (dash && p.root <= t) {
+          if (dash && p.root <= t && k!==0 && k!==5) {
             const length = Math.min(contact ? 280 : 240, Math.max(0, r - 101));
             move(x * length, y * length);
           }
           p.ready[j] =
             t +
             Math.ceil(s.cd * 30 * (j !== 3 && signal === "surge" ? 0.8 : 1));
-          p.lock = t + (j === 3 ? p.recovery : 9);
+          p.lock = t + (j === 3 ? p.recovery : p.muse>=0 ? 8 : 9);
           break;
         }
         if (stats[index]) stats[index].triggers++;
@@ -1110,6 +1177,7 @@ export function simulate(
           skip(conditions[stats[index].when] ? "priority" : "condition");
       }
       players.forEach((p, i) => {
+        p.prevX=p.x;p.prevY=p.y;
         Object.assign(p, moves[i]);
       });
       shots.push(...queued);
@@ -1156,6 +1224,7 @@ export function simulate(
           fromX: source.x,
           fromY: source.y,
         });
+      if(o.phaseUntil>t)landed=false;
       if (!landed) {
         if (!s.hitCount) emit("miss", s.i, { x: s.x, y: s.y });
         continue;
@@ -1192,11 +1261,27 @@ export function simulate(
       const defense=Math.max(0,o.def-(o.armorEnd>t?o.armorLoss:0)-(sp===9&&s.j===3?6:0));
       const burn=combo?.[0]==="burn"?o.dots.get("burn"):null;
       const ignite=burn?burn.value*(1+Math.floor((burn.end-burn.next)/burn.step)):0;
+      let factor=1;
+      if(!blocked && first){
+        const type=s.j===3?3:s.j;
+        const repeated=o.history.filter(v=>v===type).length;
+        if(o.muse===1)factor*=1-.05*repeated;
+        if(o.muse===7 && type!==3)factor*=1-.09*repeated;
+        if(o.muse>=0){o.history.push(type);if(o.history.length>3)o.history.shift();o.lastHurt=t;}
+        if(source.muse===3 && source.prevHit>=0 && source.prevHit!==s.star)factor*=1.19;
+        source.prevHit=s.star??-1;
+        if(source.muse===0||source.muse===8)source.charge=t-source.lastStrike<58?source.charge+1:1;
+        if(source.muse===10 && type===0 && !blocked)source.charge=1;
+        if(source.muse===5){
+          source.shadows.push({x:o.x,y:o.y});if(source.shadows.length>3)source.shadows.shift();
+        }
+      }
+      if(s.shadows)factor+=.1*s.shadows.filter(v=>Math.hypot(v.x-o.x,v.y-o.y)<155).length;
       let damage = Math.min(
         o.hp+o.ward,
         300 - (s.total ?? 0),
         Math.round(
-          (s.damage / (s.segments ?? 1)) *
+          (factor * s.damage / (s.segments ?? 1)) *
             (blocked ? (perfect ? 0.1 : 0.3) : 1) *
             (s.effect === "finish" && o.hp <= 450 ? 1.3 : 1) *
             (weakened ? 0.75 : 1) *

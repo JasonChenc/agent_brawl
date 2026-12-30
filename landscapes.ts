@@ -1,274 +1,314 @@
 import { sheet } from "./pixel";
 
-// The horizon stays above the playable plane. All scenery is non-colliding.
 export function landscape(id: number, still = true) {
-  const { c, rect: r, poly: p } = sheet(540, 260);
-  let seed = 1723 * id;
-  const rnd = (n: number) =>
-    Math.floor(((seed = (seed * 16807) % 2147483647) * n) / 2147483647);
-  function wash(y: number, end: number, a: string, b: string) {
-    const g = c.createLinearGradient(0, y, 0, end);
-    g.addColorStop(0, a);
-    g.addColorStop(1, b);
+  const layer = sheet(540, 260),
+    { c, rect: r, poly: p } = layer;
+  let seed = 7823 + id * 321;
+  const n = (m: number) =>
+    Math.floor(((seed = (seed * 16807) % 2147483647) * m) / 2147483647);
+  const [sky, haze, fire, stone] = [
+    "10142e 4284ad 89fff0 334865",
+    "210e24 cd3821 ffaf39 503039",
+    "251435 c95872 ffd887 43384a",
+    "11274a 58a6af ffe692 325064",
+    "100f2b 853456 ff863d 422842",
+    "061932 117695 64ffed 183e56",
+    "100d2a 663d98 e6adff 363155",
+    "361431 cc5032 ffcc68 633942",
+  ][id - 1]
+    .split(" ")
+    .map((v) => "#" + v);
+  const ink = "#0c0c1d",
+    white = "#fff4ce";
+  function glow(x: number, y: number, d: number, color = fire) {
+    const g = c.createRadialGradient(x, y, 0, x, y, d);
+    g.addColorStop(0, color + "ad");
+    g.addColorStop(1, color + "00");
     c.fillStyle = g;
-    c.fillRect(0, y, 540, end - y);
+    c.fillRect(x - d, y - d, d * 2, d * 2);
   }
-  function oval(x: number, y: number, w: number, h: number, col: string) {
-    for (let j = -h; j <= h; j++) {
-      const d = Math.round(w * Math.sqrt(1 - (j * j) / (h * h)));
-      r(col, x - d, y + j, 2 * d + 1);
+  function disk(x: number, y: number, d: number, color: string) {
+    for (let i = -d; i <= d; i++) {
+      const w = Math.round(Math.sqrt(d * d - i * i));
+      r(color, x - w, y + i, w * 2 + 1);
     }
   }
-  function spark(x: number, y: number, color: string) {
-    r(color, x - 2, y, 5);
-    r(color, x, y - 2, 1, 5);
+  function ring(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    slope: number,
+    col: string,
+  ) {
+    for (let i = 0; i < 800; i++) {
+      const a = (i * Math.PI) / 400,
+        u = w * Math.cos(a);
+      r(col, x + u, y + h * Math.sin(a) + u * slope);
+    }
   }
-  function cloud(x: number, y: number, w: number, col: string) {
-    for (let i = 0; i < 8; i++)
-      oval(x + rnd(w), y - rnd(5), 7 + rnd(17), 2 + rnd(5), col);
-    r(col, x - 14, y, w + 36, 2);
+  const g = c.createLinearGradient(0, 0, 0, 86);
+  g.addColorStop(0, sky);
+  g.addColorStop(0.76, haze);
+  g.addColorStop(1, fire);
+  c.fillStyle = g;
+  c.fillRect(0, 0, 540, 260);
+  const sun = [0, 355, 270, 178, 138, 309, 246, 346, 395][id];
+  glow(sun, 45, 110);
+  if (id !== 6) {
+    const d = id === 7 ? 39 : id === 8 ? 32 : 19;
+    disk(sun, 45, d, fire);
+    if ([2, 5, 7].includes(id)) disk(sun + 2, 43, d - 1, sky);
+    if (id === 7) {
+      for (let j = 0; j < 29; j++)
+        r(haze + "44", 318 + n(28), 19 + n(49), n(28));
+      for (let i = 0; i < 7; i++)
+        ring(sun, 45, 78 + i * 2, 9 + i, -0.34, i === 4 ? white : fire + "aa");
+    }
   }
-  function glints(top: number, n: number, color: string, len: number) {
-    for (let j = 0; j < n; j++)
-      r(color, rnd(540), top + rnd(260 - top), 1 + rnd(len));
+  for (let i = 0; i < 520; i++) {
+    const x = n(540),
+      y = n(78);
+    r(i % 3 ? white + "80" : sky + "28", x, y, i % 3 ? 1 : 3 + n(44));
   }
-  function ring(x: number, y: number, w: number, h: number, col: string) {
-    for (let i = 0; i < 720; i++)
+  if (id === 1)
+    for (let x = 0; x < 540; x++) {
+      const y = 32 + 12 * Math.cos(x / 36) + 6 * Math.sin(x / 17);
+      r(fire + "20", x, 0, 1, y);
+      r(fire + "58", x, y - n(13) - 4, 1, 10);
+      r(fire + "88", x, y);
+    }
+  if (id === 6)
+    for (let i = 0; i < 32; i++) {
+      const x = n(600);
+      p(fire + "12", x, 0, x + n(24), 0, x - 65, 122, x - 98, 122);
+    }
+  // Broken ridges in atmospheric perspective
+  for (let k = 0; k < 3; k++) {
+    let h = 0;
+    for (let x = 0; x < 540; x++) {
+      h = h * 0.94 + n(5) - 2;
+      const y =
+        58 + 10 * k + Math.sin(x / 32 + k) * 8 + h - (id === 1 ? 14 : 0);
+      r(sky + ["49", "76", "ae"][k], x, y, 1, 100 - y);
+      if (id === 1) r(white + "8a", x, y, 1, n(5));
+    }
+  }
+  function spire(x: number, y: number, w: number, base = 94) {
+    r(ink, x - w, y, 2 * w, base - y);
+    r(stone, x - w, y, w, base - y);
+    p(ink, x - w - 3, y, x, y - 2 * w - 6, x + w + 3, y);
+    p(haze, x - w - 3, y, x, y - 2 * w - 6, x - w + 1, y);
+    r(ink, x, y - 2 * w - 11, 1, 10);
+    for (let j = y; j < base; j += 11) {
+      r(ink, x - w - 2, j, w * 2 + 4, 2);
+      r(fire + "72", x - w - 2, j, w + 2);
+      for (let l = -w + 2; l < w; l += 4)
+        if (n(4)) r(n(2) ? fire : haze, x + l, j + 4, 1, 4);
+    }
+  }
+  function ship(x: number, y: number, w: number) {
+    p(ink, x - w, y, x + w, y - 2, x + w - 7, y + 5, x - w + 6, y + 5);
+    for (const a of [-1, 1]) {
+      const u = x + a * 9,
+        b = y - 31 - a * 6;
+      r(ink, u, b - 5, 1, y - b + 6);
+      p(id === 4 ? white : stone, u, b, u - 14, y - 4, u + 3, y - 6);
+      p(ink, u, b - 4, u + 12, b - 2, u, b);
+    }
+  }
+  if (id === 1 || id === 4) {
+    r(sky, 0, 66, 540, 30);
+    for (let i = 0; i < 920; i++) {
+      const x = n(540);
       r(
-        col,
-        x + Math.cos((i * Math.PI) / 360) * w,
-        y + Math.sin((i * Math.PI) / 360) * h,
+        Math.abs(x - sun) < n(48) ? fire + "b0" : haze + "99",
+        x,
+        66 + n(27),
+        n(13),
+      );
+    }
+    ship(id === 1 ? 305 : 193, 75, 30);
+    ship(id === 1 ? 410 : 65, 81, 22);
+    if (id === 1) {
+      for (let i = 0; i < 20; i++) spire(n(187), 34 + n(38), 3 + n(7), 73);
+      for (let i = 0; i < 30; i++) {
+        const x = n(2) ? n(118) : 468 + n(80),
+          y = 37 + n(48);
+        p(stone, x - 19, 94, x, y, x + 7, 94);
+        p(fire, x - 19, 94, x, y, x - 10, 90);
+      }
+    } else {
+      p(ink, 312, 95, 382, 62, 455, 51, 540, 75, 540, 96);
+      p(ink, 395, 76, 408, 17, 422, 17, 436, 76);
+      p("#dbad86", 399, 70, 408, 17, 415, 17, 412, 70);
+      for (let y = 23; y < 70; y += 17)
+        r("#892e39", 410 - (y - 17) / 5, y, 14 + (y - 17) * 0.4, 6);
+      p(ink, 402, 9, 415, 0, 428, 9);
+      r(ink, 403, 17, 25, 4);
+      r(white, 408, 9, 14, 8);
+      glow(415, 13, 36);
+      spire(456, 50, 8);
+    }
+  }
+  if (id === 2 || id === 5 || id === 7) {
+    for (let i = 0; i < 72; i++) {
+      const x = n(540);
+      if (Math.abs(x - sun) > 54 || id === 5) spire(x, 43 + n(42), 3 + n(8));
+    }
+    if (id === 2) {
+      for (const x of [175, 365]) {
+        spire(x, 31, 15);
+        spire(x - 25, 57, 9);
+        spire(x + 25, 57, 9);
+        for (let j = 0; j < 7; j++) {
+          r("#ff5019", x - 11 + j, 61 - j, 22 - j * 2, 36);
+          r(white, x - 7 + j, 66 - j, 14 - j * 2, 30);
+        }
+        glow(x, 78, 49);
+      }
+      for (let x = 0; x < 540; x++)
+        r(ink, x, 5 + 44 * Math.abs(Math.sin(x / 114)), 1, 2 + (x % 4));
+    }
+    if (id === 5)
+      for (let x = 0; x < 540; x += 64) {
+        const y = 52 + n(17);
+        p(
+          ink,
+          x - 9,
+          y - 6,
+          x + 22,
+          y - 1,
+          x + 32,
+          y - 18,
+          x + 43,
+          y - 1,
+          x + 73,
+          y - 6,
+          x + 58,
+          y + 6,
+          x + 6,
+          y + 6,
+        );
+        r(ink, x, y + 4, 64, 36);
+        for (let j = 6; j < 60; j += 5)
+          r(n(2) ? fire : haze, x + j, y + 8, 4, 11);
+        glow(x + 32, y + 13, 28);
+      }
+    if (id === 7)
+      for (const x of [106, 467]) {
+        ring(x, 37, 33, 33, 0, fire);
+        ring(x, 37, 28, 28, 0, haze);
+        spire(x, 48, 13);
+        glow(x, 25, 19);
+        disk(x, 25, 4, white);
+      }
+  }
+  if (id === 3) {
+    for (let i = 0; i < 14; i++) spire(215 + n(87), 55 + n(27), 3 + n(5));
+    for (const [x, y, w] of [
+      [86, 37, 17],
+      [386, 54, 11],
+    ]) {
+      p(ink, x - w, 90, x - w / 2, y, x + w / 2, y, x + w, 90);
+      p(stone, x - w, 90, x - w / 2, y, x, y, x, 90);
+      p(ink, x - w, y, x, y - w, x + w, y);
+      r(fire, x - 4, y + 12, 3, 7);
+    }
+  }
+  if (id === 6) {
+    for (const x of [0, 56, 112, 428, 484, 540]) {
+      for (let i = 0; i < 56; i++) {
+        const h = 12 + Math.sqrt(Math.abs(i - 28)) * 6;
+        r(ink, x + i, 0, 1, h);
+        r(fire, x + i, h);
+      }
+      spire(x, 35, 8);
+    }
+  }
+  if (id === 8)
+    for (const [x, w, y] of [
+      [0, 128, 12],
+      [143, 41, 36],
+      [204, 22, 48],
+      [459, 89, 21],
+      [319, 25, 54],
+    ]) {
+      for (let j = 0; j < w; j++) {
+        const top = y + n(4) + (Math.floor(j / 15) % 3) * 4;
+        r(j < w * 0.74 ? stone : ink, x + j, top, 1, 96 - top);
+        r(fire, x + j, top, 1, n(4));
+        for (let k = 0; k < 6; k++) r(sky + "66", x + j, top + n(45), 1, n(21));
+      }
+      for (let i = 0; i < 62; i++)
+        r(haze + "45", x + n(w), y + 7 + n(56), n(18));
+    }
+  r(ink, 0, 91, 540, 169);
+  for (let y = 91; y < 260;) {
+    const h = 6 + Math.floor((y - 91) / 12);
+    for (let x = -n(55); x < 540;) {
+      const w = h * 2 + n(24);
+      r(stone, x, y, w - 1, h - 1);
+      r(n(2) ? ink + "38" : haze + "19", x, y, w - 1, h - 1);
+      r(fire + "45", x + 2, y, w - 5);
+      r(ink + "69", x, y + h - 3, w - 1, 2);
+      for (let j = 0; j < h; j++)
+        r(n(2) ? ink + "47" : white + "13", x + n(w), y + n(h), 1 + n(7));
+      if (n(3) === 0)
+        for (let j = 0; j < h; j++)
+          r(ink + "80", x + 6 + Math.round(j * 0.6) + n(2), y + j, 2);
+      x += w;
+    }
+    y += h;
+  }
+  for (let j = 0; j < 900; j++) {
+    const y = n(157),
+      x = sun + n(50 + y) - n(50 + y);
+    r(fire + (y < 38 ? "50" : "16"), x, 92 + y, n(16));
+  }
+  if ([2, 6, 7].includes(id)) {
+    for (const d of [65, 71, 85]) ring(270, 163, d, d * 0.52, 0, fire + "67");
+    for (let j = 0; j < 32; j++)
+      r(
+        fire + "68",
+        268 + 78 * Math.cos(j * 0.19635),
+        162 + 40 * Math.sin(j * 0.19635),
+        4,
         2,
       );
   }
-  if (id === 3) {
-    // Harvest valley
-    wash(0, 88, "#54b9d8", "#fff2b1");
-    for (let j = 0; j < 8; j++) cloud(rnd(540), 12 + rnd(30), 42, "#fff9d9");
-    for (let k = 0; k < 3; k++)
-      for (let x = 0; x < 540; x++) {
-        const y =
-          55 + 12 * k + 8 * Math.sin(x / 46 + k * 2) + 4 * Math.sin(x / 20);
-        r(["#74b298", "#519772", "#28665b"][k], x, y, 1, 100 - y);
-      }
-    for (const [x, y, s] of [
-      [86, 37, 1],
-      [386, 54, 0.65],
-    ]) {
-      p(
-        "#ffda90",
-        x - 10 * s,
-        y,
-        x + 10 * s,
-        y,
-        x + 16 * s,
-        88,
-        x - 16 * s,
-        88,
-      );
-      p("#bb6750", x + 4 * s, y, x + 10 * s, y, x + 16 * s, 88, x + 6 * s, 88);
-      p("#973f37", x - 15 * s, y + 2, x, y - 18 * s, x + 15 * s, y + 2);
-      r("#603c3f", x - 3, 76, 6, 12);
+  for (const x of [0, 539]) {
+    if (id === 2) {
+      r("#db3716", x - 26, 92, 52, 175);
+      for (let j = 0; j < 490; j++)
+        r(n(3) ? ink : fire, x + n(52) - 26, 92 + n(168), n(9), n(5));
     }
-    for (let x = 0; x < 540; x += 3) {
-      const y = 81 + rnd(9);
-      r("#cc843a", x, y, 4, 23);
-      r("#ffda66", x, y, 3, 5);
-    }
-    wash(99, 260, "#70a648", "#255849");
-    for (let i = 0; i < 3900; i++) {
-      const x = rnd(540),
-        y = 99 + rnd(161);
-      r(i % 2 ? "#cbdf672e" : "#163e382b", x, y, rnd(6) + 1, 2);
-      if (i % 5 === 0) r("#c3de6440", x, y - 2, 1, 3);
-    }
-    for (let i = 0; i < 380; i++) {
-      const x = rnd(540),
-        y = i % 2 ? 93 + rnd(11) : 241 + rnd(20);
-      r("#204e37", x, y, 1, 8);
-      oval(x, y, 2, 2, ["#ffae31", "#fff1c6", "#f58766"][rnd(3)]);
-      r("#97542f", x, y);
-    }
-  } else if (id === 4) {
-    // Low tide
-    wash(0, 70, "#307bd2", "#9ef6fb");
-    for (let j = 0; j < 8; j++) cloud(rnd(540), 18 + rnd(35), 46, "#dcffff");
-    wash(68, 260, "#216baa", "#48b6ac");
-    for (const x of [64, 423]) {
-      oval(x, 71, 55, 8, "#2f6078");
-      oval(x + 10, 65, 29, 11, "#287877");
-    }
-    p("#fff1cc", 404, 62, 410, 20, 421, 20, 428, 62);
-    for (let j = 0; j < 2; j++)
-      r("#e35343", 409 - j * 2, 29 + j * 16, 14 + j * 4, 7);
-    r("#263960", 405, 18, 21, 4);
-    r("#ffe88c", 410, 10, 11, 8);
-    p("#aa3542", 404, 10, 415, 3, 427, 10);
-    for (const x of [146, 182, 333]) {
-      const y = 74 + rnd(12);
-      p("#37376a", x - 11, y, x + 12, y, x + 7, y + 4, x - 7, y + 4);
-      p("#ffe7ba", x - 10, y - 2, x, y - 24, x, y - 2);
-      p("#ff7960", x + 2, y - 18, x + 10, y - 3, x + 2, y - 3);
-    }
-    glints(70, 1400, "#bcffff38", 15);
-  } else if (id === 5) {
-    // Lantern market
-    wash(0, 108, "#190f37", "#ae3d68");
-    oval(304, 30, 20, 20, "#ffd48e");
-    for (let x = -20; x < 540; x += 34) {
-      const y = 39 + rnd(34);
-      r("#311831", x, y, 34, 104 - y);
-      p("#241431", x - 8, y + 3, x + 18, y - 16, x + 42, y + 3);
-      for (let j = 0; j < 4; j++) r("#ed884a", x + 4 + 7 * j, y + 7, 4, 8);
-    }
-    for (let x = 0; x < 540; x += 54) {
-      r("#542235", x, 83, 53, 25);
-      r("#ffb554", x + 5, 86, 42, 14);
-      for (let k = 1; k < 7; k++) r("#a04738", x + 7 * k, 86, 1, 15);
-      p("#301a39", x - 8, 85, x + 6, 72, x + 48, 72, x + 61, 85);
-      r("#c94e54", x, 83, 54, 2);
-    }
-    for (let x = 0; x < 540; x++) {
-      const y = 3 + 22 * Math.abs(Math.sin((x * Math.PI) / 180));
-      r("#381732", x, y, 1, 2);
-    }
-    wash(107, 260, "#833546", "#29182e");
-    for (let y = 107; y < 260; y += 11)
-      for (let x = -(y % 2) * 24; x < 540; x += 48) {
-        r("#26132988", x, y, 47, 10);
-        r("#ffad7840", x, y, 46);
-      }
-    for (let i = 0; i < 700; i++)
-      r("#ff874129", rnd(10) * 54 + 12 + rnd(22), 108 + rnd(147), rnd(17), 1);
-    ring(270, 173, 102, 41, "#ffb15377");
-    ring(270, 173, 96, 38, "#ffb15355");
-  } else if (id === 6) {
-    // Submerged ruins
-    wash(0, 260, "#1dc6c3", "#071936");
-    for (let j = 0; j < 23; j++) {
-      let x = rnd(680);
-      p("#afffff10", x, 0, x + 8 + rnd(35), 0, x - 110, 190, x - 125, 190);
-    }
-    for (let i = 0; i < 400; i++) r("#c5ffff7a", rnd(540), rnd(9), rnd(21));
-    for (let x = -15; x < 540; x += 57) {
-      const y = 24 + rnd(40);
-      r("#125975", x, y, 19, 110 - y);
-      r("#297f89", x, y, 4, 110 - y);
-      r("#18516b", x - 5, y, 29, 5);
-      r("#319196", x - 5, y, 29, 2);
-    }
-    wash(98, 260, "#195569", "#08172f");
-    for (let j = 0; j < 2200; j++)
-      r("#62e2d51a", rnd(540), 98 + rnd(162), rnd(11), 2);
-    for (let i = 0; i < 90; i++) {
-      const x = rnd(540),
-        y = i % 2 ? 102 : 260;
-      const h = rnd(y === 102 ? 24 : 30);
-      const col = ["#f47781", "#5450ac", "#42baaf"][rnd(3)];
-      r(col, x, y - h, 3, h);
-      r(col, x - 5, y - h / 2, 11, 2);
-      r(col, x - 5, y - h / 2 - 5, 2, 6);
-      r(col, x + 5, y - h / 2 - 9, 2, 10);
-      oval(x, y, 9, 4, "#112b49");
-    }
-  } else if (id === 7) {
-    // Orbital station
-    wash(0, 260, "#07091e", "#513585");
-    for (let i = 0; i < 400; i++) r("#cbc9ff", rnd(540), rnd(110));
-    for (let i = 0; i < 9; i++) spark(rnd(540), rnd(83), "#fffde3");
-    oval(365, 64, 54, 54, "#ffc27e");
-    oval(371, 68, 53, 53, "#d87882");
-    for (let j = 0; j < 27; j++) {
-      const y = 16 + rnd(88),
-        w = Math.sqrt(51 ** 2 - (y - 64) ** 2);
-      r("#792d6055", 365 - w, y, 2 * w, 1 + rnd(4));
-    }
-    oval(386, 76, 43, 43, "#44175880");
-    for (let x = 256; x < 478; x++) {
-      let y = 65 - (x - 365) * 0.26;
-      const a = 13 * Math.sqrt(Math.max(0, 1 - ((x - 365) / 112) ** 2));
-      r("#fdd8a7", x, y + a, 1, 4);
-      r("#ff92a6", x, y + a + 6, 1, 1);
-    }
-    for (const x of [44, 173]) {
-      r("#8293bc", x, 44, 66, 3);
-      for (const a of [x, x + 45]) {
-        r("#283275", a, 30, 22, 29);
-        for (let t = 0; t < 5; t++) r("#6571ca", a, 31 + t * 6, 22);
-      }
-      r("#d9e4ff", x + 29, 35, 9, 22);
-    }
-    wash(98, 260, "#3d426a", "#171937");
-    for (let x = -300; x < 850; x += 62)
-      p(
-        "#111735",
-        270 + (x - 270) * 0.48,
-        98,
-        271 + (x - 270) * 0.48,
-        98,
-        x + 2,
-        260,
+    glow(x, 112, 78);
+  }
+  if (id === 3 || id === 6 || id === 1) {
+    for (let i = 0; i < 2700; i++) {
+      const x = n(540),
+        y = n(2)
+          ? 84 + n(13)
+          : 260 - n(14) - Math.max(0, 40 - Math.min(x, 540 - x));
+      r(id === 3 ? "#214237" : stone, x, y, 4, 5);
+      r(
+        id === 3 ? ["#ea677b", "#ffcb83", "#56914b"][n(3)] : fire + "91",
         x,
-        260,
+        y,
+        2,
+        2,
       );
-    for (const y of [98, 105, 117, 137, 167, 210, 250]) {
-      r("#101329", 0, y, 540, 2);
-      r("#7da2cd88", 0, y + 2, 540);
-    }
-    for (let x = 0; x < 540; x += 30) {
-      r("#65e8ff", x, 101, 20, 2);
-      r("#9a8bff", x, 246, 20, 2);
-    }
-    for (const k of [1, 0.85, 0.26])
-      ring(270, 171, 120 * k, 51 * k, "#67ddff65");
-  } else {
-    // Sandstone canyon
-    wash(0, 105, "#e15e3e", "#ffdc94");
-    oval(182, 47, 35, 35, "#fff1a1");
-    for (let i = 0; i < 100; i++) r("#ffdf9544", rnd(540), rnd(75), rnd(57));
-    for (let k = 0; k < 3; k++)
-      for (let x = -33; x < 540; x += 64) {
-        const y = 14 + k * 22 + rnd(29),
-          w = 10 + rnd(27),
-          color = ["#e99152", "#b94e3e", "#813340"][k];
-        p(color, x - 19, 108, x, y, x + w, y, x + w + 18, 108);
-        p(
-          "#481a3980",
-          x + w * 0.68,
-          y,
-          x + w,
-          y,
-          x + w + 18,
-          108,
-          x + w * 0.68,
-          108,
-        );
-        r("#ffc976a1", x, y, w, 2);
-        for (let j = 0; j < 4; j++)
-          r("#64223852", x - 2, y + rnd(30), w + 4, 2);
-      }
-    wash(104, 260, "#bd6745", "#70343b");
-    glints(105, 950, "#ffcf7133", 13);
-    for (const x of [15, 47, 122, 405, 477, 522]) {
-      const y = 102 + rnd(9),
-        h = 21 + rnd(24);
-      r("#214340", x, y - h, 7, h);
-      r("#5f8150", x, y - h, 2, h);
-      r("#23423e", x - 8, y - 12, 23, 5);
-      r("#23423e", x - 8, y - 22, 4, 14);
-      r("#23423e", x + 12, y - 18, 4, 10);
-    }
-    for (let j = 0; j < 125; j++) {
-      const x = rnd(540),
-        y = 244 + rnd(20);
-      oval(x, y, 12, 6, "#4d2235");
-      r("#d46d44", x - 6, y - 6, 12, 2);
     }
   }
-  if (still) animateLandscape({ c, rect: r, poly: p }, id, 0);
+  const v = c.createRadialGradient(270, 108, 65, 270, 108, 310);
+  v.addColorStop(0, "#06071812");
+  v.addColorStop(1, "#050416ab");
+  c.fillStyle = v;
+  c.fillRect(0, 0, 540, 260);
+  if (still) animateLandscape(layer, id, 0);
   return c.canvas;
 }
-
 export function animateLandscape(
   { c, rect: r, poly: p }: ReturnType<typeof sheet>,
   id: number,
@@ -299,7 +339,7 @@ export function animateLandscape(
     }
     for (let i = 0; i < 130; i++) {
       const x = (i * 127) % 540,
-        y = 98 + ((i * 47) % 150),
+        y = 237 + ((i * 47) % 22),
         shift = Math.round(2 * Math.sin(t * 0.12 + x * 0.05));
       r("#aace6e", x, y, 1, 3);
       r("#c1d37d", x + shift, y - 2, 2, 2);
@@ -312,11 +352,11 @@ export function animateLandscape(
         11 * Math.sin(x / 61) +
         4 * Math.sin(x / 17);
       r("#b1ffda77", x, y - 10, 1, 20);
-      r("#eeffff", x, y + ((x * 23) % 3), 1, 5);
-      r("#eed18c", x, y + 5, 1, 55);
+      r("#89cecf", x, y + ((x * 23) % 3), 1, 5);
+      r("#122739", x, y + 5, 1, 55);
     }
     for (let i = 0; i < 110; i++)
-      r("#c58b51", (i * 197) % 540, 245 + ((i * 7) % 15), 2);
+      r("#38738a", (i * 197) % 540, 245 + ((i * 7) % 15), 2);
   } else if (id === 5) {
     for (let x = 10; x < 540; x += 24) {
       const y = 3 + 22 * Math.abs(Math.sin((x * Math.PI) / 180));

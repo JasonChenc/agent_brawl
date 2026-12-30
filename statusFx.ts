@@ -1,22 +1,30 @@
+import {atlases} from "./sharedArt";
 // Bitmap masks are shared between the HUD and the battlefield.
 export const icons: Record<string, [string, number[]]> = {
-  poison: ["#adff62", [14, 31, 21, 31, 14, 10, 0]],
-  bleed: ["#ff668e", [4, 4, 14, 14, 31, 31, 14]],
-  burn: ["#ffa43a", [4, 6, 22, 31, 27, 17, 14]],
-  shield: ["#6deeff", [4, 31, 31, 31, 14, 14, 4]],
-  pierce: ["#ffb56a", [31, 27, 23, 25, 10, 6, 4]],
-  silence: ["#dba1ff", [14, 17, 19, 21, 25, 17, 14]],
-  disarm: ["#ff9079", [1, 3, 6, 20, 8, 20, 16]],
-  root: ["#94ed93", [17, 10, 4, 31, 4, 14, 17]],
-  slow: ["#7aeaff", [4, 21, 14, 31, 14, 21, 4]],
-  mark: ["#ffde73", [4, 10, 17, 21, 17, 10, 4]],
-  cleanse: ["#acfff7", [4, 4, 14, 31, 14, 4, 4]],
-  heal: ["#68ffb5", [0, 4, 4, 31, 4, 4, 0]],
-  stun: ["#ffdb67", [4, 4, 31, 14, 14, 17, 0]],
-  stagger: ["#ffab68", [6, 12, 24, 31, 6, 12, 8]],
-  guard: ["#96caff", [31, 17, 21, 21, 10, 10, 4]],
-  weaken: ["#dea1ff", [17, 10, 4, 17, 10, 4, 0]],
+  poison: ["#adff62", [124, 254, 511, 307, 307, 495, 254, 84, 84]],
+  bleed: ["#ff668e", [16, 16, 56, 124, 254, 222, 206, 126, 60]],
+  burn: ["#ffa43a", [8, 24, 88, 220, 478, 495, 455, 198, 108]],
+  shield: ["#6deeff", [16, 254, 511, 495, 238, 238, 124, 56, 16]],
+  pierce: ["#ffb56a", [254, 239, 206, 156, 230, 108, 40, 16, 0]],
+  silence: ["#dba1ff", [124, 198, 391, 398, 412, 440, 496, 198, 124]],
+  disarm: ["#ff9079", [3, 7, 14, 156, 88, 48, 104, 196, 256]],
+  root: ["#94ed93", [273, 186, 124, 56, 511, 56, 124, 146, 273]],
+  slow: ["#7aeaff", [16, 186, 84, 56, 511, 56, 84, 186, 16]],
+  mark: ["#ffde73", [16, 56, 108, 198, 403, 198, 108, 56, 16]],
+  cleanse: ["#acfff7", [16, 16, 56, 124, 511, 124, 56, 16, 16]],
+  heal: ["#68ffb5", [56, 56, 56, 511, 511, 511, 56, 56, 56]],
+  stun: ["#ffdb67", [16, 56, 56, 511, 254, 124, 238, 198, 130]],
+  stagger: ["#ffab68", [12, 24, 48, 96, 254, 12, 24, 48, 32]],
+  guard: ["#96caff", [511, 387, 387, 443, 214, 198, 108, 56, 16]],
+  weaken: ["#dea1ff", [387, 198, 108, 56, 16, 198, 108, 56, 16]],
 };
+export const statusPaths = Object.fromEntries(Object.entries(icons).map(([key,[,mask]]) =>
+  [key, mask.map((bits,y)=>Array.from({length:9},(_,x)=>
+    bits & (256>>x) ? 'M'+x+' '+y+'h1v1h-1z' : '').join('')).join('')]
+));
+
+export const stateIndex=Object.keys(icons);
+
 const self = new Set(["shield", "guard", "heal", "cleanse"]);
 const purged = [
   "slow",
@@ -59,6 +67,8 @@ export function statesAt(events: any[], tick: number, i: number, tail = 0) {
     (e) => e.t <= tick && tick < e.until + (e.replaced ? 0 : tail),
   );
 }
+const fracture=typeof Image==="undefined"?null:new Image();
+if(fracture)fracture.src="/shared/fracture.png";
 export function paintStatus(
   c: CanvasRenderingContext2D,
   k: string,
@@ -66,109 +76,79 @@ export function paintStatus(
   expiry: number,
   calm: boolean,
 ) {
-  const [ink, mask] = icons[k];
-  const t = calm ? 8 : Math.floor(age),
-    light = "#fffde9",
-    dark = "#201534";
-  function box(color: string, x: number, y: number, w = 3, h = w) {
-    c.fillStyle = color;
-    c.fillRect(Math.round(x), Math.round(y), w, h);
+
+  if(k==="pierce" && fracture?.naturalWidth){
+    const frame=calm?7:expiry>=0?12+Math.min(5,Math.floor(expiry*2/3)):
+      age<12?Math.max(0,Math.floor(age/2)):6+Math.floor((age-12)/4)%6;
+    c.save();
+    c.imageSmoothingEnabled=true;
+    c.globalAlpha*=Math.max(0,1-Math.max(0,expiry)/9);
+    c.drawImage(fracture,frame%6*192,Math.floor(frame/6)*192,192,192,-44,-69,88,80);
+    c.restore();
+    return;
   }
-  function spark(x: number, y: number) {
-    box(ink, x - 4, y, 10, 2);
-    box(ink, x, y - 4, 2, 10);
-    box(light, x, y, 2);
+  const atlas=atlases.bodyfx, idx=stateIndex.indexOf(k);
+  if(idx<0||!atlas.naturalWidth)return;
+  const t=calm?0:age, pulse=Math.sin(t*.23);
+  if(k==="shield"){
+    c.save();
+    c.globalAlpha*=Math.max(0,1-Math.max(0,expiry)/9)*(.75+.09*pulse);
+    c.imageSmoothingEnabled=true;
+    c.drawImage(rim(),-55,-104,110,117);
+    c.restore();
+    return;
   }
+  const [x,y,w,h]=placement[k];
   c.save();
-  if (expiry >= 0) {
-    if (!calm) {
-      c.globalAlpha *= Math.max(0, 1 - expiry / 9);
-      for (let j = 0; j < 8; j++) {
-        const x = Math.cos(j * 0.785) * (31 + expiry * 2),
-          y = -31 + Math.sin(j * 0.785) * (35 + expiry);
-        box(ink, x, y, 4, j % 2 ? 3 : 7);
-      }
-    }
-  } else if (k === "shield") {
-    for (let j = 0; j < 110; j++) {
-      const a = (j * Math.PI) / 55,
-        x = 43 * Math.cos(a),
-        y = -35 + 44 * Math.sin(a);
-      box("#225295", x - 1, y - 1, 4, 4);
-      box((j + t) % 28 < 5 ? light : ink, x, y, 3, 2);
-    }
-    spark(43 * Math.cos(t * 0.08), -35 + 44 * Math.sin(t * 0.08));
-  } else if (k === "poison") {
-    for (let j = 0; j < 7; j++) {
-      const f = ((t + j * 7) % 32) / 32,
-        x = (j % 2 ? 1 : -1) * (26 + 9 * Math.sin(f * 6 + j)),
-        y = -6 - f * 68,
-        w = (j % 3) * 2 + 4;
-      box("#3d7029", x + 2, y, w - 2, w + 2);
-      box(ink, x, y + 2, w + 2, w - 2);
-      box("#508e33", x + 2, y + 3, w - 2, w - 4);
-      box(light, x + 2, y + 1, 2);
-    }
-  } else if (k === "bleed") {
-    for (let j = 0; j < 5; j++) {
-      const f = ((t + j * 7) % 23) / 23,
-        x = (j % 2 ? 1 : -1) * (19 + 4 * j),
-        y = -54 + 58 * f * f;
-      box("#8c1542", x - 1, y - 5, 6, 10);
-      box(ink, x, y - 8, 3, 12);
-      box(light, x, y, 2);
-    }
-  } else if (k === "burn") {
-    for (let j = -4; j <= 4; j++) {
-      const x = j * 8,
-        y = -2 - Math.abs(j) * 2,
-        h = 8 + ((t * 3 + j * 17 + 100) % 17);
-      for (let n = 0; n < h; n += 2) {
-        const w = Math.ceil(6 * (1 - n / h)),
-          u = x - w + Math.sin(n * 0.28 + t * 0.45 + j) * 3;
-        box("#ee4723", u, y - n, w * 2 + 1, 3);
-        box(ink, u + 1, y - n, w, 2);
-        if (n < h * 0.45) box("#fff8a1", u + 2, y - n, 3, 2);
-      }
-      box(ink, x, y - ((t + j * 9 + 100) % 43) - 10, 2, 4);
-    }
-  } else if (k === "cleanse" || k === "heal") {
-    for (let j = 0; j < 6; j++) {
-      const x = (j % 2 ? 1 : -1) * (18 + j * 4),
-        y = -((t * 4 + j * 17) % 73);
-      if (k === "cleanse") box(ink, x, y, 2, 15);
-      spark(x, y);
-    }
-  } else if (k === "root" || k === "slow") {
-    for (let j = -4; j <= 4; j++) {
-      const x = j * 8,
-        y = -4 + 4 * Math.cos(j * 0.6);
-      if (k === "root") {
-        box("#396433", x, y - 6, 11, 6);
-        box(ink, x, y - 8, 7, 3);
-        box(ink, x + 6, y - 14, 3, 9);
-      } else if (j % 2 === 0) spark(x, y + 2 * Math.sin(t * 0.25 + j));
-    }
-  } else if (k === "stun") {
-    for (let j = 0; j < 3; j++)
-      spark(
-        22 * Math.cos(t * 0.4 + j * 2.094),
-        -80 + 6 * Math.sin(t * 0.4 + j * 2.094),
-      );
-  } else {
-    const x = k === "disarm" ? 32 : k === "pierce" ? -40 : 0,
-      y = (x ? -48 : -106) + Math.round(2 * Math.sin(t * 0.3));
-    for (const pass of [0, 1])
-      mask.forEach((bits, row) => {
-        for (let n = 0; n < 5; n++)
-          if (bits & (16 >> n))
-            box(
-              pass ? ink : dark,
-              x + n * 3 - 8 + pass,
-              y + row * 3 - 1 + pass,
-              pass ? 3 : 5,
-            );
-      });
+  c.globalAlpha*=Math.max(0,1-Math.max(0,expiry)/9)*(.88+.1*pulse);
+  if(k==="cleanse")c.globalAlpha*=.62;
+  c.translate(x,y);
+  if(k==="mark")c.rotate(t*.025);
+  if(k==="stun"||k==="silence")c.translate(0,pulse*2);
+  // Keep the contact edge planted. Animate only the upper edge of the effect.
+
+  const stretch=k==="burn"?7:k==="poison"||k==="heal"||k==="cleanse"||k==="bleed"?3:0;
+  const height=h+pulse*stretch;
+  c.imageSmoothingEnabled=true;
+  c.drawImage(atlas,idx%4*192,Math.floor(idx/4)*192,192,192,-w/2,h/2-height,w,height);
+  c.restore();
+}
+const placement:Record<string,number[]>={
+  poison:[0,-17,76,44],bleed:[0,-23,76,50],burn:[0,-25,84,68],
+  shield:[0,-45,107,115],pierce:[0,-42,92,80],silence:[0,-97,54,28],
+  disarm:[37,-32,39,42],root:[0,-18,83,53],slow:[0,-18,78,49],
+  mark:[0,-34,94,64],cleanse:[0,-17,86,50],heal:[0,-16,72,42],
+  stun:[0,-102,57,36],stagger:[0,-42,98,97],guard:[43,-40,46,84],weaken:[0,-49,96,100]
+};
+
+let border:HTMLCanvasElement|undefined;
+function rim(){
+  if(border)return border;
+  const el=document.createElement("canvas");el.width=el.height=192;
+  const c=el.getContext("2d")!;
+  c.drawImage(atlases.bodyfx,576,0,192,192,0,0,192,192);
+  c.globalCompositeOperation="destination-in";
+  const fade=c.createRadialGradient(96,96,63,96,96,81);
+  fade.addColorStop(0,"transparent");fade.addColorStop(1,"white");
+  c.fillStyle=fade;c.fillRect(0,0,192,192);
+  border=el;
+  return el;
+}
+export function paintBreak(c:CanvasRenderingContext2D,age:number,calm:boolean){
+  if(!atlases.bodyfx.naturalWidth)return;
+  const p=calm?.32:Math.min(1,age/15);
+  c.save();
+  c.translate(0,-43);
+  c.globalAlpha*=1-p*p;
+  c.imageSmoothingEnabled=true;
+  for(let i=0;i<8;i++){
+    const angle=(i+.5)*Math.PI/4;
+    const dist=(1-(1-p)**3)*(i%2?33:20);
+    c.save();
+    c.translate(Math.cos(angle)*dist,Math.sin(angle)*dist+9*p*p);
+    c.beginPath();c.moveTo(0,0);c.arc(0,0,90,angle-Math.PI/8,angle+Math.PI/8);c.closePath();c.clip();
+    c.drawImage(atlases.bodyfx,192,576,192,192,-53,-54,106,108);
+    c.restore();
   }
   c.restore();
 }

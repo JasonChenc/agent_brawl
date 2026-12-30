@@ -1,5 +1,38 @@
+import {basePets} from "./world";
 import {drawPetSecret} from "./petSecrets";
-import { companion, petGesture } from "./companion";
+import { companion,idlePartnerSheet,paintPartner } from "./companion";
+
+export function partnerLayer(el:HTMLElement,id:number){
+  const sheet=idlePartnerSheet(id);
+  if(!sheet)return;
+  const canvas=document.createElement("canvas");
+  canvas.className="partnerHD";
+  canvas.width=canvas.height=544;
+  canvas.style.cssText="position:absolute;pointer-events:none;image-rendering:auto;transform-origin:50% 50%;";
+  el.append(canvas);
+  const ctx=canvas.getContext("2d")!;
+  let last="";
+  return {canvas,paint(matrix:DOMMatrix,t:number,mood:Parameters<typeof companion>[2]){
+    if(!sheet.naturalWidth)return false;
+    const n=mood==="wink"?11:Math.floor(t*.21)%16;
+    const pose=mood==="sad"||mood==="dizzy"?13:mood==="joy"||mood==="proud"?12:
+      mood==="spark"?9+Math.floor(t*.21/4)%3:mood==="tense"?8:
+      mood==="shock"||mood==="worry"?7:[0,0,0,0,0,0,0,1,1,1,2,3,2,4,5,5][n];
+    const key=pose+":"+n;
+    if(last!==key){
+      ctx.clearRect(0,0,544,544);
+      paintPartner(ctx,sheet,id,n,pose);
+      last=key;
+    }
+    const w=Math.abs(matrix.a)*76,h=matrix.d*76;
+    const style=canvas.style;
+    style.width=w/1080*100+"%";style.height=h/520*100+"%";
+    style.left=(matrix.e-w/2)/1080*100+"%";
+    style.top=(matrix.f-44*matrix.d)/520*100+"%";
+    style.transform=matrix.a<0?"scaleX(-1)":"none";
+    return true;
+  }};
+}
 
 // Use match time and seed so pausing, seeking and replaying preserve reactions.
 export function battlePet(
@@ -15,7 +48,7 @@ export function battlePet(
   ownerX: number,
   ownerY: number,
   zoom: number,
-  finds:number[]=[], same=false,
+  finds:number[]=[], same=false, layer?:ReturnType<typeof partnerLayer>,
 ) {
   const variant = ((seed + id * 17 + i * 31) >>> 0) % 3;
   const won = outro > 0 && winner === i;
@@ -70,17 +103,17 @@ export function battlePet(
       y -= hop * zoom * (startle ? 4 : 8);
     }
   }
-  const idle = !calm && !outro && mood === "idle" ? petGesture(id,time) : null;
-  if (idle) {
-    x += side * idle.x;
-    y += idle.y;
-    mood = idle.mood;
-  }
+
+
   c.save();
   c.translate(Math.round(x), Math.round(y));
   c.scale(face * zoom, zoom);
-  if (idle) c.rotate(idle.tilt);
-  c.drawImage(companion(id, calm ? 0 : time + outro, mood), -32, -32, 64, 64);
+
+  const size=id>=basePets.length?76:64;
+  c.imageSmoothingEnabled=true;
+  c.imageSmoothingQuality="high";
+  if(!layer?.paint(c.getTransform(),calm?0:time+outro,mood))
+    c.drawImage(companion(id, calm ? 0 : time + outro, mood), -size/2, 32-size, size, size);
   const surprise=finds.find(k=>k>=10 && k<=15 && k!==14);
   if(!calm && ((same && time<65) || (outro>0 && surprise!==undefined))){
     c.save();

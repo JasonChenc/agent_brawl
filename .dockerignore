@@ -11,3 +11,6 @@ dist
 *.dump
 *.png
 *.log
+!public/muses/*.png
+!public/shared/*.png
+!public/shared/hd/*.png

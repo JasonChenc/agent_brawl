@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { language, tr } from "./i18n";
 import {
   simulate,
-  presets,
+  museConfigs as presets,
   focuses,
   effects,
   guardStyles,

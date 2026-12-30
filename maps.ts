@@ -1,6 +1,6 @@
 const layouts = [
   {
-    name: "暮色天守",
+    name: "月隐松庭",
     style: "标准场",
     width: 960,
     height: 400,

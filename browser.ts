@@ -30,9 +30,9 @@ try {
   });
   guest.setDefaultTimeout(6000);
   await guest.goto(base);
-  await guest.locator(".friendLink").click();
-  await guest.locator(".duelCard img").waitFor();
-  await guest.goto(base + "/?duel=bot0&map=1");
+  await guest.locator(".crewGroup").waitFor();
+  assert.equal(await guest.locator(".friendLink,.vaultLink").count(),0);
+  await guest.goto(base + "/?duel=muse-deepseek&map=1");
   await guest.getByText("接受挑战").click();
   await guest.getByText("分享", { exact: true }).click();
   await guest.locator(".duelCard img").waitFor();
@@ -206,6 +206,7 @@ try {
     assert((await input.boundingBox()).width > 180);
     await input.fill("换成银色披风");
     await p.getByText("复制修改要求", { exact: true }).click();
+    await p.locator(".revision").getByText("已复制到剪贴板").waitFor();
     assert(
       (await p.evaluate(() => navigator.clipboard.readText())).includes(
         "换成银色披风",
@@ -249,7 +250,7 @@ try {
   const [a, b] = users;
   const exhibition = await a.post(
     "matches",
-    { fighter: "bot0", opponent: "bot1" },
+    { fighter: "muse-deepseek", opponent: "muse-gpt" },
     a.token,
   );
   const spectator = await browser.newPage({locale:"zh-CN"});
@@ -293,6 +294,7 @@ try {
   arena.setDefaultTimeout(5000);
   await arena.addInitScript(()=>sessionStorage.setItem("user","one"));
   await arena.goto(base);
+  await arena.locator(".friendLink").waitFor();
   for (const width of [390,1440]) {
     await arena.setViewportSize({width,height:844});
     await arena.locator(".quickActions").screenshot({path:"actions-"+width+".png"});
@@ -320,6 +322,7 @@ try {
   await arena.getByText("只分析战报",{exact:true}).click();
   assert.equal(await arena.getByText("授权并复制优化指令").count(),0);
   await arena.goto(base);
+  await arena.locator(".friendLink").waitFor();
   await a.post("fighters/"+a.id+"/pet",{pet:0},"one");
   await b.post("fighters/"+b.id+"/pet",{pet:0},"two");
   await arena.getByText("排位匹配",{exact:true}).click();
@@ -345,6 +348,7 @@ try {
     await arena.getByText("继续排位",{exact:true}).click();
   }
   await arena.goto(base);
+  await arena.locator(".friendLink").waitFor();
   await arena.getByText("战士广场",{exact:true}).click();
   await arena.locator("article").filter({hasText:"two"}).getByText("挑战",{exact:true}).click();
   for(let round=0;round<2;round++){
@@ -559,16 +563,16 @@ try {
   }
   await a.p.setViewportSize({width:1280,height:720});
   await a.p.locator(".vaultGrid").getByText(/苍穹光翼/).click();
-  assert.equal(await a.p.locator(".botChecklist button").count(),6);
+  assert.equal(await a.p.locator(".botChecklist button").count(),(await import("./muses")).muses.length);
   await a.p.locator(".vaultTabs").getByText("伙伴",{exact:true}).click();
-  assert.equal(await a.p.locator(".vaultGrid canvas").count(),(await import("./world")).pets.length);
+  assert.equal(await a.p.locator(".vaultGrid .petThumb").count(),(await import("./world")).pets.length);
   for (const width of [1280,820,390,320]) {
     await a.p.setViewportSize({width,height:800});
     for (const tab of ["全部","伙伴"]) {
       await a.p.locator(".vaultTabs").getByText(tab,{exact:true}).click();
       const grid = a.p.locator(".vaultGrid");
       assert(await grid.evaluate(el=>el.scrollWidth<=el.clientWidth));
-      assert(await grid.locator("canvas").evaluateAll(nodes=>nodes.every(canvas=>{
+      assert(await grid.locator(".petThumb").evaluateAll(nodes=>nodes.every(canvas=>{
         const button=canvas.closest("button")!;
         const label=button.querySelector(".petLabel")!;
         const b=button.getBoundingClientRect(),c=canvas.getBoundingClientRect(),l=label.getBoundingClientRect();
@@ -615,6 +619,7 @@ try {
   await a.p.locator(".studioLook").getByText("一键修改外观").click();
   await a.p.locator(".studioLook").getByText("Claude Desktop").waitFor();
   await a.p.locator(".studioLook").getByText("复制修改要求").click();
+  await a.p.locator(".studioLook").getByText("已复制到剪贴板").waitFor();
   const artPrompt = await a.p.evaluate(()=>navigator.clipboard.readText());
   assert(artPrompt.includes("冰蓝剑光") && artPrompt.includes("art/current") && artPrompt.includes("fid"));
   await a.p.getByText("优化战士",{exact:true}).click();

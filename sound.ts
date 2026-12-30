@@ -1,3 +1,4 @@
+import {museOf} from "./muses";
 import { sounds, sampleRate } from "./soundBank";
 const weapons = ["sword", "staff", "axe", "cannon", "bow", "knife"];
 const forms: Record<string, string> = {
@@ -169,15 +170,18 @@ export function battleAudio(m: any) {
         play(skill(m.input[e.i].weapon, "burstEnd"), e.x, 1, 0.69);
       }
       if (e.t <= last || e.t > t) continue;
-      const key = cue(e, m.input[e.i].weapon);
+      const muse=museOf(m.input[e.i]);
+      const voice=muse && [[1,.84],[0,1.07],[1,1.08],[4,1.22],[2,.87],[5,.89],[4,.96],[0,.82],[3,1.18],[2,1.23]][muse.index];
+      const key = cue(e,voice?.[0]??m.input[e.i].weapon);
       if (!key) continue;
       const id = key + e.i;
-      if (t - (recent.get(id) ?? -99) < 2) continue;
+      const gap = t - (recent.get(id) ?? -99);
+      if (gap < 2) continue;
       recent.set(id, t);
       const pitch = 1 + (((e.t * 7 + e.i * 3) % 11) - 5) * 0.003;
-      const gain = key === "block" ? 0.68 : key === "perfect" ? 0.81
-        : key.endsWith("Crit") ? 1.13 : key.endsWith("Hit") ? 1 : cast ? (e.j === 3 ? 0.58 : 0.65) : 0.88;
-      play(key, x, pitch, gain);
+      const gain = key === "block" ? 0.68 : key === "perfect" ? 0.88 : key === "break" ? 0.95
+        : key.endsWith("Crit") ? 1.13 : key.endsWith("Hit") ? 1 : cast ? (e.j === 3 ? 0.54 : 0.61) : 0.88;
+      play(key, x, pitch*(cast&&voice?voice[1]:1), gap < 6 && cast ? gain * .64 : gap < 6 && key.endsWith("Hit") ? gain * .76 : gain);
     }
     if (last < m.t && t === m.t) play("end", 540, 1, 0.88);
   };

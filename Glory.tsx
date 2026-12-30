@@ -5,7 +5,7 @@ import { schemeName } from "./controls";
 import React, { useState } from "react";
 import { badges, badge, dailyTasks, frameDays } from "./career";
 import { plans } from "./arena";
-import { presets } from "./engine";
+import { museConfigs as presets } from "./engine";
 
 export function Medal({ id }) {
   const b = badge(id);
@@ -203,7 +203,7 @@ export function Glory({ item, api, refresh, tab, c, set }) {
           <details className="trainingFold"><summary>{tr("平行训练场")}</summary>
           <h3>{tr("比较最近的战士方案")}</h3>
           <p>
-            {tr("每版轮换站位挑战六名预设各 20 场。相同种子，不计排位或徽章。")}
+            {tr("每版轮换站位挑战十位 AI 娘各 20 场。相同种子，不计排位或徽章。")}
           </p>
           <select
             aria-label={tr("训练策略")}

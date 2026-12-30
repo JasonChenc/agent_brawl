@@ -333,3 +333,42 @@ main .loadout .quickActions:has(.friendLink):has(.dayLink)>button {grid-column:a
  .dossier .portrait .detailTools {grid-column:1/-1;justify-content:center;gap:6px}
  .dossier .portrait .detailTools button {min-height:36px;padding:5px 9px}
 }
+
+.vaultPanel .vaultGrid[data-pets=true] {
+  --partner-height:144px;
+  grid-auto-rows:var(--partner-height);
+  overflow-y:auto;
+}
+.vaultPanel .vaultGrid[data-pets=true] button {
+  height:var(--partner-height);
+  min-height:var(--partner-height);
+  align-items:center;
+  padding:4px;
+  gap:4px;
+}
+.vaultGrid[data-pets=true] .petLabel {line-height:20px;flex:none}
+@media(max-width:700px){
+  .vaultPanel .vaultGrid[data-pets=true] {--partner-height:96px}
+}
+
+.vaultGrid .petThumb :is(canvas,img) {
+  display:block;
+  width:100%;
+  height:100%;
+  object-fit:contain;
+  image-rendering:auto;
+}
+
+.crew .crewGroup + .crewGroup {margin-top:18px}
+.crewGroup .crewHead {min-height:34px}
+
+.crew .crewGroup .lineup {
+  grid-template-columns:repeat(auto-fill,minmax(max(174px,15.8%),1fr));
+}
+.crewGroup .lineup button > span:last-child,
+.crewGroup .lineup small {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:760px){
+  .crew .crewGroup .lineup {grid-template-columns:repeat(auto-fill,minmax(136px,1fr))}
+  .crew .crewGroup .lineup button {gap:4px;padding:7px 2px}
+  .crew .crewGroup .lineup small {font-size:11px}
+}

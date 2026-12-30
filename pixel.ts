@@ -1,5 +1,9 @@
+import {museOf} from "./muses";
+import {museFrame,museFx} from "./museArt";
+import { drawFrostBlade } from "./frostBlade";
 import { heldWeapon } from "./weaponPortrait";
-import { colors } from "./engine";
+import { drawGothic } from "./gothicPresets";
+import { colors, presets } from "./engine";
 export function sheet(width: number, height: number) {
   const el = document.createElement("canvas");
   el.width = width;
@@ -103,20 +107,91 @@ export function aura(
   c.restore();
 }
 export const tips = new WeakMap<HTMLCanvasElement, DOMPoint>();
-export function sprite(
+export function sprite(...args:Parameters<typeof paintSprite>) {
+  if(museOf(args[0])){
+    const body=museFrame(args[0]);
+    tips.set(body,new DOMPoint(57,37));
+    return body;
+  }
+  const canvas=paintSprite(...args);
+  const tip=tips.get(canvas);
+  if(tip && canvas.width>72) tips.set(canvas,new DOMPoint(tip.x*72/canvas.width,tip.y*72/canvas.width));
+  if(canvas.width===72 && args[3]!==true && args[0].art){
+    // Scale2x only joins matching edge neighbours; keep isolated details and the logical grip.
+    const src=canvas.getContext("2d")!.getImageData(0,0,72,72);
+    const pixels=new Uint32Array(src.data.buffer);
+    const dst=new ImageData(144,144), out=new Uint32Array(dst.data.buffer);
+    for(let y=0;y<72;y++)for(let x=0;x<72;x++){
+      const i=y*72+x,j=288*y+x*2,e=pixels[i];
+      const n=y?pixels[i-72]:e,l=x?pixels[i-1]:e,
+            r=x<71?pixels[i+1]:e,b=y<71?pixels[i+72]:e;
+      const corner=n!==b&&l!==r;
+      out[j]=corner&&l===n?l:e;
+      out[j+1]=corner&&r===n?r:e;
+      out[j+144]=corner&&l===b?l:e;
+      out[j+145]=corner&&r===b?r:e;
+    }
+    canvas.width=canvas.height=144;
+    canvas.getContext("2d")!.putImageData(dst,0,0);
+  }
+  if(args[0].polished) polishSprite(canvas);
+  return canvas;
+}
+
+// Light the upper edge of each material, leaving silhouette and transparency intact.
+function polishSprite(canvas:HTMLCanvasElement){
+  const ctx=canvas.getContext("2d")!, w=canvas.width;
+  const image=ctx.getImageData(0,0,w,w), pixels=image.data;
+  const light=new Uint16Array(w*w);
+  for(let i=0;i<light.length;i++) light[i]=pixels[4*i]+2*pixels[4*i+1]+pixels[4*i+2];
+  for(let i=w+1;i<light.length-w-1;i++){
+    if(pixels[4*i+3]<240 || light[i]<174)continue;
+    const edge=light[i]-light[i-w]>105 || light[i]-light[i-1]>150;
+    const shade=light[i]-light[i+w]>96;
+    for(let j=0;j<3;j++){
+      const a=4*i+j;
+      if(edge) pixels[a]+=(255-pixels[a])*(.24-j*.035);
+      else if(shade) pixels[a]*=.77+j*.04;
+    }
+  }
+  ctx.putImageData(image,0,0);
+}
+
+function paintSprite(
   f: any,
   pose = 0,
   part: "full" | "body" | "weapon" = "full",
-  motion?: {
+  legacy: boolean | {
+    blink?: boolean;
     rise: number;
     flutter: number;
     grip: number;
     stride: number;
     lift: number;
-  },
+  } = false,
 ) {
-  const base = sheet(72, 72);
+  const motion = typeof legacy === "object" ? legacy : undefined;
+  const scale=Math.max(1,...(f.art?.layers.map(l=>(l.grid??72)/72)??[]));
+  const base = sheet(72*scale,72*scale);
+  base.c.scale(scale,scale);
   const { c, rect: r, poly: p } = base;
+
+  if (legacy !== true && !f.art && f.name === "霜刃" &&
+      [f.head, f.weapon, f.color, f.armor, f.boots, f.back, f.visor].every(v => v === 0)) {
+    const tip = drawFrostBlade(base, pose, part, motion, sheet);
+    if (tip) tips.set(c.canvas, tip);
+    return c.canvas;
+  }
+
+  if (legacy !== true && !f.art && Number.isInteger(f.head) && f.head > 0 && f.head <= 5) {
+    const preset = presets[f.head];
+    if (f.name === preset.name && (["weapon","color","armor","boots","back","visor"] as const)
+        .every(key => f[key] === preset[key])) {
+      const tip = drawGothic(base, f.head, pose, part, motion, sheet);
+      if (tip) tips.set(c.canvas, tip);
+      return c.canvas;
+    }
+  }
 
   function layer(part: string, dx = 0, dy = 0, target = base) {
     const { c, rect: r, poly: p } = target;
@@ -128,6 +203,7 @@ export function sprite(
       boots: [21, 51, 20, 16],
       body: [17, 33, 32, 27],
       hand: [11, 32, 18, 22],
+      blink: [14, 19, 38, 19],
       face: [14, 19, 38, 19],
       head: [3, 0, 57, 38],
       weapon: [17, 0, 39, 59],
@@ -137,7 +213,9 @@ export function sprite(
     c.rect(x, y, width, height);
     c.clip();
     for (const l of f.art.layers)
-      if (l.part === part)
+      if (l.part === part) {
+        c.save();
+        if(l.grid)c.scale(72/l.grid,72/l.grid);
         for (const cmd of l.commands) {
           const col = cmd.color,
             [u, v] = cmd.at ?? [0, 0];
@@ -159,6 +237,8 @@ export function sprite(
               r(col, a + (i * X) / n, b + (i * Y) / n);
           }
         }
+        c.restore();
+      }
     c.restore();
   }
   const has = (part: string) => f.art?.layers.some((l) => l.part === part);
@@ -324,6 +404,7 @@ export function sprite(
   p(dark, 16, 22, 22, 14, 37, 12, 47, 18, 49, 29, 42, 35, 24, 34, 15, 30);
   p(k, 23, 24, 40, 19, 48, 22, 47, 30, 40, 34, 28, 32);
   for (const x of [30, 42]) {
+    if(motion?.blink && !has("face") && !f.visor){r(a,x,28,4,1);continue;}
     r(a, x, 25, 4, 5);
     r(w, x + 1, 25, 2, 3);
     r(light, x, 30, 3, 1);
@@ -337,6 +418,7 @@ export function sprite(
     r(g, 37, 30, 2, 3);
   }
   layer("face");
+  if(motion?.blink) layer("blink");
   if (has("head")) layer("head");
   else if (h === 0 || h === 5) {
     for (let x of [17, 39]) {
@@ -420,12 +502,23 @@ export function sprite(
   if (part === "body") return c.canvas;
   if (part === "weapon") {
     c.resetTransform();
+    c.scale(scale,scale);
     c.clearRect(0, 0, 72, 72);
     c.translate(36, 36);
   } else c.translate(46 + attack * 5, 43 - attack * 2 + (motion?.grip ?? 0));
-  c.shadowColor = colors[f.color];
+  if(part==="full" && scale===3 && !has("weapon")){
+    const shift=[2,7,5,9,13,4][f.weapon];
+    c.translate(shift,2);
+    r(k,-shift-2,-3,shift+4,7);
+    r(s,-shift,-2,shift,4);
+  }
+  c.shadowColor = f.weaponTint ?? colors[f.color];
   c.shadowBlur = 4;
   const custom = has("weapon");
+  if(part==="full" && f.weapon===2 && !custom){
+    c.translate(-1,0);
+    c.scale(attack>0?.54:.75,1);
+  }
   if (f.weapon === 3) c.translate(-6 - attack * 4, -6);
   else if (f.weapon === 4) c.translate(-1, -5);
   else {
@@ -445,10 +538,15 @@ export function sprite(
     if (custom && f.weapon === 5) c.scale(1, 0.63);
   }
   if (custom) {
-    const blade = sheet(72, 72);
+    const blade = sheet(72*scale,72*scale);
+    blade.c.scale(scale,scale);
     layer("weapon", 0, 0, blade);
     c.imageSmoothingEnabled = false;
-    c.drawImage(blade.c.canvas, -36, -36);
+    // Fit the extended blade around the fist without moving the grip.
+    const reach=part==="full" && attack>0 && (f.weapon===0 || f.weapon===2) ? .6 : 1;
+    c.save();
+    c.scale(reach,reach);
+    c.drawImage(blade.c.canvas, -36, -36,72,72);
     const [tx, ty] = [
       [1, -30],
       [0, -25],
@@ -458,10 +556,22 @@ export function sprite(
       [1, -30],
     ][f.weapon];
     tips.set(c.canvas, c.getTransform().transformPoint({ x: tx, y: ty }));
+    c.restore();
   } else {
-    tips.set(c.canvas, heldWeapon(c, f.weapon, attack, [dark, a, light]));
+    tips.set(c.canvas, heldWeapon(c, f.weapon, attack, f.weaponTint ? [dark,f.weaponTint,"#fffaf0"] : [dark, a, light]));
   }
   c.shadowBlur = 0;
+  if(scale===3 && !custom){
+    const gauntlet=c;
+    gauntlet.scale(1/3,1/3);
+    r(k,-12,-10,24,21);r(s,-10,-8,20,16);
+    r(dark,-9,3,18,5);
+    for(let i=-8;i<=4;i+=6){
+      r(k,i,-6,6,10);r(light,i,-6,5,7);r(w,i,-6,4,2);
+    }
+    r(a,-8,5,16,2);
+    return c.canvas;
+  }
   r(k, -5, -4, 10, 9);
   r(s, -4, -3, 8, 5);
   r(light, -2, -3, 5, 2);
@@ -469,7 +579,7 @@ export function sprite(
 }
 
 // Keep the boots planted at rest. Sample motion on the same clock as replay.
-export function fighterCycle(f: any) {
+export function fighterCycle(f: any, legacy=false) {
   const frames = new Map<number, HTMLCanvasElement>();
   return (tick: number, running = false) => {
     const period = running ? 12 : 72;
@@ -481,7 +591,8 @@ export function fighterCycle(f: any) {
         Math.round(Math.sin(phase) * size);
       frames.set(
         key,
-        sprite(f, 0, "full", {
+        sprite(f, 0, "full", legacy || {
+          blink: !running && frame>=47 && frame<51,
           rise: running ? wave(2 * a + Math.PI / 2, 1) : wave(a, 1.6),
           flutter: running ? wave(a - 0.6, 4) : wave(a - 0.9, 3),
           grip: wave(a + 1.2, 1),

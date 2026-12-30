@@ -196,7 +196,7 @@ html:has(.wideBattle) {
 .wideBattle .soundControl {
   padding: 0;
 }
-canvas {
+canvas:not(:where(.partnerHD)) {
   width: 100% !important;
   height: auto !important;
   image-rendering: pixelated;
@@ -2877,6 +2877,12 @@ main .plaza article:hover,main .standings article:hover {background:#222640}
 
 .branchTree h3 {margin:18px 0 8px;font-size:16px;color:#ffdb85}
 .kitRow {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.branchTree :is(.kitRow,.branches) button {
+  display:grid;grid-template-columns:minmax(0,1fr);
+  justify-content:stretch;justify-items:stretch;text-align:left;
+}
+.branchTree :is(.kitRow,.branches) button > :is(b,span) {text-align:left;min-width:0}
+.branchTree .branches h4 {text-align:left;padding-inline:10px}
 .branchTree .kitRow button {align-content:start;border-radius:3px;text-align:left;padding:10px}
 .branchTree .branches {grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));margin-top:10px;gap:8px}
 .branchTree .branches::before,.branchTree .branches::after,.branchTree .branches>div::before {display:none}
@@ -2885,14 +2891,14 @@ main .plaza article:hover,main .standings article:hover {background:#222640}
 .comboHints [data-ready=true] {color:#91f0d9}
 @media(max-width:650px){
  .branchTree .branches,.kitRow {grid-template-columns:1fr}
- .branchTree .branches button,.branchTree .kitRow button {grid-template-columns:5em 1fr;min-height:44px;align-items:center}
+ .branchTree :is(.branches,.kitRow) button {grid-template-columns:5em minmax(0,1fr);min-height:44px;align-items:center}
 }
 
-.battleStates span {display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
-.battleStates svg {width:10px;height:14px;flex:none;stroke:none}
+.battleStates span {font-variant-numeric:tabular-nums;box-shadow:inset 0 1px #ffffff24,0 1px 2px #08061299;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.battleStates svg {width:16px;height:16px;flex:none;stroke:none}
 @media(max-width:700px){
  .battleStates span {padding:2px 3px 4px;gap:2px}
- .battleStates svg {width:7px;height:10px}
+ .battleStates svg {width:12px;height:12px}
 }
 
 .stage .timer small {display:block;text-align:center;color:#ffbd63;font-size:clamp(10px,1.25vw,15px)}
@@ -3076,3 +3082,41 @@ main .plaza article:hover,main .standings article:hover {background:#222640}
 .studioLook .look>div {min-width:min(100%,300px)}
 .studioLook .look button {min-height:40px}
 .review[tabindex] {scroll-margin-top:80px}
+
+
+@media(min-width:901px){body .lineup,body .rivals{grid-template-columns:repeat(5,minmax(0,1fr))}}
+
+.wingPortrait.museIdle img {width:100%;height:100%;object-fit:contain;image-rendering:pixelated}
+.wingPortrait.museIdle canvas {visibility:hidden;width:100% !important;height:100%;left:0;bottom:0;max-width:none}
+
+.dossier:has(.museSheet){width:min(840px,96vw);padding:0;overflow:hidden}
+.museSheet{display:grid;grid-template-columns:40% 1fr;max-height:90dvh;overflow:auto;background:var(--night);line-height:1.5;font-size:14px;color:#bac7e0}
+.museScene{background-size:cover;background-position:center;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:var(--gold);padding:20px 8px;gap:12px}
+.museScene strong{display:block;font-size:25px;color:white;margin-bottom:4px}
+.museScene img{width:min(100%,288px);image-rendering:auto;filter:drop-shadow(0 5px 0 #080c2288)}
+.museMoves{padding:28px 24px 12px;min-width:0}
+.museLoadout{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:0 20px 16px 0}
+.museLoadout small{display:block;color:var(--gold);font-size:13px}
+.museMoves b{color:#f1f4ff;font-size:16px}
+.museMove{display:grid;grid-template-columns:56px 1fr;align-items:baseline;padding:14px 0;border-top:1px solid var(--rim)}
+.museMove span{color:#75e9ee;font-weight:800;font-variant-numeric:tabular-nums}
+.museMove:last-child span{color:var(--gold)}
+@media(max-width:660px){
+.museSheet{display:block}
+.museScene{flex-direction:row;text-align:left;padding:16px 32px 16px 8px}
+.museScene img{width:42%}
+.museMoves{padding:14px}
+.museMove{padding:9px 0}
+}
+
+.stage:not(.wideBattle) > div:first-child:has(.partnerHD) {position:relative}
+.stage > div:first-child:has(.partnerHD) {overflow:hidden}
+
+/* Match the portrait's original (99,76,28,28) box in 128-unit space. */
+.wingPortrait canvas.portraitPartner {
+  width:31.0625% !important;
+  left:88.828125%;
+  bottom:4.875%;
+  image-rendering:auto;
+  pointer-events:none;
+}

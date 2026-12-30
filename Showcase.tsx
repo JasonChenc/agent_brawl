@@ -1,3 +1,4 @@
+import {museOf} from "./muses";
 import {HonorPlate} from "./HonorPlate";
 import React, {useEffect,useRef,useState} from "react";
 import {RotateCcw} from "lucide-react";
@@ -8,7 +9,7 @@ import {Medal} from "./Glory";
 import {isMelee,presets,colors,skillColor} from "./engine";
 import {fighterCycle,tips,aura,sprite} from "./pixel";
 import {rankArt,regalia} from "./rankArt";
-import {drawPet} from "./companion";
+import {drawPet,idlePartnerSheet,paintPartner} from "./companion";
 import {pets} from "./world";
 import {skillFx} from "./skillFx";
 import "./showcase.css";
@@ -25,7 +26,7 @@ export function Showcase({active,scene,initial}) {
   const skill=fighter.skills[choice[3]];
   const canvas=useRef<HTMLCanvasElement>(null);
   const groups=[badges.map(b=>tr(b.name)),regalia.map((v,i)=>tr(ranks[i]??"擂台挑战")+" · "+tr(v)),
-    weaponNames.map(v=>tr(v)),active.skills.map(s=>presets.includes(active)?tr(s.name):s.name),pets.map(p=>tr(p.name)),honors.map(h=>tr(h))];
+    weaponNames.map(v=>tr(v)),active.skills.map(s=>presets.includes(active)||museOf(active)?tr(s.name):s.name),pets.map(p=>tr(p.name)),honors.map(h=>tr(h))];
   const medal=badges[id];
   useEffect(()=>{
     const c=canvas.current!.getContext("2d")!;
@@ -34,14 +35,37 @@ export function Showcase({active,scene,initial}) {
     const strike=sprite(fighter,4);
     const windup=sprite(fighter,3);
     const start=performance.now();
-    let raf=0,last=-1;
+    const hd:Record<string,HTMLImageElement>={};
+    let raf=0,last=-1,closed=false;
+    const resize=()=>{
+      const ratio=Math.min(2,window.devicePixelRatio||1);
+      const w=Math.round(c.canvas.clientWidth*ratio),h=Math.round(c.canvas.clientHeight*ratio);
+      if(w&&h&&(c.canvas.width!==w||c.canvas.height!==h)){
+        c.canvas.width=w;c.canvas.height=h;last=-1;
+      }
+    };
+    const observer=new ResizeObserver(()=>{if(!closed){resize();if(reduce.matches)draw(start)}});
+    observer.observe(c.canvas);
+    resize();
+    const partner=tab===4?idlePartnerSheet(id):undefined;
+    if(partner)partner.onload=()=>{if(!closed){last=-1;if(reduce.matches)draw(start)}};
+    for(const name of tab===1?["rankset","circles"]:tab===3?["skills"]:tab===4&&Number.isFinite(pets[id]?.days)?["pet"+id]:[]){
+      const image=new Image();
+      image.src="/shared/hd/"+name+".png";
+      image.decode().then(()=>{
+        if(closed)return;
+        hd[name]=image;last=-1;
+        if(reduce.matches)draw(start);
+      }).catch(()=>{/* Standard sheet remains available offline. */});
+    }
     function draw(now:number){
       const still=reduce.matches;
       const tick=still?36:Math.floor((now-start)*.03);
       if(!still) raf=requestAnimationFrame(draw);
       if(tick===last)return;
       last=tick;
-      c.setTransform(3,0,0,3,0,0);
+      c.setTransform(c.canvas.width/320,0,0,c.canvas.height/144,0,0);
+      c.imageSmoothingQuality="high";
       c.imageSmoothingEnabled=false;
       c.clearRect(0,0,320,144);
       const phase=(tick%72)/72;
@@ -72,43 +96,55 @@ export function Showcase({active,scene,initial}) {
           c.fillRect(x-.5,y-1.8,1,3.6);c.fillRect(x-1.8,y-.5,3.6,1);
         }
       } else if(tab===2){
-        weaponPortrait(c,id,tick,still);
+        weaponPortrait(c,id,tick,still,active.weaponTint??colors[active.color]);
       } else if(tab===5){
         c.translate(0,15);
-        c.drawImage(cycle(tick),-36,-34);
+        c.drawImage(cycle(tick),-36,-34,72,72);
       } else if(tab===4){
-        c.scale(1.18,1.18);c.translate(-32,-31);drawPet(c,id,still?0:tick);
+        const img=hd["pet"+id];
+        if(partner?.naturalWidth){
+          c.save();
+          c.imageSmoothingEnabled=true;
+          c.translate(-38,-37);
+          c.scale(76/544,76/544);
+          paintPartner(c,partner,id,still?0:Math.floor(tick*.21)%16);
+          c.restore();
+        }else if(img){
+          const n=still?0:Math.max(0,Math.floor(tick/3)%22-6);
+          c.imageSmoothingEnabled=true;
+          c.drawImage(img,n%4*384,Math.floor(n/4)*384,384,384,-38,-37,76,76);
+        }else{c.scale(1.18,1.18);c.translate(-32,-31);drawPet(c,id,still?0:tick)}
       } else {
         const attack=tab===3;
         const action=attack && phase>=.22 && phase<.8;
         const f=action?strike:attack && phase<.22?windup:cycle(tick);
         const tip=tips.get(f)!;
-        const tint=tab===3?skillColor(skill,fighter.color):colors[fighter.color];
+        const tint=tab===3?skillColor(skill,fighter.color):fighter.weaponTint??colors[fighter.color];
         c.save();
         if(tab===1){
           c.translate(0,9);
-          c.scale(1.24,1.24);
-          rankArt(c,id,tick/30,Math.min(1,tick/18));
+          c.scale(1.12,1.12);
+          rankArt(c,id,tick/30,Math.min(1,tick/18),hd);
         }
         if(attack)c.translate(-56+(action?12:0),0);
         c.scale(attack?1.2:1,attack?1.2:1);
-        c.drawImage(f,-36,-34);
+        c.drawImage(f,-36,-34,72,72);
         c.translate(tip.x-36,tip.y-34);
         aura(c,tint,tick,action,fighter.weapon);
-        if(attack && phase<.32)skillFx(c,fighter.weapon,id,tint,phase/.32,false,still,skill.accent);
+        if(attack && phase<.32)skillFx(c,fighter.weapon,id,tint,phase/.32,false,still,skill.accent,skill.delivery,hd.skills);
         if(attack && phase>=.28 && phase<.8){
-          const p=(phase-.28)/.52;
+          const p=still?.54:(phase-.28)/.52;
           const melee=isMelee(fighter.weapon);
           const travel=melee ? 9*p : 102*Math.min(1,p*2.4);
           const trail=melee ? travel : Math.min(28,travel);
           c.save();
-          c.globalAlpha=1-p;
+          c.globalAlpha=Math.min(1,(1-p)*4);
           c.fillStyle=tint;c.fillRect(travel-trail-2,-2,trail+4,4);
           c.fillStyle="#ffffff";c.fillRect(travel-trail,-.5,trail+1,1);
           c.restore();
           c.translate(travel,0);
           c.scale(.72,.72);
-          skillFx(c,fighter.weapon,id,tint,p,true,still,skill.accent);
+          skillFx(c,fighter.weapon,id,tint,p,true,still,skill.accent,skill.delivery,hd.skills);
         }
         c.restore();
       }
@@ -117,7 +153,7 @@ export function Showcase({active,scene,initial}) {
     function restart(){cancelAnimationFrame(raf);draw(performance.now())}
     restart();
     reduce.addEventListener("change",restart);
-    return ()=>{cancelAnimationFrame(raf);reduce.removeEventListener("change",restart)};
+    return ()=>{closed=true;observer.disconnect();cancelAnimationFrame(raf);reduce.removeEventListener("change",restart)};
   },[tab,id,run,fighter,skill,medal]);
   return <div className="showcase">
     <h2>{tr("特效预览")}</h2>

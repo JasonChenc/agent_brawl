@@ -12,3 +12,6 @@ dist
 .npmrc
 *.log
 *.png
+!public/muses/*.png
+!public/shared/*.png
+!public/shared/hd/*.png

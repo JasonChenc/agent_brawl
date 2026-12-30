@@ -3,6 +3,7 @@ import "./medal.css";
 
 // Eleven-pixel emblems. Each row is a bit mask, left to right.
 const symbols:Record<string,number[]>={
+ museVictories:[32,48,112,508,2047,1022,508,216,396,518,0],
  wins:[0x1fc,0x777,0x555,0x555,0x3fe,0xf8,0x70,0x20,0x70,0x1fc,0],
  games:[0x401,0x603,0x306,0x18c,0xd8,0x70,0x2da,0x18c,0x306,0x492,0x401],
  blocks:[0x20,0xf8,0x3fe,0x322,0x322,0x322,0x1a4,0xd8,0x70,0x20,0],
@@ -72,10 +73,20 @@ const frames = [BronzeShield, SilverWings, GoldCrown];
 const highlights = ["#ffe2b5", "#efffff", "#fff5a6"];
 
 export function PixelMedal({stat,tier}:{stat:string,tier:number}) {
+  const idx=stat==="museVictories"?-1:Object.keys(symbols).filter(k=>k!=="museVictories").indexOf(stat);
+  if(idx>=0 && tier>=0 && tier<=2)return <svg className="pixel-medal" width="26" height="26" viewBox={`${idx%5*64} ${Math.floor(idx/5)*64} 64 64`} aria-hidden="true">
+    <image className="pm-rim" href={`/shared/hd/badge${tier+1}.png`} width="320" height="320"/>
+  </svg>;
   const Frame = frames[tier];
   return <svg className="pixel-medal" width="26" height="26" viewBox="0 0 25 25"
     shapeRendering="crispEdges" aria-hidden="true">
     <Frame/>
+    <g fill={highlights[tier]}>
+      {tier===0 ? <path d="M4 8h2v2H4zM19 8h2v2h-2zM10 3h5v1h-5z"/> :
+       tier===1 ? <path d="M0 6h5v2H2V7H0zM20 6h5v1h-2v1h-3zM2 10h4v1H2zM19 10h4v1h-4z"/> :
+       <path d="M1 13h2v3h2v2h2v2H4v-2H2v-2H1zM24 13h-2v3h-2v2h-2v2h3v-2h2v-2h1z"/>}
+    </g>
+    <path fill="#180f28" d={paths[stat]} transform={tier===2?"translate(0 1)":undefined}/>
     <path fill={highlights[tier]} d={paths[stat]} transform={tier === 2 ? undefined : "translate(0 -1)"}/>
     {Array.from({length:tier+1}, (_,i) => (
       <g key={i} transform={`translate(${12-tier*3+i*6} ${tier === 2 ? 20 : 19})`}>

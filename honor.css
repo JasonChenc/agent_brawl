@@ -36,3 +36,5 @@
 .titlePicker select {position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
 .titlePicker:has(select:disabled) {opacity:.65}
 .titlePicker:has(select:disabled):after {content:"◇"}
+
+.hud .namedFighter b.museName{max-width:100%;white-space:nowrap;font-size:clamp(10px,1.55vw,16px)}
