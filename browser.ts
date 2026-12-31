@@ -12,6 +12,9 @@ try {
   localized.setDefaultTimeout(5000);
   await localized.goto(base);
   await localized.getByText("Play now", { exact: true }).waitFor();
+  await localized.locator(".patchLink").click();
+  assert.doesNotMatch(await localized.locator(".patchNotes").textContent(),/\p{Script=Han}/u);
+  await localized.getByRole("button",{name:"Close",exact:true}).click();
   for (const tab of await localized.locator(".links button").all()) {
     await tab.click();
     assert.doesNotMatch(await localized.locator("main").innerText(), /\p{Script=Han}/u);
@@ -118,6 +121,7 @@ try {
     await p.locator(".guardModes button").nth(2).click();
     await p.locator(".treeTabs button").nth(1).click();
     const form = p.getByLabel("技能 2 攻击方式");
+    assert.equal(await form.locator("option").count(),22);
     await form.selectOption("pulse");
     const melee = (await form.locator("option").first().innerText()).includes(
       "快斩",
@@ -203,7 +207,9 @@ try {
     await p.getByRole("button", { name: "确认发布", exact: true }).waitFor();
     console.log("Preview ms", Date.now() - start);
     assert(Date.now() - start < 2000);
-    await p.locator(".look").waitFor();
+    await p.locator(".atelierTools").waitFor();
+    assert.equal(await p.locator(".atelierStage,.review .look").count(),0);
+    await p.getByLabel("武器简称").waitFor();
     assert.equal(await p.locator(".review input[type=checkbox]").count(), 0);
     assert.equal(await p.locator(".revision").count(),0)
     if(name==="one"){

@@ -12,6 +12,12 @@ assert.deepEqual(koSamples, koSamples.map((_, seed) => knockoutIndex(seed)));
 assert.deepEqual(new Set(koSamples), new Set(knockoutStyles.keys()));
 import { codeMail, dictionaries, languageOf, translate } from "./locale";
 assert.deepEqual(Object.keys(dictionaries.en).sort(), Object.keys(dictionaries["zh-TW"]).sort());
+for(const line of readFileSync("CHANGELOG.md","utf8").split(/\r?\n/)){
+  if(!/^(## |- )/.test(line) || !/\p{Script=Han}/u.test(line))continue;
+  const key=line.slice(2).trim();
+  for(const lang of ["en","zh-TW"])assert(Object.hasOwn(dictionaries[lang],key),lang+" "+key);
+  assert.doesNotMatch(translate(key,"en"),/\p{Script=Han}/u);
+}
 assert.equal(languageOf("zh-Hant-HK"), "zh-TW");
 assert.equal(languageOf("zh-Hans"), "zh-CN");
 assert.equal(languageOf("ja,en-US;q=0.9,zh;q=0.5"), "en");

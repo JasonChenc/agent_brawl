@@ -134,13 +134,13 @@ export function AtlasStudio({ preview, original, d, api, refresh, lock, download
         {tr("角色画室 · 剩余")} {status.remaining} / 10
       </h3>
       <small>
-        {d.redraw ? "重新绘制人物动作、普攻和三招特效。配点、武器类型、射程和技能设定保持不变。每次成功消耗 1 次。" : tr(
+        {d.redraw ? tr("重新绘制人物动作、普攻和三招特效。配点、武器类型、射程和技能设定保持不变。每次成功消耗 1 次。") : tr(
           "人物直接持武器。远程普攻使用一技能前两帧，缩小至 50%，近战只播放动作。每次重绘成功消耗 1 次。",
         )}
       </small>
       {status.failure && !status.busy && <p role="alert">{status.failure.cell
-        ? "Agent 已报告第 "+status.failure.cell+" 格素材错误，已撤销本次生成并退回 1 次。"
-        : status.failure.reason==="grid" ? "图集排版或透明背景有误，未扣次数。" : "生成失败，未扣次数。"}请重新生成一次。</p>}
+        ? tr("Agent 已报告第 {cell} 格素材错误，已撤销本次生成并退回 1 次。").replace("{cell}",String(status.failure.cell))
+        : tr(status.failure.reason==="grid" ? "图集排版或透明背景有误，未扣次数。" : "生成失败，未扣次数。")} {tr("请重新生成一次。")}</p>}
       <div className="atelierGrid">
         {playerImage(d.config) && (
           <div className="atelierStage">
@@ -154,11 +154,12 @@ export function AtlasStudio({ preview, original, d, api, refresh, lock, download
         )}
         <div className="atelierTools">
       {status.reviewable && atlas && <div>
-        <small>若发现错格、缺图或动作被切断，可交给 Agent 检查。确认错误后将撤销本次生成并退回次数。</small>
-        <AgentLaunch key={atlas} label="检查图集" copyLabel="复制检查指令" disabled={status.busy} prompt={async()=>{
+        <small>{tr("若发现错格、缺图或动作被切断，可交给 Agent 检查。确认错误后将撤销本次生成并退回次数。")}</small>
+        <AgentLaunch key={atlas} label={tr("检查图集")} copyLabel={tr("复制检查指令")} disabled={status.busy} prompt={async()=>{
           const {code}=await api("drafts/"+d.id+"/art-review",{atlas});
           watch(Date.now()+900000);
-          return "请在 15 分钟内 GET "+location.origin+"/api/v1/art-review，使用 Authorization: Bearer "+code+"。仅访问同源素材，按返回说明检查实际图像。仅确定客观错误时 POST 错格退回本次生成，提醒玩家重新生成。正常或不能读图请勿提交。不得发布、生成或分享授权码。";
+          return tr("请在 15 分钟内 GET {url}，使用 Authorization: Bearer {code}。仅访问同源素材，按返回说明检查实际图像。仅确定客观错误时 POST 错格退回本次生成，提醒玩家重新生成。正常或不能读图请勿提交。不得发布、生成或分享授权码。")
+            .replace("{url}",location.origin+"/api/v1/art-review").replace("{code}",code);
         }}/>
       </div>}
       {atlas && (
@@ -193,7 +194,7 @@ export function AtlasStudio({ preview, original, d, api, refresh, lock, download
           }}
         >
           {d.redraw && <small>{[d.config.weaponName,...d.config.skills.map(s=>s.name)].filter(Boolean).join(" · ")}</small>}
-          {d.config.atlas && !playerImage(d.config) && <small>旧版角色请全部重绘后再发布。</small>}
+          {d.config.atlas && !playerImage(d.config) && <small>{tr("旧版角色请全部重绘后再发布。")}</small>}
           {!d.redraw && playerImage(d.config) && (
             <select value={target} onChange={(e) => choose(e.target.value)}>
               {[
@@ -228,14 +229,14 @@ export function AtlasStudio({ preview, original, d, api, refresh, lock, download
             value={weapon}
             onChange={(e) => equip(e.target.value)}
           /></>}
-          <strong>上传参考图（可选）</strong>
+          <strong>{tr("上传参考图（可选）")}</strong>
           <small>
             {tr(
               "PNG、JPEG 或 WebP，最大 2 MB · 推荐正侧背三视图，生成时发送给 Token Link。请勿上传敏感信息。",
             )}
           </small>
           <input
-            type="file" aria-label="上传参考图" disabled={reading}
+            type="file" aria-label={tr("上传参考图")} disabled={reading}
             style={{ maxWidth: "100%" }}
             accept="image/png,image/jpeg,image/webp"
             onChange={(e) => {
@@ -244,7 +245,7 @@ export function AtlasStudio({ preview, original, d, api, refresh, lock, download
               say("");
               if (!file) return;
               e.target.value = "";
-              if (!["image/png","image/jpeg","image/webp"].includes(file.type) || !file.size) return say("请选择有效的 PNG、JPEG 或 WebP 图片");
+              if (!["image/png","image/jpeg","image/webp"].includes(file.type) || !file.size) return say(tr("请选择有效的 PNG、JPEG 或 WebP 图片"));
               if (file.size > 2097152) {
                 say(tr("请上传 2 MB 以内的图片"));
                 return;
@@ -252,16 +253,16 @@ export function AtlasStudio({ preview, original, d, api, refresh, lock, download
               const reader = new FileReader();
               setReading(true);
               reader.onload = () => upload(String(reader.result));
-              reader.onerror = () => say("读取参考图失败，请重新选择");
+              reader.onerror = () => say(tr("读取参考图失败，请重新选择"));
               reader.onloadend = () => setReading(false);
               reader.readAsDataURL(file);
             }}
           />
           {ref && <div style={{display:"flex",alignItems:"center",gap:12}}>
-            <img src={ref} alt="参考图预览" width={88} height={88} style={{objectFit:"contain"}} onError={()=>{upload("");say("参考图无法显示，请重新选择")}}/>
-            <button type="button" onClick={()=>{upload("");say("")}}>移除参考图</button>
+            <img src={ref} alt={tr("参考图预览")} width={88} height={88} style={{objectFit:"contain"}} onError={()=>{upload("");say(tr("参考图无法显示，请重新选择"))}}/>
+            <button type="button" onClick={()=>{upload("");say("")}}>{tr("移除参考图")}</button>
           </div>}
-          {status.enabled === false && <small role="status">生图服务暂未启用，可编辑提示词和选择参考图，暂时无法生成。离开页面后输入不会保存。</small>}
+          {status.enabled === false && <small role="status">{tr("生图服务暂未启用，可编辑提示词和选择参考图，暂时无法生成。离开页面后输入不会保存。")}</small>}
           <button disabled={reading || !status.enabled || !status.remaining} onClick={generate}>
             {status.busy
               ? tr("正在生成，可稍后返回工作室…")
@@ -281,7 +282,7 @@ export function AtlasStudio({ preview, original, d, api, refresh, lock, download
         <small>{tr("图集未加载，请刷新后查看预览。")}</small>
       )}
       <small role="status">
-        {error ||
+        {tr(error) ||
           (!status.busy && !status.failure && status.failed
             ? tr("生成失败，未扣次数。请检查描述或参考图。")
             : "")}

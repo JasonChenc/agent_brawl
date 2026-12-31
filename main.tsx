@@ -618,7 +618,7 @@ function Avatar({ f, size = 70, owner = null }) {
     />
   );
 }
-function weaponLabel(f){if(f.weaponTitle)return f.weaponTitle;if(f.weaponName||f.atlas)return shortWeapon(f.weaponName)||tr("专属武器");return museOf(f)?.weapon??weapons[f.weapon]}
+function weaponLabel(f){if(f.weaponTitle)return f.weaponTitle;if(f.weaponName||f.atlas){const label=shortWeapon(f.weaponName);return label===f.weaponName?label:tr(label||"专属武器");}return museOf(f)?.weapon??weapons[f.weapon]}
 function fighterName(f, id?: string) {
   const muse=museOf(f);
   if(muse)return tr(muse.name);
@@ -1221,7 +1221,7 @@ function SkillTree({ spec,setSpec,f, base, selected, setSelected, original, chan
               {tr(skillLabels[j])} · {v.name}
             </b>
             <span>
-              {v.description} ·{" "}
+              {tr(forms[v.delivery]?.[0] ?? v.description)} ·{" "}
               {tr(selected[j] ? "✓ " + effects[selected[j]][0] : "待选择")}
             </span>
           </button>
@@ -1307,7 +1307,7 @@ function SkillTree({ spec,setSpec,f, base, selected, setSelected, original, chan
             {s.reach} → {current.reach}　{tr(effects[active][1])}
           </span>
         ) : (
-          "点选一个效果获得该路线的加成，发布前可自由更换。"
+          tr("点选一个效果获得该路线的加成，发布前可自由更换。")
         )}
         {active && selected.includes("") && (
           <button onClick={() => tab(selected.indexOf(""))}>
@@ -1461,7 +1461,7 @@ function Review({ d, refresh, copy, original }) {
                 <b style={{ color: skillColor(s,f.color) }}>
                   {tr(skillLabels[i])} · {s.name}
                 </b>
-                　{s.description}
+                　{tr(s.description)}
                 {tr("　伤害 ")}
                 {s.damage}
                 {tr("　射程 ")}
@@ -1999,7 +1999,7 @@ function Detail({ lab, initialTab = "概览", f, item, refresh, edit, sync, wing
                   </button>
                   {tab === "技能" && (
                     <p>
-                      {item?.v ? s.description : tr(s.description)}
+                      {tr(s.description)}
                       {tr(" · 射程 ")}
                       {s.reach}
                     </p>
@@ -3483,7 +3483,7 @@ function App() {
                 <h2>{tr("更新日志")}</h2>
                 {releases.map(({ heading, notes }, index) => (
                   <details key={heading} open={index === 0}>
-                    <summary>{heading}</summary>
+                    <summary>{tr(heading)}</summary>
                     <ul>{notes.map(note => <li key={note}>{tr(note)}</li>)}</ul>
                   </details>
                 ))}
