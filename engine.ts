@@ -35,7 +35,17 @@ export const baseDelivery = {
   fan: 6,
   pulse: 5,
 };
-export const isMelee = (weapon: number) => [0, 2, 5].includes(weapon);
+// A basic attack describes how the player fights. Weapon IDs select art only.
+export const basicModes = {
+  close: {name:"贴身打击", reach:110, contact:true},
+  reach: {name:"延伸打击", reach:170, contact:true},
+  cast: {name:"中程投射", reach:260, contact:false},
+  shot: {name:"远程发射", reach:350, contact:false},
+} as const;
+export type BasicMode = keyof typeof basicModes;
+export function basicMode(f:{basicMode?:string}) {
+  return basicModes[f.basicMode as BasicMode]??basicModes.cast;
+}
 export const meleeForms = {
   bolt: ["快斩", "快速斩击身前，适合衔接普攻"],
   blast: ["重劈", "举起武器下劈，命中时必须贴近目标"],
@@ -52,11 +62,12 @@ export const extraEffects = {
 };
 export const catalog = {
   attacks,
-  basicPower: [1.18, 1.0, 1.41, 0.72, 0.75, 1.47],
-  basicTempo: [1, 1.06, 1.26, 0.92, 1.1, 0.76],
-  basicWindup: [6, 7, 10, 5, 8, 4],
-  basicRecovery: [9, 9, 12, 8, 10, 6],
-  basicReach: [110, 380, 118, 305, 355, 100],
+  // Appearance never enters the player's combat profile.
+  basicPower: 1,
+  basicTempo: 1,
+  basicWindup: 6,
+  basicRecovery: 9,
+  basicModes,
   delivery: {
     ...Object.fromEntries(Object.entries(attacks).map(([k, v]) => [k, v.cost])),
     ...baseDelivery,
@@ -80,15 +91,6 @@ export const catalog = {
     mark: 5,
   },
 
-  meleeForms,
-  meleeReach: {
-    bolt: [120, 140, 155],
-    blast: [128, 148, 165],
-    dash: [260, 320, 380],
-    beam: [150, 175, 195],
-    fan: [132, 155, 175],
-    pulse: [124, 145, 165],
-  },
   skillReach: {
     dash: [260, 320, 380],
     pulse: [150, 190, 230],
@@ -133,7 +135,8 @@ export const parts = [
   "weapon",
   "fx",
 ];
-const point = arr(num(215), 2);
+export const artLimits = { grids: [72,144,216,384], maxLayers: 40, maxCommands: 1500, maxColors: 64 };
+const point = arr(num(383), 2);
 const ink = { type: "string", pattern: "^#[0-9a-fA-F]{6}$", maxLength: 7 };
 const command = (op: string, fields: any) =>
   obj({ op: { const: op }, color: ink, ...fields });
@@ -145,27 +148,29 @@ export const artSchema = obj({
         {
           oneOf: [
             command("pixel", { at: point }),
-            command("rect", { at: point, size: arr(num(216, 1), 2) }),
+            command("rect", { at: point, size: arr(num(384, 1), 2) }),
             command("line", { from: point, to: point }),
+            command("curve", { from: point, control: point, to: point, width: num(12,1) }),
+            command("facet", { points: arr(point,16,3), shadow: ink, shine: ink, material: {enum:["metal","cloth","glass","hair"]} }),
             command("polygon", { points: arr(point, 16, 3) }),
-            command("circle", { at: point, radius: num(54, 1) }),
+            command("circle", { at: point, radius: num(96, 1) }),
           ],
         },
-        500,
+        artLimits.maxCommands,
         1,
       ),
-    }, { grid: { enum: [72,144,216] } }),
-    20,
+    }, { grid: { enum: artLimits.grids } }),
+    artLimits.maxLayers,
     1,
   ),
 });
 function checkArt(art: any) {
   const commands = art.layers.flatMap((l) => l.commands);
   if (
-    commands.length > 500 ||
-    new Set(commands.map((c) => c.color.toLowerCase())).size > 32
+    commands.length > artLimits.maxCommands ||
+    new Set(commands.flatMap(c => [c.color,c.shadow,c.shine].filter(Boolean).map(v=>v.toLowerCase()))).size > artLimits.maxColors
   )
-    throw Error("外观最多 500 条指令、32 色");
+    throw Error("外观最多 1500 条指令、64 色");
   let area = 0;
   for (const layer of art.layers) for (const c of layer.commands) {
     const side=layer.grid ?? 72;
@@ -177,7 +182,7 @@ function checkArt(art: any) {
     const pts =
       c.points ??
       (c.from
-        ? [c.from, c.to]
+        ? (c.control ? [c.from,c.control,c.to] : [c.from,c.to])
         : [
             [x - r, y - r],
             [x + w + r - 1, y + h + r - 1],
@@ -185,7 +190,9 @@ function checkArt(art: any) {
     const span = (i) =>
       Math.max(...pts.map((p) => p[i])) - Math.min(...pts.map((p) => p[i])) + 1;
     if (pts.some(([u,v])=>u>=side || v>=side)) throw Error("坐标超出图层");
-    area += span(0) * span(1) * (72/side)**2;
+    const pad = Math.floor((c.width ?? 1)/2);
+    if (pad && pts.some(([u,v])=>Math.min(u,v)<pad || Math.max(u,v)+pad>=side)) throw Error("曲线超出图层");
+    area += (span(0)+2*pad) * (span(1)+2*pad) * (72/side)**2;
   }
   if (area > 60000)
     throw Error("外观过密，请减少大面积覆盖（包围盒总面积上限 60000）");
@@ -237,6 +244,11 @@ export const schema = obj(
     guardStyle: { enum: Object.keys(guardStyles) },
     art: artSchema,
     weaponTint: hexTint,
+    calibration:arr(obj({frame:num(48)},{source:num(48),crop:arr(num(320),4),offset:arr(num(120,-120),2),scale:num(160,50),grip:arr(num(60,-60),2),angle:num(360,-360),weaponScale:num(180,40)}),49,1),
+    atlas:{type:"string",pattern:"^[a-f0-9-]{36}$"},
+    weaponName:{type:"string",maxLength:80},
+    appearance:{type:"string",maxLength:380},
+    basicMode: {enum:Object.keys(basicModes)},
     polished: { type: "boolean" },
     armor: num(2),
     back: num(2),
@@ -268,10 +280,10 @@ export function compile(c: any) {
   const synergy =
     (Math.min(1, Math.max(0, (a + b - 45) / 35)) * Math.min(a, b)) / 40;
   const shotScale =
-    (1 + (Math.max(0, b - 40) / 40) * [0, 0.06, 0, 0.59, 0.9, 0][c.weapon]) *
-    (1 - synergy * [0.21, 0.26, 0.26, 0, 0, 0.24][c.weapon]);
+    (1 + (Math.max(0, b - 40) / 40) * 0.26) *
+    (1 - synergy * 0.16);
   const chargeTicks =
-    h >= 40 ? Math.round(210 - (h - 40) * (isMelee(c.weapon) ? 1.8 : 3.15)) : 0;
+    h >= 40 ? Math.round(210 - (h - 40) * 2.5) : 0;
   const passives = [
     a >= 65 ? "破甲 · 第 2 秒起普攻额外削减 1 格架势，间隔 5 秒" : "",
     b >= 40
@@ -279,7 +291,7 @@ export function compile(c: any) {
         Math.round((1 - haste) * 100) +
         "%" +
         (shotScale > 1
-          ? "，远程普攻增伤 " + Math.round((shotScale - 1) * 100) + "%"
+          ? "，普攻增伤 " + Math.round((shotScale - 1) * 100) + "%"
           : "")
       : "",
     shotScale < 1
@@ -320,9 +332,7 @@ export function compile(c: any) {
       damage: 32 + 15 * s.power,
       reach: shapes[s.delivery]?.reach
         ? shapes[s.delivery].reach + 30 * s.range
-        : isMelee(c.weapon) && meleeForms[s.delivery]
-          ? catalog.meleeReach[s.delivery][s.range]
-          : catalog.skillReach[
+        : catalog.skillReach[
               s.delivery === "pulse"
                 ? "pulse"
                 : s.delivery === "dash"
@@ -331,7 +341,7 @@ export function compile(c: any) {
             ][s.range],
       cd: Math.ceil(cooldowns[i] * 30 * haste) / 30,
       description:
-        ((isMelee(c.weapon) && meleeForms[s.delivery]?.[0]) ||
+        (
           (
             {
               ...Object.fromEntries(
@@ -369,10 +379,10 @@ export function compile(c: any) {
     };
   });
   return {
-    basicReach: catalog.basicReach[c.weapon],
-    tempo: catalog.basicTempo[c.weapon],
-    windup: catalog.basicWindup[c.weapon],
-    recovery: catalog.basicRecovery[c.weapon],
+    basicReach: basicMode(c).reach,
+    tempo: catalog.basicTempo,
+    windup: catalog.basicWindup,
+    recovery: catalog.basicRecovery,
     chance,
     multiplier,
     atk,
@@ -484,13 +494,14 @@ export const presets = ["霜刃", "赤鬼", "星巫", "铜芯", "青苔", "月�
     guardStyle: [
       "counter",
       "aggressive",
-      "balanced",
-      "balanced",
       "agile",
+      "balanced",
+      "balanced",
       "agile",
     ][i],
     head: i,
     weapon: [0, 2, 1, 3, 4, 5][i],
+    basicMode: ["close","reach","shot","cast","shot","close"][i],
     color: i,
     armor: [0, 0, 1, 2, 1, 2][i],
     boots: i % 3,
@@ -540,14 +551,14 @@ export const presets = ["霜刃", "赤鬼", "星巫", "铜芯", "青苔", "月�
           ["heavy", "mark", "slow"],
         ][i][j],
         range: 1,
-        power: [i < 2 ? 3 : 2, 3, [7, 8, 5, 6, 3, 6][i]][j],
+        power: [i < 2 ? 3 : 2, 3, [7, 8, 5, 6, 2, 7][i]][j],
       })),
     rules: [
       ["dodge", "R", "attack", "Q", "W"],
       ["dodge", "W", "R", "Q", "attack"],
       ["dodge", "R", "W", "Q", "attack"],
-      ["dodge", "Q", "R", "attack", "W"],
-      ["dodge", "R", "attack", "Q", "W"],
+      ["dodge", "W", "Q", "R", "attack"],
+      ["dodge", "Q", "R", "W", "attack"],
       ["dodge", "Q", "attack", "R", "W"],
     ][i].map((action, j) => ({
       action,
@@ -606,7 +617,7 @@ export function equip(f: any, id = 0, mix?: string[]) {
   if (!id && !mix) return f;
   const entries = mix
     ? mix.map((k, i) => [
-        isMelee(f.weapon) ? meleeForms[k][0] : names[k],
+        names[k],
         k,
         ["slow", "mark", "heavy"][i],
       ])
@@ -716,9 +727,10 @@ export function simulate(
     phaseUntil:0,castCount:0,lastForm:"",prevX:0,prevY:0,
     x: 540 + ((i ? 1 : -1) * arenas[map].gap) / 2,
     y: 260,
-    spec:c.spec==null?-1:c.weapon*3+c.spec,
-    chain:0,lastStrike:-100,basicHits:0,ward:0,wardEnd:0,wardReady:0,
-    armorEnd:0,armorLoss:0,controlEnd:0,parryEnd:0,
+    spec:c.spec??-1,
+    contactBasic:museOf(c)?museProfiles[museOf(c)!.index].melee:basicMode(c).contact,
+    lastStrike:-100,ward:0,wardEnd:0,wardReady:0,
+    armorEnd:0,armorLoss:0,controlEnd:0,
     dots:new Map<string,{next:number,end:number,step:number,value:number,j:number}>(),
     hp: 1500,
     ready: [0, 0, 30, 0, 0],
@@ -951,7 +963,7 @@ export function simulate(
             when: "always",
             action:
               !punish &&
-              p.basicReach > 200 &&
+              (p.muse>=0 ? p.basicReach > 200 : style==="agile") &&
               Math.hypot(dx, dy * 0.72) < p.basicReach * (p.muse>=0 ? .73 : .78)
                 ? "kite"
                 : "chase",
@@ -992,7 +1004,7 @@ export function simulate(
           if (a === "kite") {
             const v =
               p.speed *
-              ((p.muse>=0 ? p.muse===3||p.muse===6 : input[i].weapon===4) && r < 185 ? 0.1 : 0.06) *
+              ((p.muse>=0 ? p.muse===3||p.muse===6 : style==="agile") && r < 185 ? 0.1 : 0.06) *
               (p.slow > t ? 0.75 : 1);
             const flank = p.y < top + 55 ? 1 : p.y > 465 - top ? -1 : p.dir;
             steer(-x * v, (-y + 0.48 * flank) * v);
@@ -1029,7 +1041,7 @@ export function simulate(
                     p.atk *
                     0.42 *
                     p.tempo *
-                    (museProfiles[p.muse]?.basicPower??catalog.basicPower[input[i].weapon]),
+                    (museProfiles[p.muse]?.basicPower??catalog.basicPower),
                   reach: p.basicReach,
                   cd: p.tempo / p.rate,
                   delivery: "bolt",
@@ -1038,7 +1050,7 @@ export function simulate(
               : {...p.skills[j]};
           const contact =
             j !== 3 &&
-            (museProfiles[p.muse]?.melee??isMelee(input[i].weapon)) &&
+            museProfiles[p.muse]?.melee &&
             Object.hasOwn(meleeForms, s.delivery);
           if (
             contact &&
@@ -1117,7 +1129,7 @@ export function simulate(
                             ? 11
                             : j === 3
                               ? (riposte ? 3 : p.windup) +
-                                (p.basicReach < 120 ? 0 : Math.floor(r / 60))
+                                (p.contactBasic ? 0 : Math.floor(r / 60))
                               : Math.ceil(r / 26)));
           if (j === 3) s.damage *= p.shotScale * 0.9;
           const shot = {
@@ -1208,7 +1220,7 @@ export function simulate(
       } else {
         if (s.end !== t) continue;
         landed = covers(s, o);
-        if (s.j === 3 && s.reach < 120)
+        if (s.j === 3 && source.contactBasic)
           landed =
             landed &&
             Math.hypot(o.x - source.x, (o.y - source.y) * 0.72) <= s.reach + 10;
@@ -1253,12 +1265,7 @@ export function simulate(
       const combo=first?links.find(([key,next])=>next===s.effect&&(
         key==="mark"?o.marked>t:key==="slow"?o.slow>t:key==="shield"?source.ward>0:o.dots.has(key)
       )):undefined;
-      const bonus = sp===0&&dist>90?1.08:sp===1&&source.parryEnd>t?1.12:
-        sp===2&&t-source.lastStrike<45?1+source.chain*.03:
-        sp===3&&(o.slow>t||o.root>t)?1.12:sp===8&&source.hp<600?1.12:
-        sp===10&&s.j===3&&source.basicHits%3===2?1.18:sp===12&&dist>240?1.1:
-        sp===14&&o.hp<600?1.12:sp===15&&t-source.lastStrike>=60?1.18:1;
-      const defense=Math.max(0,o.def-(o.armorEnd>t?o.armorLoss:0)-(sp===9&&s.j===3?6:0));
+      const defense=Math.max(0,o.def-(o.armorEnd>t?o.armorLoss:0));
       const burn=combo?.[0]==="burn"?o.dots.get("burn"):null;
       const ignite=burn?burn.value*(1+Math.floor((burn.end-burn.next)/burn.step)):0;
       let factor=1;
@@ -1290,7 +1297,7 @@ export function simulate(
             (boost ? (source.mastery === 2 ? 2.2 : 1.6) : 1) *
             (crit ? source.multiplier : 1) *
             (0.92 + rng() * 0.16) *
-            (1 - defense / 100)*(1+clamp((t-750)/1500,0,.5))*bonus*(combo?.[0]==="bleed"?1.15:1)+ignite,
+            (1 - defense / 100)*(1+clamp((t-750)/1500,0,.5))*(combo?.[0]==="bleed"?1.15:1)+ignite,
         ),
       );
       const absorbed=Math.min(o.ward,damage);
@@ -1315,28 +1322,23 @@ export function simulate(
           poison.end=Math.min(t+120,poison.end+30);
           emit("poison",s.i,{until:poison.end});
         }
-        if(s.j===3)source.basicHits++;
-        source.chain=t-source.lastStrike<45?Math.min(3,source.chain+1):1;
         source.lastStrike=t;
-        if(sp===4&&s.j<3)for(let k=0;k<3;k++)if(s.j!==k)source.ready[k]-=7;
-        if(sp===11&&s.j===3)source.ready[2]-=6;
-        if(sp===16&&crit)source.ready[0]-=12;
-        if(s.effect==="pierce"||(sp===6&&s.j<3)){
+        if(sp===1&&s.j<3)for(let k=0;k<3;k++)if(s.j!==k)source.ready[k]-=7;
+        if(s.effect==="pierce"){
           o.armorEnd=Math.max(o.armorEnd,t+(combo?.[0]==="mark"?120:60));
-          o.armorLoss=s.effect==="pierce"?8:5;
+          o.armorLoss=8;
           emit("pierce",s.i,{until:o.armorEnd});
         }
-        if(s.effect==="shield"||(sp===5&&s.j<3&&source.wardReady<=t)){
+        if(s.effect==="shield"||(sp===2&&s.j<3&&source.wardReady<=t)){
           source.ward=Math.max(source.ward,s.effect==="shield"?32:22);
           source.wardEnd=t+90;source.wardReady=t+120;
           emit("shield",s.i,{until:source.wardEnd});
         }
-        const heal=(s.effect==="drain"?Math.min(35,Math.round(damage*.25))+(combo?12:0):0)+(sp===17&&source.parryEnd>t?18:0);
+        const heal=(s.effect==="drain"?Math.min(35,Math.round(damage*.25))+(combo?12:0):0);
         if(heal&&source.hp>0){
           const value=Math.min(1500-source.hp,t>=1200?Math.round(heal*.5):heal);
           source.hp+=value;
           statusBenefits[s.i].healing += value;
-          if(sp===17)source.parryEnd=0;
           emit("heal",s.i,{value,x:source.x,y:source.y,until:t+18});
         }
         if(s.effect==="cleanse"){
@@ -1380,7 +1382,6 @@ export function simulate(
         ...(blocked ? { blocked: true } : {}),
       });
       if (blocked) {
-        o.parryEnd=t+31;
         defending.counterUntil = t + 31;
         defending.strong = perfect;
         defending.until = t + 1;
@@ -1402,7 +1403,7 @@ export function simulate(
         if (heavy && source.mastery === 0 && s.j === 3)
           source.procReady = t + 150;
         if (perfect) continue;
-        o.gauge += (heavy ? 2 : 1)+(first&&((sp===7&&s.j===2)||combo?.[0]==="slow")?1:0);
+        o.gauge += (heavy ? 2 : 1)+(first&&((sp===0&&s.j===2)||combo?.[0]==="slow")?1:0);
         if (blocked && t < o.immune)
           o.gauge = Math.min(posture.limit - 1, o.gauge);
         o.decay = t + posture.decayDelay;
@@ -1429,7 +1430,7 @@ export function simulate(
         o[s.effect] = until;
         emit(s.effect, s.i, { until });
       }
-      if (s.effect === "slow" || (sp===13&&s.j===2)) {
+      if (s.effect === "slow") {
         o.slow = t + 30;
         emit("slow", s.i, { until: o.slow });
       }
@@ -1500,7 +1501,7 @@ export function simulate(
     seed,
     map,
     ...(signal ? { signal } : {}),
-    version: 24,
+    version: 25,
     input,
     frames,
     events,

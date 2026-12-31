@@ -1,8 +1,7 @@
 import React, { useEffect, useRef } from "react";
 import { tr } from "./i18n";
-import { pets, seasons, seasonAt, weatherFor } from "./world";
-import { companion } from "./companion";
-import { basePets } from "./world";
+import { basePets, pets, seasons, seasonAt, weatherFor } from "./world";
+import { companion, idlePartnerSheet, paintPartner } from "./companion";
 import { muses } from "./muses";
 import { livingScene } from "./atmosphere";
 
@@ -16,7 +15,8 @@ function Motion({ make, w, h, label, sceneKey }) {
       last = -100;
     const calm = matchMedia("(prefers-reduced-motion: reduce)");
     function draw(now) {
-      if (!calm.matches) raf = requestAnimationFrame(draw);
+      raf = requestAnimationFrame(draw);
+      if (calm.matches) now *= .75;
       if (now - last < 40) return;
       last = now;
       ctx.clearRect(0, 0, w, h);
@@ -42,7 +42,7 @@ export function Climate({ map, season, setSeason }) {
     <div className="climate">
       <Motion
         sceneKey={map * 4 + current}
-        make={() => livingScene(map, current, 1)}
+        make={() => livingScene(map, current, 1, undefined, true)}
         w={1080}
         h={520}
         label={tr(seasons[current])}
@@ -69,9 +69,44 @@ export function Climate({ map, season, setSeason }) {
   );
 }
 export function PetPortrait({i}) {
-  const muse=muses[i-basePets.length];
-  const label=tr(pets[i].name);
-  if(muse)return <img src={muse.portrait} alt={label} decoding="async"/>;
-  return <Motion w={192} h={192} label={label} sceneKey={i}
-    make={()=>t=>companion(i,t)}/>;
+  const ref = useRef<HTMLCanvasElement>(null);
+  const label = tr(pets[i].name);
+  const muse = muses[i - basePets.length];
+  useEffect(() => {
+    const canvas = ref.current!;
+    const ctx = canvas.getContext("2d")!;
+    const sheet = muse ? idlePartnerSheet(i) : undefined;
+    const calm = matchMedia("(prefers-reduced-motion: reduce)");
+    let raf = 0, last = -1, disposed = false;
+    const draw = (now: number) => {
+      if (disposed) return;
+      raf = requestAnimationFrame(draw);
+      if (calm.matches) now *= .75;
+      const n = Math.floor(now * .0063) % 16;
+      if (n === last) return;
+      last = n;
+      ctx.clearRect(0, 0, 192, 192);
+      if (sheet?.naturalWidth) {
+        ctx.imageSmoothingEnabled = false;
+        ctx.save();
+        ctx.scale(192 / 544, 192 / 544);
+        paintPartner(ctx, sheet, i, n);
+        ctx.restore();
+      } else {
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(companion(i, now * .03), 0, 0, 192, 192);
+      }
+    };
+    const restart = () => { cancelAnimationFrame(raf); last = -1; draw(0); };
+    sheet?.addEventListener("load", restart);
+    restart();
+    calm.addEventListener("change", restart);
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(raf);
+      sheet?.removeEventListener("load", restart);
+      calm.removeEventListener("change", restart);
+    };
+  }, [i, muse]);
+  return <canvas width={192} height={192} ref={ref} aria-label={label} />;
 }

@@ -1,3 +1,5 @@
+import {AtlasStudio} from "./AtlasStudio";
+import {preloadAtlases,hasAtlas,atlasEffect} from "./atlasMotion";
 import {artReady} from "./sharedArt";
 import {atlas,museFrame} from "./museArt";
 import {museBots,combatStats} from "./engine";
@@ -10,7 +12,7 @@ import { Showcase } from "./Showcase";
 import { ShareCard } from "./ShareCard";
 import {statesAt,icons,stateIndex} from "./statusFx";
 import {specs,links,builds} from "./builds";
-import {skillFx} from "./skillFx";
+import {contactFlash} from "./skillFx";
 import logText from "./CHANGELOG.md?raw";
 const releases = logText.split(/^## /m).slice(1).map(block => {
   const [heading, ...lines] = block.trim().split(/\r?\n/);
@@ -21,22 +23,19 @@ import { tr, LanguagePicker, language } from "./i18n";
 import { regalia, tones, rankArt } from "./rankArt";
 import { schemeName } from "./controls";
 import { readableInput, labeledCounts } from "./analysis-data";
-import { livingScene } from "./atmosphere";
 import { arenas } from "./maps";
 import { Climate, PetPortrait } from "./Nature";
 import { seasons, pets, basePets, hasPartner } from "./world";
 import { companion,idlePartnerSheet,paintPartner } from "./companion";
 import { seasonAt } from "./world";
 
-const thumbnails = new Map<number, string>();
-function mapPreview(i:number,season=-1){
-  const current=season<0?seasonAt(Date.now()):season;
-  const key=i*4+current;
-  if(!thumbnails.has(key)){
-    const frame=livingScene(i,current,1)(0);
-    thumbnails.set(key,frame.toDataURL("image/webp",.94));
-  }
-  return thumbnails.get(key);
+// Static first frames from tools/render-map-previews.mjs. Only Climate animates the selected map.
+const previews = import.meta.glob<string>("./assets/maps/*.webp", {
+  eager: true, import: "default", query: "?url",
+});
+function mapPreview(i: number, season = -1, thumbnail = false) {
+  const current = season < 0 ? seasonAt(Date.now()) : season;
+  return previews[`./assets/maps/${i}-${current}${thumbnail ? "-thumb" : ""}.webp`];
 }
 import { skillLabels, actionLabel } from "./controls";
 import { Glory, Medal } from "./Glory";
@@ -45,9 +44,9 @@ import { plans, omens } from "./arena";
 import { unlock, getSound, setSound, silence } from "./sound";
 import { Tactics, RuleWarnings, conditions } from "./Tactics";
 import {
+  basicModes,
+  basicMode,
   guardStyles,
-  meleeForms,
-  isMelee,
   baseDelivery,
   paths,
   develop,
@@ -83,7 +82,6 @@ import {
 import { mount, sprite } from "./art";
 import { tips, aura, fighterCycle } from "./pixel";
 import {
-  basicNames,
   catalog,
   focuses,
   colors, skillColor,
@@ -96,6 +94,15 @@ import "./arena-ui.css";
 let token = "",
   localMode = false,
   signedIn = false;
+async function downloadOriginal(id:string){
+ const res=await fetch("/api/v1/originals/"+id,{headers:token?{Authorization:"Bearer "+token}:{}})
+ if(!res.ok)throw Error(tr("原图已过期或无法下载"))
+ const a=document.createElement("a")
+ a.href=URL.createObjectURL(await res.blob())
+ a.download="atlas-"+id+".png"
+ a.click()
+ setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+}
 async function api(p, b?: any) {
   const res = await fetch("/api/v1/" + p, {
     headers: {
@@ -107,6 +114,7 @@ async function api(p, b?: any) {
   });
   const data = await res.json();
   if (!res.ok) throw Error(data.error);
+  await preloadAtlases(data)
   return data;
 }
 let authOptions: any = {};
@@ -394,6 +402,7 @@ function idleTick(now:number){return Math.floor(now*.0225)%72}
 // Closed-eye crop on atlas frame 11, aligned to the standing pose.
 const homeBlink:Record<number,number[]> = {
   0:[80,80,40,18,89,79],
+  1:[89,66,46,15,99,66], // GPT shifts 22 units across the idle sequence.
   2:[75,54,35,12,72,53],
   5:[89,74,41,17,95,73],
   10:[77,67,49,20,88,67],
@@ -410,31 +419,48 @@ function IdleMuse({f,m}){
   effect(()=>{
     const canvas=ref.current!, ctx=canvas.getContext("2d")!;
     const still=matchMedia("(prefers-reduced-motion: reduce)");
+    const high = idlePartnerSheet(basePets.length + m.index)!;
     let timer=0, disposed=false;
     const paint=()=>{
       if(disposed || document.hidden)return;
-      const t=still.matches?0:idleTick(performance.now());
+      const t=idleTick(performance.now() * (still.matches ? .75 : 1));
       const tick=t<46?Math.floor(t*10/46):t<52?10+Math.floor((t-46)/2):13+Math.floor((t-52)*3/20);
       const blink=homeBlink[m.index];
-      const shift=homePoseShift[m.index]?.[homePose[tick]]??0;
-      const frame=museFrame(f,0,blink?0:tick,blink||shift?"body":"full");
+      const source = high.naturalWidth ? high : image;
+      const cell = source === high ? 544 : 192;
+      const scale = canvas.width / 192;
+      ctx.setTransform(scale,0,0,scale,0,0);
       ctx.clearRect(0,0,192,192);
-      ctx.drawImage(frame,shift,0);
-      if(blink || shift){
-        if(blink && tick===11){
-          const [sx,sy,w,h,x,y]=blink;
-          ctx.drawImage(image,11*192+sx,sy,w,h,x,y,w,h);
+      const pose = blink ? 0 : homePose[tick];
+      const shift = homePoseShift[m.index]?.[pose] ?? 0;
+      const frame = source === high ? pose : blink ? 0 : tick;
+      const columns = source === high ? 4 : 12;
+      ctx.drawImage(source,frame%columns*cell,Math.floor(frame/columns)*cell,cell,cell,shift,0,192,192);
+      if (blink && tick===11) {
+        const [sx,sy,w,h,x,y]=blink;
+        const ratio = cell / 192;
+        const column = source === high ? 3 : 11;
+        ctx.save();
+        ctx.beginPath();
+        for (const side of [.2,.8]) {
+          const cx=x+w*side;
+          ctx.moveTo(cx+w*.235,y+h*.52);
+          ctx.ellipse(cx,y+h*.52,w*.235,h*.5,0,0,Math.PI*2);
         }
-        ctx.drawImage(museFrame(f,0,tick,"weapon"),0,0);
+        ctx.clip();
+        ctx.drawImage(source,column*cell+sx*ratio,sy*ratio,w*ratio,h*ratio,x,y,w,h);
+        ctx.restore();
       }
+      ctx.drawImage(museFrame(f,0,tick,"weapon"),0,0);
       canvas.style.visibility="visible";
       (canvas.previousElementSibling as HTMLElement).style.visibility="hidden";
-      if(!still.matches)timer=window.setTimeout(paint,33);
+      timer=window.setTimeout(paint,still.matches ? 80 : 33);
     };
     const resume=()=>{window.clearTimeout(timer);paint()};
     const image=atlas(m);
     image.decode().then(()=>{
       if(disposed)return;
+      high.addEventListener("load",resume);
       still.addEventListener("change",resume);
       document.addEventListener("visibilitychange",resume);
       paint();
@@ -442,13 +468,14 @@ function IdleMuse({f,m}){
     return ()=>{
       disposed=true;
       window.clearTimeout(timer);
+      high.removeEventListener("load",resume);
       still.removeEventListener("change",resume);
       document.removeEventListener("visibilitychange",resume);
     };
   },[f,m]);
   return <div className="wingPortrait museIdle">
     <img src={m.portrait} alt={tr(m.name)}/>
-    <canvas ref={ref} width={192} height={192} aria-hidden="true"/>
+    <canvas ref={ref} width={544} height={544} aria-hidden="true"/>
   </div>;
 }
 function WingedAvatar(props:any){
@@ -483,8 +510,8 @@ function PlayerAvatar({ f, tier = -1, pet = -1 }) {
     let lastPose=-1;
     let id = 0, last = -1;
     function draw(now: number) {
-      if (reduced.matches) now = 0;
-      else id = requestAnimationFrame(draw);
+      id = requestAnimationFrame(draw);
+      if (reduced.matches) now *= .75;
       const tick = Math.floor(now * 0.03);
       if (tick === last) return;
       last = tick;
@@ -509,7 +536,7 @@ function PlayerAvatar({ f, tier = -1, pet = -1 }) {
         }
       }
       c.translate(28 + tip.x, 32 + tip.y);
-      aura(c, f.weaponTint ?? colors[f.color], now * 0.03, false, f.weapon);
+      if(!hasAtlas(f))aura(c, f.weaponTint ?? colors[f.color], now * 0.03, false, f.weapon);
     }
     function restart() {
       cancelAnimationFrame(id);
@@ -545,6 +572,7 @@ function Avatar({ f, size = 70, owner = null }) {
     />
   );
 }
+function weaponLabel(f){if(f.weaponName||f.atlas)return f.weaponName||tr("专属武器");return museOf(f)?.weapon??weapons[f.weapon]}
 function fighterName(f, id?: string) {
   const muse=museOf(f);
   if(muse)return tr(muse.name);
@@ -904,7 +932,7 @@ function Stage({ suspended, m, open, play, finish, next }) {
                     }}
                   >
                     {e.j === 3
-                      ? tr("普攻 · ") + (tr(museOf(f)?.basic??basicNames[f.weapon]))
+                      ? tr("普攻 · ") + (tr(museOf(f)?.basic??basicMode(f).name))
                       : tr(skillLabels[e.j]) + " · " + matchSkill(m, i, e.j)}
                   </span>
                 )
@@ -1029,28 +1057,28 @@ function SkillSample({f, skill, slot}) {
     const c=ref.current!.getContext("2d")!;
     const start=performance.now();
     let id=0;
-    const still=!playback || matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const motion=matchMedia("(prefers-reduced-motion: reduce)");
     function draw(now:number){
-      const t=still?0.6:(now-start)/1000;
+      const t=((now-start)/(motion.matches ? 1500 : 1000))%1;
       c.setTransform(1,0,0,1,96,96);
       c.clearRect(-96,-96,192,192);
       const impact=t>=.35;
-      const progress=t>=1?.38:impact?(t-.35)/.65:t/.35;
-      skillFx(c,f.weapon,slot,skillColor(skill,f.color),progress,impact,still,skill.accent,skill.delivery);
-      if(!still && t<1) id=requestAnimationFrame(draw);
+      const progress=impact?(t-.35)/.65:t/.35;
+      if(hasAtlas(f))atlasEffect(c,slot,t,0,0,156,f);
+      else contactFlash(c,skillColor(skill,f.color),progress,impact,false,skill.accent);
+      id=requestAnimationFrame(draw);
     }
     draw(start);
     return ()=>cancelAnimationFrame(id);
-  },[playback,f.weapon,f.color,skill.tint,skill.accent,slot]);
+  },[playback,f.atlas,f.name,f.weapon,f.color,skill.tint,skill.accent,slot]);
   return <button type="button" style={{flexDirection:"column",minWidth:0,padding:3}} onClick={()=>replay(n=>n+1)}>
     <canvas ref={ref} width={192} height={192} style={{width:"100%",maxWidth:96,imageRendering:"pixelated"}}/>
     <span style={{overflowWrap:"anywhere"}}>{presets.includes(f)||museOf(f) ? tr(skill.name) : skill.name}</span>
   </button>;
 }
-function Look({ f, copy, refine = null,  target = "", editing = false, original = null }) {
+function Look({ f, original = null }) {
   const [before, compare] = state(false);
-  const [pose, select] = state(0),
-    [change, setChange] = state("");
+  const [pose, select] = state(0);
   const frames = React.useMemo(
     () => [0, 1, 2, 3, 4].map((i) => sprite(f, i).toDataURL()),
     [JSON.stringify(f)],
@@ -1084,35 +1112,6 @@ function Look({ f, copy, refine = null,  target = "", editing = false, original 
         <div className="grid grid-cols-3 gap-1">
           {(before && original ? original : f).skills.map((skill,slot)=><SkillSample key={String(before)+slot} f={before && original ? original : f} skill={skill} slot={slot}/>)}
         </div>
-        {refine && !f.polished && <button onClick={refine}>{tr("一键精修 · 生成草稿")}</button>}
-        <details className="revision" open={editing || undefined}>
-          <summary>{tr(editing?"描述修改要求":"想修改外观？")}</summary>
-          <label>
-            {tr("可描述发型、服饰、武器造型或技能颜色")}
-            <input
-              className="w-full"
-              maxLength={180}
-              placeholder={tr("例如，只把斗笠改成银色")}
-              value={change}
-              onChange={(e) => setChange(e.target.value)}
-            />
-          </label>
-          <AgentLaunch
-            key={target + ":" + change}
-            label={language === "en" ? "Edit appearance with Agent" : language === "zh-TW" ? "一鍵修改外觀" : "一键修改外观"}
-            copyLabel={tr("复制修改要求")}
-            disabled={!change.trim()}
-            prompt={async () => {
-              const { code, base } = await api("fighters/" + target + "/appearance-code", {});
-              const auth = location.origin + "/art.md\nAuthorization: Bearer " + code +
-                "\nfid=" + target + " base=" + base + "\n";
-              return auth + (language === "en"
-                ? "Read art.md. Use this one-time code only on this site's /api/v1/ endpoints. GET art/current and verify fid and id against fid and base above. Stop on mismatch. Show the proposal and wait for my approval before POST art/patch with fid and base. Draft only. Never publish. Appearance request: "
-                : "阅读 art.md。仅在本站 /api/v1/ 使用此外观码，GET art/current 核对 fid 和 id 与上方 fid 和 base 一致，否则停止。先展示方案，等我同意后再带 fid 和 base POST art/patch。只提交草稿，禁止发布。外观要求：") + change;
-            }}
-          />
-          <p>{language==="en"?"Any Agent can save one appearance draft within 10 minutes. Review it here before publishing.":language==="zh-TW"?"任一 Agent 可在 10 分鐘內提交一次外觀草稿，請在此確認後再發布。":"任一 Agent 可在 10 分钟内提交一次外观草稿，请在此确认后再发布。"}</p>
-        </details>
       </div>
     </div>
   );
@@ -1127,7 +1126,7 @@ const rangedForms = {
   pulse: ["环形震荡", "攻击自身周围的敌人"],
 };
 function SkillTree({ spec,setSpec,f, base, selected, setSelected, original, changeForm }) {
-  const forms = isMelee(f.weapon) ? meleeForms : rangedForms;
+  const forms = rangedForms;
   const [i, tab] = state(0);
   const s = base.skills[i];
   const stats = (id) =>
@@ -1142,11 +1141,11 @@ function SkillTree({ spec,setSpec,f, base, selected, setSelected, original, chan
   return (
     <div className="branchTree">
       <h3>{tr("推荐流派")}</h3>
-      <div className="kitRow">{builds.map(b=><button key={b.name} aria-pressed={spec===b.spec[f.weapon]&&selected.join()===b.keys.join()} onClick={()=>{setSpec(b.spec[f.weapon]);setSelected([...b.keys])}}>
+      <div className="kitRow">{builds.map(b=><button key={b.name} aria-pressed={spec===b.spec&&selected.join()===b.keys.join()} onClick={()=>{setSpec(b.spec);setSelected([...b.keys])}}>
         <b>{tr(b.name)}</b><span>{b.keys.map(k=>tr(effects[k][0])).join(" / ")}</span>
       </button>)}</div>
-      <h3>{tr(museOf(f)?.weapon??weapons[f.weapon])} · {tr("武器专精")}</h3>
-      <div className="kitRow">{specs[f.weapon].map(([name,desc],k)=><button key={name} aria-pressed={spec===k} onClick={()=>setSpec(k)}><b>{tr(name)}</b><span>{tr(desc)}</span></button>)}</div>
+      <h3>{tr("战斗专精")}</h3>
+      <div className="kitRow">{specs.map(([name,desc],k)=><button key={name} aria-pressed={spec===k} onClick={()=>setSpec(k)}><b>{tr(name)}</b><span>{tr(desc)}</span></button>)}</div>
       <h3>{tr("逐招调整")}</h3>
       <div className="treeTabs">
         {base.skills.map((v, j) => (
@@ -1255,6 +1254,7 @@ function SkillTree({ spec,setSpec,f, base, selected, setSelected, original, chan
 }
 import { DraftComparison } from "./DraftComparison";
 function Review({ d, refresh, copy, original }) {
+  const [generating,lockAtlas]=state(false)
   const [strategy, changeStrategy] = state(() => {
     try {
       const saved = JSON.parse(sessionStorage.getItem("tactics." + d.id));
@@ -1315,7 +1315,7 @@ function Review({ d, refresh, copy, original }) {
       sessionStorage.setItem("tree." + d.id, JSON.stringify(branches));
   }, [branches]);
   const remaining = branches.filter(k => !Object.hasOwn(effects,k)).length;
-  const preset = builds.find(b=>b.spec[f.weapon]===spec && b.keys.every((k,i)=>k===branches[i]));
+  const preset = builds.find(b=>b.spec===spec && b.keys.every((k,i)=>k===branches[i]));
   const [busy, setBusy] = state(false);
   const points = f.points.length === 4 ? [...f.points, 10, 10] : f.points;
   const groups = [
@@ -1361,7 +1361,7 @@ function Review({ d, refresh, copy, original }) {
       title: "武器",
       body: (
         <p>
-          {(tr(museOf(f)?.basic??basicNames[f.weapon]))}
+          {(tr(museOf(f)?.basic??basicMode(f).name))}
           {tr("　射程 ")}
           {c.basicReach}
           {tr("　普攻间隔")} {(c.tempo / c.rate).toFixed(2)}
@@ -1434,8 +1434,8 @@ function Review({ d, refresh, copy, original }) {
       title: "外观",
       body: (
         <div>
-          <Look f={f} copy={copy} target={d.fid} original={original} />
-          <p>
+          <Look f={f} original={original} />
+          {f.atlas?<p>{weaponLabel(f)} · {tr("21 个角色动作帧 · 三组技能动画")}</p>:<p>
             {tr(
               [
                 f.art
@@ -1452,7 +1452,7 @@ function Review({ d, refresh, copy, original }) {
               {tr(["青", "红", "紫", "橙", "绿", "粉"][f.color])}
               {tr("色")}
             </b>
-          </p>
+          </p>}
         </div>
       ),
     },
@@ -1497,6 +1497,7 @@ function Review({ d, refresh, copy, original }) {
         </div>
       )}
       <p>{f.bio}</p>
+      {!d.optimization&&<AtlasStudio download={downloadOriginal} key={d.id} d={d} api={api} refresh={refresh} lock={lockAtlas}/>}
       <p>
         {tr(
           d.tree
@@ -1527,14 +1528,14 @@ function Review({ d, refresh, copy, original }) {
           </button>
         )}
         <button
-          disabled={busy || !!(d.tree && remaining)}
+          disabled={generating || busy || !!(d.tree && remaining)}
           className="yellow"
           onClick={() => decide(true)}
         >
           {tr("确认发布")}
         </button>
       </div>
-      <button disabled={busy} onClick={() => decide(false)}>
+      <button disabled={generating || busy} onClick={() => decide(false)}>
         {tr("放弃草稿")}
       </button>{" "}
     </article>
@@ -1566,7 +1567,7 @@ function Allocation({ f, points, setPoints }) {
     );
   const damage = (c) =>
     Math.round(
-      c.atk * 0.42 * c.tempo * catalog.basicPower[f.weapon] * c.shotScale,
+      c.atk * 0.378 * c.tempo * catalog.basicPower * c.shotScale,
     );
   return (
     <div className="allocation">
@@ -1779,8 +1780,8 @@ function Detail({ lab, initialTab = "概览", f, item, refresh, edit, sync, wing
           )}
         </small>
         <div className="effigy" {...frameProps(career?.stats?.days, career?.daily?.done)}>
-          {item?.outfit >= 0 || item?.pet >= 0 ? (
-            <WingedAvatar f={f} tier={item.outfit} pet={item.pet} />
+          {hasAtlas(f) || item?.outfit >= 0 || item?.pet >= 0 ? (
+            <WingedAvatar f={f} tier={item?.outfit??-1} pet={item?.pet??-1} />
           ) : (
             <Avatar f={f} size={180} />
           )}
@@ -1795,7 +1796,7 @@ function Detail({ lab, initialTab = "概览", f, item, refresh, edit, sync, wing
           )}
         </h2>
         <div>
-          {tr(museOf(f)?.weapon??weapons[f.weapon])}　·
+          {tr(weaponLabel(f))}　·
           {tr(guardStyles[f.guardStyle ?? "balanced"][0])}
           {tr("型")}
         </div>
@@ -1862,7 +1863,7 @@ function Detail({ lab, initialTab = "概览", f, item, refresh, edit, sync, wing
               </div>
               <p>
                 {tr("普攻 · ")}
-                {(tr(museOf(f)?.basic??basicNames[f.weapon]))}
+                {(tr(museOf(f)?.basic??basicMode(f).name))}
                 {tr("　射程 ")}
                 {c.basicReach}
               </p>
@@ -1876,7 +1877,7 @@ function Detail({ lab, initialTab = "概览", f, item, refresh, edit, sync, wing
               {tab==="技能" && <div className="skillSamples">
                 {f.skills.map((skill,slot)=><SkillSample key={slot} f={f} skill={skill} slot={slot}/>)}
               </div>}
-              {tab==="技能"&&f.spec!=null&&<p>{tr("武器专精")} · {specs[f.weapon][f.spec].map(v=>tr(v)).join(" · ")}</p>}
+              {tab==="技能"&&f.spec!=null&&<p>{tr("战斗专精")} · {specs[f.spec].map(v=>tr(v)).join(" · ")}</p>}
               {c.skills.map((s, i) => (
                 <div key={i} className="move">
                   <button
@@ -1886,8 +1887,7 @@ function Detail({ lab, initialTab = "概览", f, item, refresh, edit, sync, wing
                     <b>{item?.v ? s.name : tr(s.name)}</b>
                     <span>
                       {tr(
-                        (isMelee(f.weapon) && meleeForms[s.delivery]?.[0]) ||
-                          {
+                        {
                             combo: "连斩",
                             spin: "旋转",
                             wall: "火墙",
@@ -2020,7 +2020,7 @@ function Detail({ lab, initialTab = "概览", f, item, refresh, edit, sync, wing
                     {tr("胜")}
                     <div>
                       <small>
-                        {tr(weapons[v.weapon])} ·{" "}
+                        {tr(weaponLabel(v))} ·{" "}
                         {tr(guardStyles[v.guardStyle ?? "balanced"][0])}
                         {pointSummary(v.points)}
                       </small>
@@ -2114,12 +2114,7 @@ function Report({ lab, m, copy, retry, mine, review, seek }) {
     .filter((s) => s.casts > 0)
     .sort((a, b) => b.casts - b.hits - (a.casts - a.hits))[0];
   const missed = worst && worst.casts > worst.hits;
-  const proposed =
-    missed && isMelee(f.weapon)
-      ? "rush"
-      : !isMelee(f.weapon)
-        ? "kite"
-        : "guard";
+  const proposed = missed ? "rush" : f.guardStyle==="agile" ? "kite" : "guard";
   const note = missed
     ? (f.skills[worst.i]?.name ?? tr("普攻")) +
       tr(" 有 ") +
@@ -2412,7 +2407,16 @@ function Report({ lab, m, copy, retry, mine, review, seek }) {
   );
 }
 function AgentSetup() {
-  return (
+  const [tint,setTint]=state("");
+  const label=language==="en"?"Weapon color":language==="zh-TW"?"武器顏色":"武器颜色";
+  return (<>
+    <div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap",marginBottom:12}}>
+      <label style={{display:"flex",gap:8,alignItems:"center"}}>{label}
+        <input type="color" value={tint||"#62dcff"} onChange={e=>setTint(e.target.value)}/>
+      </label>
+      <small>{tint || (language==="en"?"Auto":"自动搭配")}</small>
+      {tint&&<button type="button" onClick={()=>setTint("")}>{language==="en"?"Reset":"重置"}</button>}
+    </div>
     <AgentLaunch
       label={tr("一键创建角色")}
       copyLabel={<><Copy />{tr("仅复制提示词")}</>}
@@ -2421,10 +2425,11 @@ function AgentSetup() {
         const { code } = await api("codes", {});
         return tr("请按 ") + location.origin +
           tr("/skill.md 接入 Agent Brawl，绑定码 ") + code +
-          tr("。逐题等我回复，选项消失时用文字重发当前题。");
+          tr("。逐题等我回复，选项消失时用文字重发当前题。") + (language==="en"?" Describe visuals only.":language==="zh-TW"?"外觀只交文字。":"外观只交文字。") +
+          (tint ? (language==="en" ? " Set the weapon color only. " : " 指定武器主色，生成图集时沿用此色。") + 'weaponTint="' + tint + '"' : "");
       }}
     />
-  );
+  </>);
 }
 
 function RankProgress({ score }: { score: number }) {
@@ -2753,7 +2758,7 @@ function App() {
           </b>
           {page === 1 && (
             <small className="originTag">
-              {tr(x.mine ? "已拥有" : x.v ? "玩家创建" : museOf(x.config)?.weapon??weapons[x.config.weapon])}
+              {tr(x.mine ? "已拥有" : x.v ? "玩家创建" : weaponLabel(x.config))}
             </small>
           )}
           {x.creator && (
@@ -2857,11 +2862,7 @@ function App() {
           )}
         </div>
         {studio && !draft && editingArt===x.id && <div className="studioLook">
-          <Look f={x.config} copy={copy} target={x.id} editing refine={async()=>{
-            await api("fighters/"+x.id+"/polish",{v:x.v});
-            editArt("");
-            await refresh();
-          }} />
+          <button onClick={async()=>{await api("fighters/"+x.id+"/illustrate",{});editArt("");await refresh()}}>{tr("打开角色画室 · 创建修改草稿")}</button>
         </div>}
       </article>
     );
@@ -2966,7 +2967,7 @@ function App() {
                             pet={choices[i].pet ?? -1}
                             tier={choices[i].outfit ?? -1}
                           />
-                          <strong><b>P{i+1}</b>{fighterName(config, choices[i].id)}<small>{tr(museOf(config)?.weapon??weapons[config.weapon])}</small></strong>
+                          <strong><b>P{i+1}</b>{fighterName(config, choices[i].id)}<small>{tr(weaponLabel(config))}</small></strong>
                         </div>
                       ))}
                       <i aria-hidden="true">VS</i>
@@ -2976,6 +2977,7 @@ function App() {
                     {active.mine ? (
                       <>
                         <h1>{fighterName(active.config, active.id)}</h1>
+                        {!museOf(active.config) && !hasAtlas(active.config) && <small>{tr("旧版角色使用通用命中效果。可在工作室生成专属特效。")}</small>}
                         <p className="fighterStats"><Trophy /> {tr(active.rank)} {active.elo} <i />{tr(schemeName(active.v))}</p>
                       </>
                     ) : (
@@ -3034,7 +3036,7 @@ function App() {
                       <span>
                         {fighterName(x.config, x.id)}
                         <small>
-                          {tr(museOf(x.config)?.weapon??weapons[x.config.weapon])}
+                          {tr(weaponLabel(x.config))}
                         </small>
                       </span>
                     </button>
@@ -3046,7 +3048,7 @@ function App() {
                   {(active.mine || roster.length===1) && <div className="quickActions">
                     {roster.length === 1 && <button onClick={() => detail(active)}>
                       <ActionIcon name="blades" />
-                      <span>{tr("战士详情")}<small>{tr(weapons[active.config.weapon])}</small></span>
+                      <span>{tr("战士详情")}<small>{tr(weaponLabel(active.config))}</small></span>
                     </button>}
                     {active.mine && active.daily && (
                       <button className="dayLink" onClick={() => detail(active, "荣耀殿堂")}>
@@ -3125,7 +3127,7 @@ function App() {
                 <div className="mapDeck" ref={deck}>
                   {arenas.map((g, i) => (
                     <button key={g.name} aria-pressed={map === i} onClick={() => setMap(i)}>
-                      <img loading="lazy" src={previewMaps ? mapPreview(i,season) : undefined} alt="" />
+                      <img loading="lazy" decoding="async" src={previewMaps ? mapPreview(i,season,true) : undefined} alt="" />
                       <span>{map === i && "✓ "}{tr(g.name)}</span>
                       <small>{tr(g.style)}</small>
                     </button>
@@ -3646,6 +3648,7 @@ function Choose() {
   useTranslation();
   const [values, set] = state(["", "", "", ""]),
     [message, say] = state("");
+  const [mode,selectMode]=state("");
   const answer = values
     .map(
       (v, i) =>
@@ -3655,7 +3658,7 @@ function Choose() {
           ? tr(v)
           : v.trim()),
     )
-    .join("；");
+    .join("；") + (mode ? "；"+tr("普攻")+"："+tr(basicModes[mode].name)+" ("+mode+")" : "");
   return (
     <main style={{ maxWidth: 720, paddingTop: 32 }}>
       <LanguagePicker />
@@ -3670,29 +3673,10 @@ function Choose() {
         )}
       </p>
       {directions.map(({ label, options, hint }, i) => {
-        if (i === 2 && weapons.includes(values[1]))
-          options = isMelee(weapons.indexOf(values[1]))
-            ? ["近战突进", "快速直刺", "贴身横扫"]
-            : ["远程射击", "穿透光束", "范围攻击"];
         const update = (v) => {
           say("");
           set(
-            values.map((x, j) =>
-              j === i
-                ? v
-                : i === 1 &&
-                    j === 2 &&
-                    [
-                      "近战突进",
-                      "快速直刺",
-                      "贴身横扫",
-                      "远程射击",
-                      "穿透光束",
-                      "范围攻击",
-                    ].includes(x)
-                  ? ""
-                  : x,
-            ),
+            values.map((x,j)=>j===i?v:x),
           );
         };
         return (
@@ -3712,6 +3696,10 @@ function Choose() {
                 </button>
               ))}
             </div>
+            {i === 1 && <label>{tr("普攻")} <select value={mode} onChange={e=>{selectMode(e.target.value);say("")}}>
+              <option value="">{tr("由 Agent 根据普攻动作判断")}</option>
+              {Object.entries(basicModes).map(([key,v])=><option key={key} value={key}>{tr(v.name)} · {tr("射程")} {v.reach}</option>)}
+            </select></label>}
             {i === 2 && <p>{tr("这里只选基础打法，生成后回网页点技能树。")}</p>}
             <div className="preferences">
               <input

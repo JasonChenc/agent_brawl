@@ -6,6 +6,9 @@ import { skyline } from "./skyline";
 import { fighterCycle } from "./pixel";
 import { rankArt } from "./rankArt";
 import { arenas } from "./maps";
+import { detailSheet, artReady } from "./sharedArt";
+import { museOf } from "./muses";
+import { atlas } from "./museArt";
 import { companion } from "./companion";
 
 function name(f) {
@@ -20,7 +23,18 @@ async function render(players, match, map, url) {
   c.imageSmoothingEnabled = false;
   const bg = new Image();
   bg.src = skyline();
-  await bg.decode();
+  const portraits = await Promise.all(players.map(async f => {
+    const m = museOf(f.config);
+    if (!m) return null;
+    const img = new Image();
+    img.src = m.portrait;
+    try { await img.decode(); return img; }
+    catch { await atlas(m).decode(); return null; }
+  }));
+  if (players.some(f => f.outfit >= 0)) {
+    await Promise.allSettled([detailSheet("rankset").decode(),detailSheet("circles").decode()]);
+  }
+  await Promise.all([bg.decode(), artReady]);
   c.fillStyle = "#15162d";
   c.fillRect(0, 0, 960, 1080);
   c.drawImage(bg, 0, 125, 960, 372);
@@ -42,7 +56,9 @@ async function render(players, match, map, url) {
     c.translate(x, 350);
     c.scale(i ? -4 : 4, 4);
     rankArt(c, f.outfit ?? -1, 0.4);
-    c.drawImage(fighterCycle(f.config)(12), -36, -34,72,72);
+    c.imageSmoothingEnabled = true;
+    c.imageSmoothingQuality = "high";
+    c.drawImage(portraits[i] ?? fighterCycle(f.config)(12), -36, -34,72,72);
     if (f.pet >= 0) c.drawImage(companion(f.pet, 12), -56, 3, 32, 32);
     c.restore();
     if (match?.winner === i) {

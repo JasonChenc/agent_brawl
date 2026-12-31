@@ -1,7 +1,7 @@
 import { tr } from "./i18n";
 import { skillLabels } from "./controls";
 import React from "react";
-import { guardStyles, isMelee } from "./engine";
+import { guardStyles } from "./engine";
 
 export const conditions = {
   always: "无条件",
@@ -33,7 +33,7 @@ export function Tactics({ f, value, onChange }) {
   const recommended =
     def >= 20
       ? "counter"
-      : !isMelee(f.weapon)
+      : f.points[2]>=20
         ? "agile"
         : atk + rate + crit + damage >= 50
           ? "aggressive"
@@ -260,7 +260,7 @@ export function Tactics({ f, value, onChange }) {
           {tr("＋ 添加规则 ")}
           {rules.length}/12
         </button>
-        <p>{tr("无可用规则时自动普攻或追击，远程武器会尝试拉开距离。")}</p>
+        <p>{tr("无可用规则时自动普攻或追击，灵活策略会尝试拉开距离。")}</p>
       </details>
     </div>
   );

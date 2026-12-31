@@ -14,3 +14,10 @@ dist
 !public/muses/*.png
 !public/shared/*.png
 !public/shared/hd/*.png
+tools
+*.test.ts
+test.ts
+browser.ts
+smoke.mjs
+audit.ts
+balance.ts

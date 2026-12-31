@@ -1,4 +1,4 @@
-const files=["rankset","circles","pets","friends","bodyfx","weapons","skills","petmotion"] as const;
+const files=["rankset","circles","pets","friends","bodyfx","weapons","petmotion"] as const;
 export const atlases=Object.fromEntries(files.map(name=>{
   if(typeof Image==="undefined")return [name,null];
   const img=new Image();
@@ -8,11 +8,11 @@ export const atlases=Object.fromEntries(files.map(name=>{
 export const artReady=Promise.allSettled(Object.values(atlases).map(img=>img?.decode()));
 
 const colors=new Map<string,HTMLCanvasElement>();
-export function coloredTile(kind:"skills"|"weapons",row:number,col:number,tint:string,accent="#ffffff",hd?:HTMLImageElement){
+export function coloredTile(kind:"weapons",row:number,col:number,tint:string,accent="#ffffff",hd?:HTMLImageElement){
  const key=[kind,row,col,tint,accent,!!hd].join("/");
  const hit=colors.get(key);
  if(hit)return hit;
- const tile=document.createElement("canvas");const size=kind==="weapons"||hd?512:192;tile.width=tile.height=size;
+ const tile=document.createElement("canvas");const size=512;tile.width=tile.height=size;
  const ctx=tile.getContext("2d")!;
  const source=hd??atlases[kind];
  if(!source.naturalWidth)return tile;
@@ -29,4 +29,15 @@ export function coloredTile(kind:"skills"|"weapons",row:number,col:number,tint:s
  if(colors.size>=48)colors.delete(colors.keys().next().value!);
  colors.set(key,tile);
  return tile;
+}
+
+const detailed = new Map<string, HTMLImageElement>();
+export function detailSheet(name: "rankset" | "circles" | "particles") {
+  let image = detailed.get(name);
+  if (!image) {
+    image = new Image();
+    image.src = "/shared/hd/" + name + (name === "particles" ? ".webp" : ".png");
+    detailed.set(name, image);
+  }
+  return image;
 }

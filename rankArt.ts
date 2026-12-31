@@ -1,4 +1,4 @@
-import {atlases} from "./sharedArt";
+import {atlases,detailSheet} from "./sharedArt";
 export const regalia = [
   "铁星余烬",
   "熔铜印",
@@ -23,15 +23,24 @@ export const tones = [
 ];
 
 
+export const rankSpan = [33,36,39,42,46,49,52,56,49];
+export const hasRankCircle = (tier: number) => tier >= 4 && tier <= 7;
+
 export function rankArt(c: CanvasRenderingContext2D,t:number,time:number,reveal=1,hd?:Record<string,HTMLImageElement>){
   if(!regalia[t])return;
-  const rankset=hd?.rankset??atlases.rankset,circles=hd?.circles??atlases.circles;
+  const span=rankSpan[t];
+  const large = span * 2 * Math.abs(c.getTransform().a) > 192;
+  const sheet = (key: "rankset" | "circles") => {
+    const image = hd?.[key] ?? (large ? detailSheet(key) : undefined);
+    return image?.naturalWidth ? image : atlases[key];
+  };
+  const rankset = sheet("rankset"), circles = hasRankCircle(t) ? sheet("circles") : atlases.circles;
   const rw=rankset.naturalWidth/3,cw=circles.naturalWidth/2;
   const wave=Math.sin(time*Math.PI/1.2);
   c.save();
   c.imageSmoothingEnabled=true;
   c.globalAlpha*=Math.min(1,reveal*4);
-  if(t>=4 && t<=7 && circles.naturalWidth){
+  if(hasRankCircle(t) && circles.naturalWidth){
     const n=t-4,r=34+n*4;
     c.save();
     c.translate(0,30);
@@ -41,7 +50,6 @@ export function rankArt(c: CanvasRenderingContext2D,t:number,time:number,reveal=
     c.drawImage(circles,n%2*cw,Math.floor(n/2)*cw,cw,cw,-r,-r,r*2,r*2);
     c.restore();
   }
-  const span=[33,36,39,42,46,49,52,56,49][t];
   const spread=1-(1-reveal)**3;
   c.translate(0,3);
   c.scale(.24+.76*spread,.55+.45*spread);

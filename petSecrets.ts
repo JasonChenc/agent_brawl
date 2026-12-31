@@ -1,3 +1,4 @@
+import {feedback} from "./combatFeedback";
 const paw = [
   "  kk  kk  ", " kwwkkwwk ", " kwpkkpwk ", "kkwwwwwwkk",
   "kwkwwwwkwk", "kpkwwwwkpk", "kwwkppkwwk", " kwwppwwk ",
@@ -14,6 +15,26 @@ export function drawPetSecret(c:CanvasRenderingContext2D,id:number,tick:number) 
   if (tick<0 || !Number.isFinite(tick) || !Number.isInteger(id) || id<10 || id>15) return
   const t=Math.floor(tick)%90, a=t*Math.PI/45
   const {sin,cos,round}=Math
+  const phase=t%30/30
+  if(id===10&&feedback(c,"wings",phase,32,31,74,60)){
+    feedback(c,"halo",phase,32,6,28,13)
+    return
+  }
+  if(id===11&&feedback(c,"soul",phase,12,21,28,33))return
+  if(id===12&&feedback(c,"moon",phase,12,12,24)){
+    for(let i=0;i<4;i++)feedback(c,"spark",phase,32+27*cos(a*2+i*1.57),35+23*sin(a*2+i*1.57),10)
+    return
+  }
+  if(id===13&&feedback(c,"spark",phase,32+27*cos(a),31+25*sin(a),14)){
+    for(let i=1;i<5;i++)feedback(c,"spark",phase,32+27*cos(a+i*Math.PI*.4),31+25*sin(a+i*Math.PI*.4),14)
+    return
+  }
+  if(id===14&&feedback(c,"paw",phase,56,20+3*cos(a*5),22))return
+  if(id===15&&feedback(c,"paw",phase,24+2*cos(a*3),50,16)){
+    feedback(c,"paw",phase,40-2*cos(a*3),50,16)
+    for(const side of [-1,1])feedback(c,"heart",phase,32+side*22,29-22*phase,14)
+    return
+  }
   const rect=(color:string,x:number,y:number,w=1,h=1)=>{
     c.fillStyle=color
     c.fillRect(round(x),round(y),w,h)

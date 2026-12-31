@@ -1,8 +1,13 @@
+import { detailSheet } from "./sharedArt";
 import React, { useState } from "react";
 import { language } from "./i18n";
 import { secrets } from "./secrets";
 import { SecretIcon } from "./SecretIcon";
-import { secretArt } from "./secretFx";
+import { drawGear, secretIconUrl, relicImage, hasSecretDamage, secretDigits, paintPopup } from "./secretFx";
+import { museOf } from "./muses";
+import { atlas, museFrame } from "./museArt";
+import { preloadRelic } from "./relicAnimation";
+import { sprite, fighterCycle } from "./pixel";
 import "./secretVault.css";
 
 type Entry = { at: number; match: string; seen: boolean };
@@ -10,10 +15,12 @@ type Props = {
   embedded?: boolean;
   scene: string;
   fighter: {
+    config: Parameters<typeof fighterCycle>[0];
     id?: string;
     name?: string;
     secrets?: Record<number, Entry>;
     secret?: number;
+    outfit?: number;
   };
   reveal: boolean;
   ack: (ids: number[]) => Promise<unknown>;
@@ -25,8 +32,10 @@ const serial = (id: number) => "#" + String(id + 1).padStart(2, "0");
 const group = (i: number) => (i < 10 ? 1 : i < 16 ? 2 : i < 22 ? 3 : 4);
 
 async function poster(id: number, owner: string, date: string, share: boolean) {
-  const item = secrets[id],
-    art = secretArt[id];
+  const item = secrets[id];
+  const icon = new Image();
+  icon.src = secretIconUrl(id);
+  await icon.decode();
   const canvas = document.createElement("canvas");
   canvas.width = 900;
   canvas.height = 1120;
@@ -49,16 +58,7 @@ async function poster(id: number, owner: string, date: string, share: boolean) {
       c.fillRect(x, y - 7, 4, 18);
     }
   }
-  c.save();
-  c.translate(280, 248);
-  c.scale(20, 20);
-  art.paths.forEach((p, i) => {
-    if (p) {
-      c.fillStyle = art.colors[i];
-      c.fill(new Path2D(p));
-    }
-  });
-  c.restore();
+  c.drawImage(icon, 280, 248, 340, 340);
   c.textAlign = "center";
   function line(text: string, y: number, size: number, color = "#ffe19a") {
     c.font = "bold " + size + "px system-ui,sans-serif";
@@ -90,6 +90,75 @@ async function poster(id: number, owner: string, date: string, share: boolean) {
   return false;
 }
 
+function SecretPreview({ fighter, id }: { fighter: Props["fighter"]; id: number }) {
+  const ref = React.useRef<HTMLCanvasElement>(null);
+  React.useEffect(() => {
+    const c = ref.current!.getContext("2d")!;
+    const cycle = fighterCycle(fighter.config);
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+    const muse = museOf(fighter.config);
+    const icon = relicImage(id);
+    const sample = hasSecretDamage(id) ? secretDigits(id, "−128", false, "") : null;
+    const start = performance.now();
+    let frame = 0, last = -1;
+    function paint(now: number) {
+      const tick = Math.floor((now - start) * (reduced.matches ? .02 : .03));
+      if (tick !== last) {
+        last = tick;
+        c.clearRect(0, 0, 352, 328);
+        c.save();
+        c.translate(176, 272);
+        c.scale(2, 2);
+        c.imageSmoothingEnabled = false;
+        const phase = tick % 180;
+        const moving = phase>=48 && phase<82;
+        const attack = phase>=82 && phase<96;
+        const body = muse ? museFrame(fighter.config, id===3 ? attack ? 3 : moving ? 1 : 0 : 0, tick * .32)
+          : id===3 && attack ? sprite(fighter.config,phase<88?3:4)
+          : cycle(tick, id === 5 || id === 17 || (id===3 && moving));
+        drawGear(c, id, fighter.outfit ?? -1, tick, body, !!muse, {
+          moving, attack,
+          victory:phase>=120 && phase<165 ? phase-120 : undefined,
+        });
+        if (muse) c.drawImage(body, -62, -116, 124, 124);
+        else c.drawImage(body, -48, -85, 96, 96);
+        const age = tick % 45;
+        if (sample && age < 23) {
+          c.translate(29, -91 - age * .85);
+          c.globalAlpha = Math.min(1, (23 - age) / 7);
+          paintPopup(c, sample, 26, age);
+        }
+        c.restore();
+      }
+      frame = requestAnimationFrame(paint);
+    }
+    function restart() {
+      cancelAnimationFrame(frame);
+      paint(performance.now());
+    }
+    function refresh() {
+      last = -1;
+      restart();
+    }
+    const sheets = [icon,detailSheet("particles")];
+    if (fighter.outfit >= 0) sheets.push(detailSheet("rankset"),detailSheet("circles"));
+    sheets.forEach(image => image.addEventListener("load", refresh));
+    restart();
+    // The first paint registers museFrame's atlas callback before our static redraw.
+    const source = muse && atlas(muse);
+    source?.addEventListener("load", refresh);
+    reduced.addEventListener("change", restart);
+    return () => {
+      cancelAnimationFrame(frame);
+      source?.removeEventListener("load", refresh);
+      sheets.forEach(image => image.removeEventListener("load", refresh));
+      reduced.removeEventListener("change", restart);
+    };
+  }, [fighter.config, fighter.outfit, id]);
+  return <canvas ref={ref} width={352} height={328} className="sv-preview"
+    aria-label={t("穿戴预览", "穿戴預覽", "Wear preview") + " · " + secrets[id].reward} />;
+}
+
 export default function SecretVault(props: Props) {
   return (
     <Vault
@@ -105,8 +174,12 @@ function Vault({ embedded, scene, fighter, reveal, ack, equip }: Props) {
     .filter((i) => entries[i])
     .sort((a, b) => entries[b].at - entries[a].at);
   const [read, setRead] = useState<number[]>([]);
+  React.useEffect(() => {
+    for (const key of Object.keys(entries)) void preloadRelic(Number(key));
+  }, [entries]);
   const fresh = owned.filter((i) => !entries[i].seen && !read.includes(i));
   const [selected, select] = useState(fresh[0] ?? owned[0] ?? 0);
+  const [showIcon, setShowIcon] = useState(reveal);
   const [filter, filterBy] = useState(0);
   const [busy, setBusy] = useState(false);
   const [message, say] = useState("");
@@ -162,6 +235,7 @@ function Vault({ embedded, scene, fighter, reveal, ack, equip }: Props) {
                 filterBy(i);
                 say("");
                 const options = list(i);
+                setShowIcon(false);
                 select(options.find((n) => entries[n]) ?? options[0]);
               }}
             >
@@ -177,6 +251,7 @@ function Vault({ embedded, scene, fighter, reveal, ack, equip }: Props) {
                 disabled={busy}
                 aria-pressed={i === id}
                 onClick={() => {
+                  setShowIcon(false);
                   select(i);
                   say("");
                 }}
@@ -205,7 +280,9 @@ function Vault({ embedded, scene, fighter, reveal, ack, equip }: Props) {
                 }}
               />
             ))}
-            {entry ? (
+            {entry && !showIcon ? (
+              <SecretPreview fighter={fighter} id={id} />
+            ) : entry ? (
               <div className="sv-prize">
                 <SecretIcon id={id} size={85} />
               </div>
@@ -219,7 +296,7 @@ function Vault({ embedded, scene, fighter, reveal, ack, equip }: Props) {
                 <path fill="#38223c" d="M7 8h2v3H7zm0 3h2v2H7z"/>
               </svg>
             )}
-            {opening && (
+            {opening && showIcon && (
               <svg
                 className="sv-chest"
                 viewBox="0 0 32 24"
@@ -245,6 +322,9 @@ function Vault({ embedded, scene, fighter, reveal, ack, equip }: Props) {
                 <path fill="#542738" d="M15 13h2v3h-2z" />
               </svg>
             )}
+            {entry && <button type="button" className="sv-switch" onClick={() => setShowIcon(!showIcon)}>
+              {showIcon ? t("穿戴预览", "穿戴預覽", "Try on") : t("查看图标", "查看圖示", "View icon")}
+            </button>}
             {!opening && <b>{entry ? item.name : "???"}</b>}
           </div>
           {opening && <strong>{item.name}</strong>}
@@ -254,7 +334,8 @@ function Vault({ embedded, scene, fighter, reveal, ack, equip }: Props) {
           <small>{entry ? item.condition : item.hint}</small>
           {entry && (
             <>
-              <strong>{item.reward}</strong>
+              <strong>{item.reward}{hasSecretDamage(id) && !showIcon &&
+                t(" · 伤害数字示例", " · 傷害數字示例", " · Sample damage")}</strong>
               <p>
                 {date}{" "}
                 {entry.match && (
@@ -277,6 +358,7 @@ function Vault({ embedded, scene, fighter, reveal, ack, equip }: Props) {
                       run(async () => {
                         await ack([id]);
                         setRead((prev) => [...prev, id]);
+                        setShowIcon(fresh.length > 1 && opening);
                         select(id);
                       })
                     }

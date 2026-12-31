@@ -44,9 +44,11 @@ function stamp(c:CanvasRenderingContext2D,m:MuseDefinition,j:number,x:number,y:n
  c.drawImage(img,j*192,2112,192,192,-w/2,-h/2,w,h);
  c.restore();
 }
-export function museFx(c:CanvasRenderingContext2D,m:MuseDefinition,e:any,age:number,Y:(n:number)=>number){
+export function museFx(c:CanvasRenderingContext2D,m:MuseDefinition,e:any,age:number,Y:(n:number)=>number,origin:DOMPoint){
  const life=Math.max(1,e.end-e.t),v=Math.min(1,age/life),k=m.index;
+ // Only attached casts follow the fighter. Projectiles retain their launch point.
  const ox=e.fromX,oy=Y(e.fromY)-36,tx=e.x,ty=Y(e.y)-28;
+ const {x:cx,y:cy}=origin;
  const angle=Math.atan2(ty-oy,tx-ox),side=tx>=ox?1:-1;
  const slot=e.j===3?4:5+e.j;
  const mark=(x:number,y:number,w:number,h=w,a=0)=>stamp(c,m,slot,x,y,w,h,a);
@@ -54,7 +56,7 @@ export function museFx(c:CanvasRenderingContext2D,m:MuseDefinition,e:any,age:num
  if(e.j===3){
    const u=Math.min(1,v*1.25);
    if(k===1||k===4||k===9||k===10){
-     c.translate(ox,oy);c.scale(side,1);mark(47,-3,94,88,(u-.5)*1.1);
+     c.translate(cx,cy);c.scale(side,1);mark(47,-3,94,88,(u-.5)*1.1);
    }else if(v<1){
      mark(ox+(tx-ox)*u,oy+(ty-oy)*u,57,54,angle);
    }
@@ -62,7 +64,7 @@ export function museFx(c:CanvasRenderingContext2D,m:MuseDefinition,e:any,age:num
    // Projectile positions come from the simulation.
  }else if(k===10){
    if(e.j===1){
-     c.translate(ox,oy);c.scale(side,1);
+     c.translate(cx,cy);c.scale(side,1);
      mark(67+14*v,-4,130+14*Math.sin(Math.PI*v));
      stamp(c,m,3,67+14*v,-4,108);
    }else{
@@ -74,7 +76,7 @@ export function museFx(c:CanvasRenderingContext2D,m:MuseDefinition,e:any,age:num
      else mark(0,0,toss?206:134);
    }
  }else if(k===0){
-   if(e.j===0)mark(ox,oy+34,95);
+   if(e.j===0)mark(cx,cy+34,95);
    if(e.j===2){
      const surface=Y(e.y),rise=Math.max(0,(v-.23)/.77);
      stamp(c,m,5,tx,surface-5,70+78*v,68);
@@ -85,19 +87,19 @@ export function museFx(c:CanvasRenderingContext2D,m:MuseDefinition,e:any,age:num
      }
    }
  }else if(k===1&&e.j===2){
-   c.translate(ox,oy);c.scale(side,1);c.rotate(side*Math.atan2(ty-oy,Math.abs(tx-ox))+(v-.5)*.88);
+   c.translate(cx,cy);c.scale(side,1);c.rotate(side*Math.atan2(ty-oy,Math.abs(tx-ox))+(v-.5)*.88);
    const w=Math.min(e.reach,Math.hypot(tx-ox,ty-oy)+60)*Math.min(1,4*v);
    if(w>1)mark(w/2,0,w,116);
  }else if(e.kind==="dash"){
-   mark(ox+(tx-ox)*v,oy+(ty-oy)*v,124,88,angle);
+   mark(cx,cy,124,88,angle);
  }else if(e.kind==="counter"||e.kind==="pulse"||e.kind==="spin"){
-   mark(ox,oy,94+48*v,108);
+   mark(cx,cy,94+48*v,108);
  }else if(k===2&&e.j===0){
    mark(ox+(tx-ox)*v,oy+(ty-oy)*v,53);
  }else if(k===3&&e.j===0){
-   mark(ox,oy,92);mark(tx,ty,92);
+   mark(cx,cy,92);mark(tx,ty,92);
  }else if(k===3&&e.j===1){
-   c.translate(ox,oy);c.rotate(angle);const w=Math.hypot(tx-ox,ty-oy)*v;
+   c.translate(cx,cy);c.rotate(Math.atan2(ty-cy,tx-cx));const w=Math.hypot(tx-cx,ty-cy)*v;
    if(w>1)mark(w/2,0,w,100);
  }else if(k===6&&e.j===0){
    mark(ox+(tx-ox)*v,oy+(ty-oy)*v,94,92,angle);

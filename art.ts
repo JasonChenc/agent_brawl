@@ -1,22 +1,30 @@
-import {coloredTile} from "./sharedArt";
+import {hasAtlas,atlasPose,atlasEffect} from "./atlasMotion";
+import {knockoutIndex,paintKnockout} from "./knockout";
+import {feedback,warmCombat} from "./combatFeedback";
+
 import {museOf} from "./muses";
 import {museFrame,museFx,atlas,museEvent} from "./museArt";
-import {drawSecret} from "./secretFx";
+import {preloadRelic} from "./relicAnimation";
+import {drawGear, hasSecretDamage, secretDigits, paintPopup} from "./secretFx";
 import {statesAt,paintStatus,paintBreak,icons} from "./statusFx";
-import { skillFx } from "./skillFx";
+import { contactFlash } from "./skillFx";
 import { tr } from "./i18n";
 import { rankArt } from "./rankArt";
 import { arenas, replayObstacles, intercept } from "./maps";
 import { battleAudio, silence } from "./sound";
 import { shapes, areas, flying } from "./attacks";
 import {moonGrove} from "./moonGrove";
-import { skillColor, colors, sides, bounds } from "./engine";
+import { basicMode, skillColor, colors, sides, bounds } from "./engine";
 import { sheet, sprite, aura, tips, fighterCycle } from "./pixel";
 export { sprite };
 import { battlePet, partnerLayer, petHighlights } from "./battlePet";
 import { livingScene } from "./atmosphere";
 import { ground } from "./grounds";
 export function battlePainter(m: any, control: any, onTick: any, layered = false, legacy = false) {
+  const koStyle=knockoutIndex(m.seed);
+  warmCombat();
+  const atlasSides=m.input.map(hasAtlas);
+  const customPose=atlasSides.some(Boolean)?(i:number,state:any)=>atlasSides[i]?atlasPose(state,m.input[i]):undefined:undefined;
   const walls = replayObstacles(m.map ?? 0, m.version);
   const audio = battleAudio(m);
   const groundId = m.map ?? 0,
@@ -53,7 +61,7 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
   const cycles = m.input.map(f=>fighterCycle(f,legacy));
   const sprites = m.input.map((f) => [0, 1, 2, 3, 4].map((i) => sprite(f, i,"full",legacy)));
   const arms = m.input.map((f) =>
-    !museOf(f) && [0, 2, 5].includes(f.weapon)
+    !museOf(f) && (m.version>=25?basicMode(f).contact:[0, 2, 5].includes(f.weapon))
       ? {
           weapon: sprite(f, 0, "weapon",legacy),
           body: [3, 4].map((p) => sprite(f, p, "body",legacy)),
@@ -228,6 +236,12 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
       r("#ff245955", worldX(0), worldY(187), left - worldX(0), 520 / zoom);
       r("#ff245955", 1080 - left, worldY(187), left - worldX(0), 520 / zoom);
     }
+    // Capture the final pose after interpolation, collision correction and recoil.
+    // Convert back to arena coordinates so camera shake and zoom apply only once.
+    const toArena = c.getTransform().inverse();
+    const poses: DOMMatrix[] = [];
+    const capturePose = (i:number) => { poses[i] = toArena.multiply(c.getTransform()); };
+    const anchor = (i:number, y:number, x=0) => poses[i].transformPoint({x,y});
     const layers: { depth: number; paint: () => void }[] = [];
     const markers: (() => void)[] = [];
     for (const w of walls) {
@@ -345,7 +359,9 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
       c.restore();
     }
     function number(e:any,value:string,tone:string,size:number,opacity:number,crit=false){
-      const tile=numberArt(value,tone,crit);
+      const gear=m.secretGear?.[e.i];
+      const themed=e.type==="hit" && hasSecretDamage(gear) && /^−[0-9]+$/.test(value);
+      const tile=numberArt(value,tone,crit,themed?gear:-1);
       const h=size/zoom,w=h*tile.width/tile.height;
       const anchor=anchors.get(e); if(!anchor)return;
       const {x,y}=anchor;
@@ -353,7 +369,9 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
       numbers.push(()=>{
         c.save();c.translate(x,y-(calm?0:(time-e.t)*.85/zoom));c.shadowBlur=0;
         c.globalAlpha=opacity;c.imageSmoothingEnabled=true;
-        c.drawImage(tile,-w/2,-h/2,w,h);c.restore();
+        if(themed)paintPopup(c,tile,h,calm?8:time-e.t);
+        else c.drawImage(tile,-w/2,-h/2,w,h);
+        c.restore();
       });
     }
     function note(event:object,raw:string,x:number,y:number,color:string,size=18){
@@ -409,13 +427,10 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
                 r(j%2?"#fff":sides[i],-len/2,-17-j*14,len,2);
               }
             }
-            c.drawImage(
-              echo(sprites[i][4], dodge ? k + 2 : k - 1),
-              -48,
-              -85,
-              96,
-              96,
-            );
+            const ghost=customPose?.(i,{time,moving:true,action:null,reaction:dodge?22:0,outro:0,won:false});
+            const trail=echo(ghost??sprites[i][4],dodge?k+2:k-1);
+            if(ghost)c.drawImage(trail,-80,-130,160,160);
+            else c.drawImage(trail,-48,-85,96,96);
             c.restore();
           },
         });
@@ -471,8 +486,26 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
           c.fill();
           c.translate(Math.round(x), Math.round(y));
           c.scale(dir, 1);
+          if(customPose){
+            const action=fx.findLast(e=>e.i===i && e.type==="cast" && time<Math.max(e.t+9,e.end+3));
+            const reaction=frame[i][6]?21:fx.some(e=>e.i===i&&e.type==="dodge"&&time-e.t<5)?22:
+              fx.some(e=>e.i!==i&&["stun","stagger"].includes(e.type)&&e.until>time)?23:
+              fx.some(e=>e.i!==i&&e.type==="hit"&&time-e.t<4)?20:0;
+            const won=m.winner===i;
+            const body=customPose(i,{time,moving,action,reaction,outro,won});
+            if(body){
+              capturePose(i);
+              if(hp)drawGear(c,m.secretGear?.[i]??-1,m.outfits?.[i]??-1,time+outro,body,true,
+                {moving,attack:!!action,victory:won&&outro?outro:undefined});
+              c.drawImage(body,-80,-130,160,160);
+              attached(i,true);
+              c.restore();
+              return;
+            }
+          }
           const muse=museOf(m.input[i]);
           if(muse){
+            capturePose(i);
             const action=fx.findLast(e=>e.i===i&&e.type==="cast"&&time>=e.t&&time<Math.max(e.t+9,e.end+3));
             const mode=outro?(m.winner<0?0:m.winner===i?6:7):action?(action.j===3?2:3+action.j):moving?1:0;
             const tick=outro?Math.min(15,outro*.65):action?(time-action.t)*(mode===2?12:16)/Math.max(9,action.end+3-action.t):time*(moving?.58:.32);
@@ -485,6 +518,9 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
               const img=atlas(muse);
               if(img.naturalWidth)c.drawImage(img,8*192,2112,192,192,-65,-80,34,34);
             }
+            if(outro && !calm && m.winner===i && m.secretGear?.[i]===3)
+              drawGear(c,3,-1,time+outro,body,true,{victory:outro});
+            if(hp && !outro && m.secretGear?.[i]>=0)drawGear(c,m.secretGear[i],-1,calm?0:time,body,true,{moving:!calm&&moving,attack:!calm&&!!action});
             c.drawImage(body,-62,-116,124,124);
             attached(i,true);
             c.restore();
@@ -492,6 +528,7 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
             return;
           }
           if(outro){
+            capturePose(i);
             const age=outro;
             if(!hp){
               const fall=Math.min(1,age/12);
@@ -499,10 +536,7 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
               if(!calm && age>=10 && age<20){
                 const u=(age-10)/10;
                 c.save();c.globalAlpha=1-u;
-                for(let j=0;j<12;j++){
-                  const x=(j%2?1:-1)*(13+u*(19+j*3));
-                  r(j%3?"#c9a88a":"#fff2c0",Math.round(x),Math.round(9-Math.sin(u*Math.PI)*(5+j%5)),5,2);
-                }
+                feedback(c,"dust",u,0,0,124,46);
                 c.restore();
               }
               c.rotate(-Math.PI/2*fall*fall);
@@ -526,30 +560,21 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
               if(!calm && age>=27 && age<42){
                 const u=(age-27)/15;
                 c.save();c.globalAlpha=1-u;
-                for(let n=0;n<44;n++){
-                  const a=n*Math.PI/22;
-                  r(n%4?"#edac43":"#fff6bd",Math.round((16+48*u)*Math.cos(a)),Math.round((3+7*u)*Math.sin(a)),4,2);
-                }
+                feedback(c,"halo",u,0,-6,132,48);
                 c.restore();
               }
               c.translate(0,-Math.round(jump));
-              if(m.outfits?.[i]>=0){
+              if(m.secretGear?.[i]===3 && !calm){
+                drawGear(c,3,m.outfits?.[i]??-1,time+age,sprites[i][0],false,{victory:age});
+              }else if(m.outfits?.[i]>=0){
                 c.save();c.translate(0,-42);c.scale(4/3,4/3);
                 rankArt(c,m.outfits[i],calm ? 0 : (time+age)/30);c.restore();
               }
               c.drawImage(sprites[i][age<9?3:age<22?4:0],-48,-85,96,96);
               if(age>17){
                 const y=-101+Math.round((1-v)*-12);
-                for(let k=0;k<7;k++){
-                  const h=[12,7,10,16,10,7,12][k];
-                  r("#a55024",k*4-14,y-h+3,4,h);
-                  r("#ffce42",k*4-14,y-h,4,h);
-                }
-                r("#fff8b0",-14,y-4,28,2);r("#f35149",-2,y-8,4,4);
-                if(!calm)for(let n=0;n<16;n++){
-                  const x=(n%2?1:-1)*(33+n*2),py=-((age*3+n*27)%110);
-                  r(n%3?"#ffdb62":"#fff",x,py,4,6);
-                }
+                feedback(c,"crown",calm?0:(age-17)/28,0,y-8,46,44);
+                if(!calm&&age<42)feedback(c,"confetti",(age-17)/25,0,-60,150,142);
               }
             }else c.drawImage(sprites[i][0],-48,-85,96,96);
             c.restore();
@@ -567,7 +592,7 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
           const stunned = status.some((e) => e.type === "stun");
           const frozen = stunned || status.some((e) => e.type === "stagger");
           const weapon = m.input[i].weapon,
-            melee = [0, 2, 5].includes(weapon);
+            melee = !!arms[i];
           const swing =
             (action?.j === 3 || action?.contact) &&
             melee &&
@@ -635,6 +660,7 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
           if (pose === 4 && melee && !action.contact && action.j !== 3) {
             c.save();
             c.translate(12, -30);
+            if(!feedback(c,"slash",(a-2)/5,25,0,88)){
             c.strokeStyle = colors[m.input[i].color];
             c.lineWidth = 3;
             c.shadowColor = c.strokeStyle;
@@ -642,24 +668,15 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
             c.beginPath();
             c.arc(0, 0, 42, -1.25 + (a - 2) * 0.33, 0.44 + (a - 2) * 0.17);
             c.stroke();
+            }
             c.restore();
           }
           const hue = m.input[i].weaponTint ?? colors[m.input[i].color];
           const body = swing
             ? arms[i].body[phase < 0.45 ? 0 : 1]
             : hp && !action && !frozen ? cycles[i](time, moving) : sprites[i][pose];
-          if(hp && m.secretGear?.[i]>=0){
-            c.save();
-            drawSecret(c,m.secretGear[i],calm?0:time);
-            c.restore();
-          }
-          if (hp && m.outfits?.[i] >= 0) {
-            c.save();
-            c.translate(0, -42);
-            c.scale(4 / 3, 4 / 3);
-            rankArt(c, m.outfits[i], calm ? 0 : time / 30);
-            c.restore();
-          }
+          capturePose(i);
+          if(hp) drawGear(c,m.secretGear?.[i]??-1,m.outfits?.[i]??-1,calm?0:time,body,false,{moving:!calm&&moving,attack:!calm&&!!action});
           c.drawImage(
             body,
             -48,
@@ -719,9 +736,14 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
               c.save();
               c.globalAlpha = (1 - release) * 0.9;
               c.rotate(tilt);
-              const edge=coloredTile("skills",2,Math.min(5,Math.floor(strike*5)),tint);
               const span=knife?62:axe?104:86;
-              c.drawImage(edge,reach-span*.72,-span/2,span,span);
+              if(calm || !feedback(c,"slash",strike,reach-span*.34,0,span*1.25)){
+                c.strokeStyle=tint;
+                c.lineWidth=3;
+                c.beginPath();
+                c.arc(reach-span*.5,0,span*.48,-.95,.95);
+                c.stroke();
+              }
               c.restore();
             }
             c.rotate(tilt + Math.PI / 2);
@@ -743,44 +765,12 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
     });
     layers.sort((a, b) => a.depth - b.depth).forEach((layer) => layer.paint());
     if(!outro)for(const crack of breaks){
-      const [x,y]=frame[1-crack.i];
-      note(crack,"破防",x,Y(y)-143,"#ffca69",19);
+      const {x,y}=anchor(1-crack.i,-143);
+      note(crack,"破防",x,y,"#ffca69",19);
     }
     if(!calm && knockout && t===m.t){
-      const age=outro;
       const [x,y]=frame[1-m.winner];
-      const weapon=m.input[m.winner].weapon;
-      if(age<16){
-        c.save();
-        c.translate(x,Y(y)-40);
-        c.globalAlpha=1-age/16;
-        const color=["#ffe898","#cf92ff","#ff9551","#ffbf65","#6affe1","#ff7399"][weapon];
-        const reach=42+age*6;
-        c.fillStyle=color;
-        for(let k=0;k<(narrow.matches?12:24);k++){
-          const a=k*2.4,d=reach*(.55+(k%5)/8);
-          c.fillRect(Math.cos(a)*d,Math.sin(a)*d+age*age*.12,4+k%6,5);
-        }
-        c.strokeStyle=color;c.lineWidth=5;
-        if(weapon===1||weapon===3){
-          c.beginPath();c.arc(0,0,reach,0,Math.PI*2);c.stroke();
-          if(weapon===1) {c.rotate(age*.12);c.strokeRect(-reach*.7,-reach*.7,reach*1.4,reach*1.4)}
-        }else if(weapon===2){
-          for(let side of [-1,1]) for(let j=0;j<7;j++)
-            c.fillRect(side*j*reach/5,36-j%2*10,side*reach/5,8);
-        }else{
-          c.rotate(weapon===4?0:-.74);
-          c.fillRect(-reach*1.75,-4,reach*3.5,8);
-          if(weapon===5){c.rotate(1.48);c.fillRect(-reach*1.4,-3,reach*2.8,6)}
-        }
-        c.restore();
-
-      }
-      if(outro>5 && outro<40){
-        c.save();c.globalAlpha=Math.min(1,(40-outro)/7);
-        label("K.O.",540,worldY(201),"#ffdc72",Math.round((68+22*Math.max(0,1-(outro-5)/5))/zoom));
-        c.restore();
-      }
+      paintKnockout(c,outro,x,Y(y)-40,540,worldY(170),zoom,koStyle);
     }
     if(outro){c.restore();return {time, visualTime, camera, settled};}
     markers.forEach((paint) => paint());
@@ -791,21 +781,42 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
         y = Y(e.y);
 
       const caster=museOf(m.input[e.i]);
+      // A layered actor supplies its own cast and hit art. Keep gameplay markers and damage labels.
+      const ownFx=atlasSides[e.i];
+      if(atlasSides[e.i] && e.type==="cast"){
+        const phase=Math.max(0,a/Math.max(1,e.end-e.t))
+        if(e.j===3){
+          if(phase>.3&&phase<=1){
+            const f=(phase-.3)/.7;
+            c.save();c.translate(e.fromX+(x-e.fromX)*f,Y(e.fromY)+(y-Y(e.fromY))*f-34);
+            c.scale(x>=e.fromX?1:-1,1);atlasEffect(c,3,f,0,0,78,m.input[e.i]);c.restore()
+          }
+        }else if(phase<1.35){
+          const f=e.j===0?Math.min(1,phase*1.35):1
+          const u=(e.j===0?phase:Math.max(0,phase-.25))/.99
+          if(u<=1){
+            c.save();c.translate(e.fromX+(x-e.fromX)*f,Y(e.fromY)+(y-Y(e.fromY))*f-40);
+            c.scale(x>=e.fromX?1:-1,1)
+            atlasEffect(c,e.j,u,0,0,e.j===2?144:102,m.input[e.i]);c.restore()
+          }
+        }
+        continue;
+      }
       if(caster&&e.type==="cast"&&a>=0){
-        if(time<=e.end+6)museFx(c,caster,e,a,Y);
+        if(time<=e.end+6)museFx(c,caster,e,a,Y,anchor(e.i,-36));
         continue;
       }
       if(caster && (e.type==="bullet"||e.type==="shape"||e.type==="hit")){
         if(!e.blocked && a>=0)museEvent(c,caster,e,a,Y);
         if(e.type!=="hit")continue;
       }
-      if(!caster&&e.type==="cast"){
+      if(!ownFx&&!caster&&e.type==="cast"){
         const q=a/(e.end-e.t);
         if(e.j < 3 && q>=0 && q<1){
-          const [cx,cy]=frame[e.i];
+          const origin = anchor(e.i,-36,34);
           c.save();
-          c.translate(cx+(e.x>=cx?34:-34),Y(cy)-36);
-          skillFx(c,m.input[e.i].weapon,e.j,col,q,false,calm,m.input[e.i].skills[e.j]?.accent,m.input[e.i].skills[e.j]?.delivery);
+          c.translate(origin.x,origin.y);
+          contactFlash(c,col,q,false,calm,m.input[e.i].skills[e.j]?.accent);
           c.restore();
         }
       }
@@ -832,7 +843,12 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
       }
       if (e.type === "bullet" && a <= 5) {
         const f = a / 5;
-        for (let i = 0; i < 6; i++) {
+        c.save();
+        c.translate(e.fromX+(x-e.fromX)*f,Y(e.fromY)+(y-Y(e.fromY))*f-28);
+        c.rotate(Math.atan2(y-Y(e.fromY),x-e.fromX));
+        const projectile=feedback(c,"bullet",f,-14,0,43,31);
+        c.restore();
+        if(!projectile)for (let i = 0; i < 6; i++) {
           const k = Math.max(0, f - i * 0.04);
           r(
             "#ffffff",
@@ -881,30 +897,19 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
               c.lineTo(z.ex, z.ey);
               c.stroke();
             }
-            if (e.kind === "wall")
-              for (let j = 0; j < 26; j++) {
-                const l = j / 26;
-                r(
-                  j % 2 ? col : "#fff",
-                  u + (z.ex - u) * l,
-                  v + (z.ey - v) * l - 10,
-                  5,
-                  12 + ((j * 23 + t * 7) % 20),
-                );
+            if(e.kind==="wall"){
+              const count=Math.max(1,Math.ceil(Math.hypot(z.ex-u,z.ey-v)/65));
+              for(let j=0;j<count;j++){
+                const l=(j+.5)/count;
+                feedback(c,"wall",calm?.4:((time+3*j)%18)/18,u+(z.ex-u)*l,v+(z.ey-v)*l-20,78,63);
               }
-          } else if (e.flight) {
-            c.translate(u, v - 28);
-            c.rotate(time * 0.55);
-            if (e.kind === "homing") {
-              r(col, -11, -11, 22, 22);
-              r("#fff", -6, -6, 12, 12);
-            } else
-              for (let i = 0; i < 3; i++) {
-                c.rotate(2.094);
-                r(col, -4, 0, 8, 31);
-                r("#fff", -2, 3, 3, 27);
-                r(col, 2, 24, 10, 5);
-              }
+            }
+          } else if(e.flight){
+            c.save();
+            c.translate(u,v-28);
+            if(e.kind!=="homing")c.rotate(calm?0:time*.32);
+            if(!feedback(c,e.kind==="homing"?"orb":"returner",calm?.4:time%16/16,0,0,54,63))ring(0,0,14,col);
+            c.restore();
           } else {
             c.beginPath();
             c.arc(u, v, radius, 0, Math.PI * 2);
@@ -919,28 +924,15 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
             c.stroke();
             if (e.kind === "rain" && warning) {
               const h = (plan.times[n] - a) * 19;
-              r(col, u - 14, v - h - 15, 28, 30);
-              r("#fff", u - 9, v - h - 12, 13, 9);
-              r(col, u - 5, v - h - 65, 10, 52);
+              feedback(c,"rain",calm?.4:time%12/12,u,v-h-25,60,91);
             }
-            if (e.kind === "spin") {
-              c.strokeStyle = "#fff";
-              c.lineWidth = 6;
-              c.beginPath();
-              c.arc(u, v, radius - 7, time * 0.7, time * 0.7 + 3);
-              c.stroke();
+            if(e.kind==="spin"||e.kind==="field"){
+              c.save();
+              c.translate(u,v);
+              if(!calm)c.rotate(time*.14);
+              feedback(c,e.kind==="spin"?"slash":"ward",calm?.4:time%16/16,0,0,radius*2);
+              c.restore();
             }
-            if (e.kind === "field")
-              for (let j = 0; j < 30; j++) {
-                const d = radius * Math.sqrt(j / 30);
-                r(
-                  j % 3 ? col : "#fff",
-                  u + d * Math.cos(j * 4),
-                  v + d * Math.sin(j * 4),
-                  5,
-                  -(t * 3 + j * 7) % 30,
-                );
-              }
           }
         }
         c.restore();
@@ -950,20 +942,19 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
         const q = a / (e.end - e.t);
         if (e.contact) {
           if (q > 1.55) continue;
-          const [u, v] = frame[e.i],
-            foot = Y(v);
+          const origin = anchor(e.i,-30);
           const angle = Math.atan2((e.y - e.fromY) * 0.72, e.x - e.fromX);
           const power = Math.min(1, Math.max(0, (q - 0.28) / 0.72));
           c.save();
-          c.translate(u, foot - 30);
+          c.translate(origin.x, origin.y);
           c.rotate(angle);
           c.shadowBlur = 6;
           c.shadowColor = col;
           c.globalAlpha = Math.max(0, 1 - Math.max(0, q - 1) * 2);
-          if(e.j<3 && power>0){
+          if(!ownFx && e.j<3 && power>0){
             const skill=m.input[e.i].skills[e.j];
             c.translate(30+(e.contact-64)*power,0);
-            skillFx(c,m.input[e.i].weapon,e.j,col,power*.7,true,calm,skill?.accent,e.kind);
+            contactFlash(c,col,power*.7,true,calm,skill?.accent);
           }
           c.restore();
           continue;
@@ -980,9 +971,8 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
             )
           )
             continue;
-          const [u, v] = frame[e.i],
-            [tx, ty] = frame[1 - e.i],
-            sy = Y(v) - 38;
+          const {x:u,y:sy} = anchor(e.i,-38);
+          const target = anchor(1-e.i,-38);
           c.save();
           c.shadowBlur = 7;
           c.shadowColor = col;
@@ -995,33 +985,19 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
             c.strokeStyle = col;
             c.lineWidth = 2;
             c.stroke();
-            for (let j = 0; j < 4; j++) {
-              const z = a * 0.1 + (j * Math.PI) / 2;
-              r(col, x + Math.cos(z) * 18 - 4, y + Math.sin(z) * 12 - 4, 8, 8);
-            }
-            r("#fff", x - 4, y - 4, 8, 8);
-          } else if (e.kind === "counter") {
-            for (let j = 0; j < 6; j++) {
-              const z = (j * Math.PI) / 3 + a * 0.19;
-              const px = u + Math.cos(z) * 46,
-                py = sy + Math.sin(z) * 24;
-              r(col, px - 5, py - 11, 10, 22);
-              r("#fff", px - 2, py - 8, 3, 12);
-            }
+            feedback(c,"mine",calm?.4:a%24/24,x,y,64,50);
+          } else if(e.kind==="counter"){
+            feedback(c,"ward",calm?.4:a%20/20,u,sy,110,87);
           } else {
             const swap = e.kind === "swap",
-              ex = swap ? x : tx,
-              ey = swap ? y - 38 : Y(ty) - 38;
-            for (let j = 0; j < 28; j++) {
-              const t = ((j + a * 0.4) % 28) / 28;
-              r(
-                j % 3 ? col : "#fff",
-                u + (ex - u) * t,
-                sy + (ey - sy) * t + Math.sin(t * Math.PI * 4 + a * 0.4) * 6,
-                5,
-                5,
-              );
-            }
+              ex = swap ? x : target.x,
+              ey = swap ? y - 38 : target.y;
+            c.save();
+            c.translate(u,sy);
+            c.rotate(Math.atan2(ey-sy,ex-u));
+            const length=Math.hypot(ex-u,ey-sy);
+            feedback(c,"beam",calm?.4:a%16/16,length/2,0,length,40);
+            c.restore();
             if (swap) {
               ring(u, sy + 38, 42, col);
               ring(x, y, 42, col);
@@ -1045,25 +1021,8 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
           c.shadowBlur = 5;
           {
             c.translate(32 + (len - 32) * f, 0);
-            if (w === 4) {
-              r("#ffe3ab", -38, -1, 38, 2);
-              r(col, -37, -4, 9, 8);
-              for (let k = 0; k < 9; k++)
-                r("#fff", -k, -k * 0.6, 1, 1 + k * 1.2);
-            } else if (w === 3) {
-              r(col, -27, -3, 26, 6);
-              r("#fff", -13, -2, 12, 4);
-              r("#ffc773", -18, -5, 3, 10);
-            } else {
-              c.fillStyle = col;
-              c.beginPath();
-              c.arc(0, 0, 8, 0, 7);
-              c.fill();
-              r("#fff", -3, -5, 6, 10);
-              r("#fff", -5, -2, 10, 4);
-              for (let k = 0; k < 5; k++)
-                r(col, -13 - k * 6, Math.sin(k + a) * 6, 3, 3);
-            }
+            const projectile=w===4?"arrow":w===3?"bullet":"orb";
+            if(!feedback(c,projectile,f,projectile==="orb"?-5:-18,0,projectile==="orb"?36:54,34))ring(0,0,7,col);
           }
           c.restore();
           continue;
@@ -1082,9 +1041,16 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
             c.globalAlpha = q < 1 ? 0.65 : 1;
             const pulse=e.kind==="pulse", beam=e.kind==="beam";
             const span=Math.max(1,e.reach*Math.min(1,q));
-            const tile=coloredTile("skills",pulse?5:beam?3:4,Math.min(5,Math.max(0,Math.round(q*4))),col);
-            if(pulse)c.drawImage(tile,-span,-span,span*2,span*2);
-            else c.drawImage(tile,0,beam?-32:-span*.5,span,beam?64:span);
+            // Range cues remain visible even without any character art.
+            c.strokeStyle=col;
+            c.lineWidth=beam?5:2;
+            if(beam)feedback(c,"beam",calm?.4:a%10/10,span/2,0,span,66);
+            if(pulse)feedback(c,"ward",q,0,0,2*span);
+            c.beginPath();
+            if(pulse)c.arc(0,0,span,0,Math.PI*2);
+            else if(beam){c.moveTo(0,0);c.lineTo(span,0);}
+            else {c.moveTo(0,0);c.arc(0,0,span,-.5,.5);c.closePath();}
+            c.stroke();
             c.restore();
           }
         } else if (q < 1) {
@@ -1101,29 +1067,34 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
             c.translate(32 + speed * (len - 32), 0);
             const dash=e.kind==="dash";
             const span=dash?86:e.j===3?44:62;
-            const tile=coloredTile("skills",dash?2:0,Math.round(Math.min(1,speed)*5),col);
-            c.drawImage(tile,-span*.65,-span/2,span,span);
+            if(calm || !feedback(c,dash?"dash":"orb",speed,0,0,dash?112:53,dash?68:39)){
+              r(col,-span*.55,-3,span*.65,6);
+              r("#fff",-span*.3,-1,span*.42,2);
+            }
             c.restore();
           }
         }
         if (e.kind === "blast" && q >= 1 && a < e.end - e.t + 9) {
           const burst = a - e.end + e.t;
           c.globalAlpha = 1 - burst / 9;
-          ring(x, y, 34 + burst * 9, "#ffda74", 8);
-          for (let k = 0; k < 26; k++)
-            r(
-              k % 2 ? col : "#ffe285",
-              x + Math.sin(k * 9) * (14 + burst * 10),
-              y + Math.cos(k * 9) * burst * 5 - burst * 6,
-              10,
-              10,
-            );
+          if(calm || !feedback(c,"blast",burst/9,x,y-28,124)){
+            ring(x, y, 34 + burst * 9, "#ffda74", 8);
+            for (let k = 0; k < 26; k++)
+              r(
+                k % 2 ? col : "#ffe285",
+                x + Math.sin(k * 9) * (14 + burst * 10),
+                y + Math.cos(k * 9) * burst * 5 - burst * 6,
+                10,
+                10,
+              );
+          }
           c.globalAlpha = 1;
         }
         c.shadowBlur = 0;
       }
       if (e.type === "dodge" && a < 11) {
         c.globalAlpha = 1 - a / 11;
+        if(!calm)feedback(c,"dodge",a/11,x,y-31,112,74);
         note(e,"闪避", x, y - 15, col);
         c.globalAlpha = 1;
       }
@@ -1136,7 +1107,8 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
         const shade = gold ? "#ffe282" : "#80ffff";
         const parry = e.type === "block" && e.perfect;
         const counter = e.type === "riposte";
-        if (parry && a < 11) {
+        const drawn=!calm && feedback(c,gold?"counter":"block",a/14,x,y-32,gold?108:92);
+        if (!drawn && parry && a < 11) {
           const [sx, sy] = m.frames[e.t][1 - e.i];
           const u = a / 11,
             burst = 1 - (1 - u) ** 3;
@@ -1189,7 +1161,7 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
             c.fill();
           }
           c.restore();
-        } else if (!parry && a < 7) {
+        } else if (!drawn && !parry && a < 7) {
           ring(x, y - 32, 22 + a * 5, shade, 7 - a);
         }
         note(e,
@@ -1211,7 +1183,8 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
         c.globalAlpha=Math.min(1,(22-a)/6);
         const idx=["冰裂","引燃","猎杀","穿甲","毒缚","回流"].indexOf(e.name);
         const hue=["#87eaff","#ff883c","#ff517e","#ffe199","#83ea81","#70ffdd"][idx]??col;
-        note(e,e.name,x,y-116,hue,22);
+        const pos=anchor(idx===5 ? e.i : 1-e.i,-116);
+        note(e,e.name,pos.x,pos.y,hue,22);
         c.restore();
       }
       if((e.type==="tick"||e.type==="heal")&&a<13&&(e.damage||e.value)){
@@ -1221,7 +1194,7 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
           const [sx,sy]=frame[1-e.i];
           for(let k=0;k<4;k++){
             const f=Math.max(0,Math.min(1,(a-k)/9));
-            r(k%2?hue:"#fff",sx+(x-sx)*f,Y(sy)+(y-Y(sy))*f-35-32*Math.sin(f*Math.PI),5,5);
+            feedback(c,"spark",f,sx+(x-sx)*f,Y(sy)+(y-Y(sy))*f-35-32*Math.sin(f*Math.PI),15);
           }
         }
       }
@@ -1231,8 +1204,14 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
         note(e,"伤害 +35%", x, y - 110 - a, col, 16);
       if (e.type === "hit") {
         const kind=m.input[e.i].skills[e.j]?.effect;
+        const big=e.crit || e.hp<=0;
+        const hitDuration=big||kind==="heavy"?12:9;
+        const drawn=!caster && !calm && !e.blocked && a>=0 && a<hitDuration &&
+          feedback(c,big?"critical":kind==="heavy"?"heavy":"hit",a/hitDuration,x,y-32,big?104:kind==="heavy"?96:73);
+        if(!caster && !calm && !e.blocked && kind==="push" && a<12)
+          feedback(c,"dust",a/12,x,y-9,106,46);
         // Replay-clock burst. Anchor the sparks at contact, even if knockback moves the target.
-        if (!caster && !calm && !e.blocked && a < 12 && (e.crit || e.hp <= 0 || kind === "heavy")) {
+        if (!drawn && !caster && !calm && !e.blocked && a < 12 && (e.crit || e.hp <= 0 || kind === "heavy")) {
           const [tx, ty] = m.frames[e.t][1 - e.i];
           const progress = a / 12;
           const travel = 1 - (1 - progress) ** 3;
@@ -1262,7 +1241,7 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
           }
           c.restore();
         }
-        if(!caster && !e.blocked && a<10 && !calm && (kind==="heavy"||kind==="push"||kind==="finish")){
+        if(!drawn && !caster && !e.blocked && a<10 && !calm && (kind==="heavy"||kind==="push"||kind==="finish")){
           c.save();
           c.globalAlpha=1-a/10;
           c.translate(x,y);
@@ -1279,14 +1258,14 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
           }
           c.restore();
         }
-        if(!caster && e.j<3 && !e.blocked && a<16){
+        if(!drawn && !ownFx && !caster && e.j<3 && !e.blocked && a<hitDuration){
           c.save();
           c.translate(x,y-32);
           c.scale(x < m.frames[e.t][e.i][0] ? -1 : 1,1);
-          skillFx(c,m.input[e.i].weapon,e.j,col,a/16,true,calm,m.input[e.i].skills[e.j]?.accent,m.input[e.i].skills[e.j]?.delivery);
+          contactFlash(c,col,a/hitDuration,true,calm,m.input[e.i].skills[e.j]?.accent);
           c.restore();
         }
-        if (!caster && e.j === 3 && arms[e.i] && !e.blocked && a < 9) {
+        if (!drawn && !ownFx && !caster && e.j === 3 && arms[e.i] && !e.blocked && a < 9) {
           const w = m.input[e.i].weapon;
           const [sx, sy] = m.frames[e.t][e.i];
           const d = Math.atan2(y - Y(sy), x - sx);
@@ -1329,7 +1308,7 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
           }
           c.restore();
         } else if (
-          (!caster && e.j === 3 && !arms[e.i]) &&
+          (!drawn && !caster && e.j === 3 && !arms[e.i]) &&
           !e.blocked &&
           a < (e.j === 3 ? 6 : 11)
         ) {
@@ -1371,6 +1350,7 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
       const {w,h,event,text}=item;
       let positions=labels.get(event);
       if(!positions){positions=new Map();labels.set(event,positions)}
+      // Resolve overlap once per label so movement cannot shuffle visible text.
       const fixed=positions.get(text);
       if(fixed){
         occupied.push({...fixed,w,h});
@@ -1422,6 +1402,7 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
   el.append(canvas);
   const partners=m.pets?.map((id:number)=>partnerLayer(el,id))??[];
   let gone=false, raf=0, last=performance.now(), rendered=false, finished=false;
+  for(const id of m.secretGear??[]) if(id>=0) void preloadRelic(id).then(()=>{rendered=false});
   let gpu: Awaited<ReturnType<typeof import("./battleRenderer").createBattleRenderer>>|undefined;
   function restore(){
     if(!gpu)return;
@@ -1480,10 +1461,16 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
 
 
 const numberCache=new Map<string,HTMLCanvasElement>();
-function numberArt(value:string,tone:string,critical:boolean){
-  const key=value+tone+(critical?tr("暴击"):"");
+function numberArt(value:string,tone:string,critical:boolean,gear=-1){
+  const key=gear+":"+value+tone+(critical?tr("暴击"):"");
   const existing=numberCache.get(key);
   if(existing)return existing;
+  if(gear>=0){
+    const tile=secretDigits(gear,value,critical,tr("暴击"));
+    if(numberCache.size>=128)numberCache.delete(numberCache.keys().next().value!);
+    numberCache.set(key,tile);
+    return tile;
+  }
   const text=critical?tr("暴击")+" "+value:value;
   const {c}=sheet(1,1);
   const font='900 58px "Arial Black","Segoe UI","Microsoft YaHei",sans-serif';

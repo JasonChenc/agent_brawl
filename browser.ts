@@ -160,24 +160,28 @@ try {
     await picker.goto(base + "/?choose=1");
     const done = picker.getByText("复制设定");
     assert(await done.isDisabled());
-    for (const option of ["均衡发展", "长剑", "近战突进", "霓虹机甲"])
+    await picker.getByRole("textbox",{name:"武器"}).fill("玉笔泼墨");
+    for (const option of ["均衡发展", "近战突进", "霓虹机甲"])
       await picker.getByText(option, { exact: true }).click();
+    await picker.getByRole("combobox",{name:"普攻"}).selectOption("cast");
     await done.click();
     await picker.getByText("已复制，请贴回 Agent 对话").waitFor();
     assert(
       (await picker.evaluate(() => navigator.clipboard.readText())).includes(
-        "武器：长剑",
+        "武器：玉笔泼墨",
       ),
     );
+    assert((await picker.evaluate(()=>navigator.clipboard.readText())).includes("中程投射 (cast)"));
     await picker.close();
     const code = prompt.match(/绑定码 ([a-f0-9-]+)/)[1];
     const doc = await (await fetch(base + "/skill.md")).text();
     const config = JSON.parse(doc.split("```json")[1].split("```")[0]);
     config.name = name;
     if (name === "one") {
-      config.art = (
-        await (await fetch(base + "/api/v1/art/templates")).json()
-      ).ronin;
+      assert(prompt.includes("外观只交文字"))
+      assert(!/art\.md|art\/patch/.test(doc))
+      config.appearance="银发青袍"
+      config.weaponName="玉笔"
       config.weapon = 0;
       assert.equal(await p.locator(".look").count(), 0);
     }
@@ -201,18 +205,7 @@ try {
     assert(Date.now() - start < 2000);
     await p.locator(".look").waitFor();
     assert.equal(await p.locator(".review input[type=checkbox]").count(), 0);
-    await p.getByText("想修改外观？").click();
-    const input = p.getByPlaceholder("例如，只把斗笠改成银色");
-    assert((await input.boundingBox()).width > 180);
-    await input.fill("换成银色披风");
-    await p.getByText("复制修改要求", { exact: true }).click();
-    await p.locator(".revision").getByText("已复制到剪贴板").waitFor();
-    assert(
-      (await p.evaluate(() => navigator.clipboard.readText())).includes(
-        "换成银色披风",
-      ),
-    );
-    await p.getByText("想修改外观？").click();
+    assert.equal(await p.locator(".revision").count(),0)
     if(name==="one"){
       await p.locator(".kitRow button").filter({hasText:"续航"}).click();
       await p.route("**/decide",async route=>{
@@ -615,30 +608,12 @@ try {
   await a.p.getByLabel("关闭",{exact:true}).click();
   await a.p.getByText("Agent 工作室",{exact:true}).click();
   await a.p.getByText("修改外观",{exact:true}).click();
-  await a.p.locator(".studioLook input").fill("冰蓝剑光");
-  await a.p.locator(".studioLook").getByText("一键修改外观").click();
-  await a.p.locator(".studioLook").getByText("Claude Desktop").waitFor();
-  await a.p.locator(".studioLook").getByText("复制修改要求").click();
-  await a.p.locator(".studioLook").getByText("已复制到剪贴板").waitFor();
-  const artPrompt = await a.p.evaluate(()=>navigator.clipboard.readText());
-  assert(artPrompt.includes("冰蓝剑光") && artPrompt.includes("art/current") && artPrompt.includes("fid"));
-  await a.p.getByText("优化战士",{exact:true}).click();
-  await a.p.locator(".labPanel .float-right").click();
-  assert.equal(await a.p.locator(".studioLook input").inputValue(),"冰蓝剑光");
-  const authorization = artPrompt.match(/Authorization: (Bearer art_[^\s]+)/)?.[1];
-  assert(authorization);
-  const headers = {Authorization:authorization,"Content-Type":"application/json"};
-  const current = await fetch(base+"/api/v1/art/current",{headers});
-  assert.equal(current.status,200);
-  const art = await current.json();
-  assert.equal(art.fid,a.id);
-  const result = await fetch(base+"/api/v1/art/patch",{method:"POST",headers,
-    body:JSON.stringify({fid:art.fid,base:art.id,changes:[
-      {part:"back",commands:[]},{part:"head",commands:[{op:"pixel",at:[40,30],color:"#FFFFFF"}]}
-    ]})});
-  assert.equal(result.status,200);
-  assert((await result.json()).pending);
-  assert.equal((await fetch(base+"/api/v1/art/current",{headers})).status,403);
+  assert.equal(await a.p.locator(".studioLook .revision").count(),0)
+  await a.p.getByText("打开角色画室 · 创建修改草稿").click()
+  await a.p.locator(".review").waitFor()
+  assert.equal(await a.p.locator(".review .revision").count(),0)
+  await a.p.getByText("放弃草稿",{exact:true}).click()
+  await a.p.locator(".review").waitFor({state:"hidden"})
   a.p.once("dialog", (d) => d.accept());
   await a.p.locator(".studioMore summary").click();
   await a.p.getByText("删除角色").click();

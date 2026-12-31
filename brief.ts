@@ -7,7 +7,7 @@ export const directions = [
     options: ["均衡发展", ...stats],
     hint: "攻击 50、攻速 20、暴击率 10",
   },
-  { label: "武器", options: weapons, hint: "双持冰晶短刃，以短刃为基础" },
+  { label: "武器", options: [], hint: "例如挥笔泼墨，或用意念操控飞剑" },
   {
     label: "技能",
     options: ["近战突进", "远程射击", "范围攻击"],

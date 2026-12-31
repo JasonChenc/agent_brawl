@@ -1,34 +1,49 @@
+import {feedback} from "./combatFeedback";
 import {basePets} from "./world";
 import {drawPetSecret} from "./petSecrets";
 import { companion,idlePartnerSheet,paintPartner } from "./companion";
 
 export function partnerLayer(el:HTMLElement,id:number){
-  const sheet=idlePartnerSheet(id);
-  if(!sheet)return;
+  if (!(id >= 0)) return;
+  const animal = id < basePets.length;
+  const size = animal ? 64 : 76;
+  const sheet = idlePartnerSheet(id);
+  if (!animal && !sheet) return;
   const canvas=document.createElement("canvas");
   canvas.className="partnerHD";
-  canvas.width=canvas.height=544;
+  canvas.width=canvas.height=animal ? 192 : 544;
   canvas.style.cssText="position:absolute;pointer-events:none;image-rendering:auto;transform-origin:50% 50%;";
   el.append(canvas);
   const ctx=canvas.getContext("2d")!;
+  let previous: HTMLCanvasElement | undefined;
   let last="";
   return {canvas,paint(matrix:DOMMatrix,t:number,mood:Parameters<typeof companion>[2]){
-    if(!sheet.naturalWidth)return false;
-    const n=mood==="wink"?11:Math.floor(t*.21)%16;
-    const pose=mood==="sad"||mood==="dizzy"?13:mood==="joy"||mood==="proud"?12:
-      mood==="spark"?9+Math.floor(t*.21/4)%3:mood==="tense"?8:
-      mood==="shock"||mood==="worry"?7:[0,0,0,0,0,0,0,1,1,1,2,3,2,4,5,5][n];
-    const key=pose+":"+n;
-    if(last!==key){
-      ctx.clearRect(0,0,544,544);
-      paintPartner(ctx,sheet,id,n,pose);
-      last=key;
+    if (animal) {
+      // Keep all reaction frames and use the same browser downsampling as AI partners.
+      const frame = companion(id,t,mood);
+      if (frame !== previous) {
+        ctx.clearRect(0,0,192,192);
+        ctx.drawImage(frame,0,0);
+        previous = frame;
+      }
+    } else {
+      if (!sheet?.naturalWidth) return false;
+      const n=mood==="wink"?11:Math.floor(t*.21)%16;
+      const pose=mood==="sad"||mood==="dizzy"?13:mood==="joy"||mood==="proud"?12:
+        mood==="spark"?9+Math.floor(t*.21/4)%3:mood==="tense"?8:
+        mood==="shock"||mood==="worry"?7:[0,0,0,0,0,0,0,1,1,1,2,3,2,4,5,5][n];
+      const key=pose+":"+n;
+      if(last!==key){
+        ctx.clearRect(0,0,544,544);
+        paintPartner(ctx,sheet,id,n,pose);
+        last=key;
+      }
     }
-    const w=Math.abs(matrix.a)*76,h=matrix.d*76;
+    const w=Math.abs(matrix.a)*size,h=matrix.d*size;
     const style=canvas.style;
     style.width=w/1080*100+"%";style.height=h/520*100+"%";
     style.left=(matrix.e-w/2)/1080*100+"%";
-    style.top=(matrix.f-44*matrix.d)/520*100+"%";
+    style.top=(matrix.f+(32-size)*matrix.d)/520*100+"%";
     style.transform=matrix.a<0?"scaleX(-1)":"none";
     return true;
   }};
@@ -120,6 +135,18 @@ export function battlePet(
     c.translate(-32,-32);
     drawPetSecret(c,outro>0?surprise??14:14,outro>0?outro:time);
     c.restore();
+  }
+  if(icon){
+    let done=false;
+    if(icon==="stars"){
+      for(let j=0;j<3;j++){
+        const theta=phase*Math.PI*2+j*2*Math.PI/3;
+        done=feedback(c,"spark",phase,22*Math.cos(theta),-33+6*Math.sin(theta),17);
+      }
+    }else if(icon==="heart")done=feedback(c,"heart",phase,0,-34-phase*9,27);
+    else if(icon==="sweat")done=feedback(c,"sweat",phase,24,-25+phase*10,22);
+    else if(icon==="confetti")done=feedback(c,"confetti",phase,0,-19,91,74);
+    if(done){c.restore();return}
   }
   const pixel = (a, b, w, h, col) => {
     c.fillStyle = col;

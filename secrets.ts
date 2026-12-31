@@ -94,7 +94,7 @@ export const secrets = [
     name: local("猫有九命", "貓有九命", "Nine Lives"),
     hint: local("它悄悄借了你一条命。", "牠悄悄借了你一條命。", "A little friend lent you a life."),
     condition: local("携带蜜糖猫，以低于 5% 的生命值获胜。", "攜帶蜜糖貓，以極低生命值獲勝。", "Win at critically low HP with Honey Cat."),
-    reward: local("蜜糖猫天使羽翼特效", "蜜糖貓天使羽翼特效", "Honey Cat Angel Wings"),
+    reward: local("天使猫心情动画", "天使貓心情動畫", "Angel Cat Emote"),
     rarity: epic,
   },
   // 11 狐火初现

@@ -1,3 +1,4 @@
+import {feedback} from "./combatFeedback";
 import {atlases} from "./sharedArt";
 // Bitmap masks are shared between the HUD and the battlefield.
 export const icons: Record<string, [string, number[]]> = {
@@ -46,9 +47,10 @@ export function statesAt(events: any[], tick: number, i: number, tail = 0) {
       const target = self.has(e.type) ? e.i : 1 - e.i;
       function stop(owner: number, k: string) {
         const prev = active[owner]?.get(k);
-        if (prev && prev.until > e.t) {
-          prev.until = e.t;
-          prev.replaced = k === e.type;
+        if (prev) {
+          // A cleanse, consumption or refresh cuts off even an existing fade.
+          prev.until = Math.min(prev.until, e.t);
+          prev.cutoff = e.t;
         }
       }
       if (e.type === "absorb" && e.until === e.t) stop(e.i, "shield");
@@ -64,7 +66,7 @@ export function statesAt(events: any[], tick: number, i: number, tail = 0) {
     timelines.set(events, rows);
   }
   return rows[i].filter(
-    (e) => e.t <= tick && tick < e.until + (e.replaced ? 0 : tail),
+    (e) => e.t <= tick && tick < e.until + tail && tick < (e.cutoff ?? Infinity),
   );
 }
 const fracture=typeof Image==="undefined"?null:new Image();
@@ -86,6 +88,16 @@ export function paintStatus(
     c.drawImage(fracture,frame%6*192,Math.floor(frame/6)*192,192,192,-44,-69,88,80);
     c.restore();
     return;
+  }
+  if(!calm && (k==="burn"||k==="bleed"||k==="poison"||k==="heal"||k==="cleanse"||k==="slow"||k==="shield")){
+    const [x,y,w,h]=placement[k];
+    const cycle=k==="burn"?16:k==="shield"?32:24;
+    const phase=Math.max(0,age)%cycle/cycle;
+    c.save();
+    c.globalAlpha*=Math.max(0,1-Math.max(0,expiry)/9)*(k==="shield"?.55:k==="cleanse"?.62:.86);
+    const drawn=feedback(c,k,phase,x,y,w,h);
+    c.restore();
+    if(drawn)return;
   }
   const atlas=atlases.bodyfx, idx=stateIndex.indexOf(k);
   if(idx<0||!atlas.naturalWidth)return;
@@ -135,6 +147,7 @@ function rim(){
   return el;
 }
 export function paintBreak(c:CanvasRenderingContext2D,age:number,calm:boolean){
+  if(!calm && feedback(c,"break",age/15,0,-43,110,108))return;
   if(!atlases.bodyfx.naturalWidth)return;
   const p=calm?.32:Math.min(1,age/15);
   c.save();

@@ -6,8 +6,6 @@ import {
   focuses,
   effects,
   guardStyles,
-  meleeForms,
-  isMelee,
 } from "./engine";
 import { arenas } from "./maps";
 import { conditions } from "./Tactics";
@@ -62,8 +60,8 @@ export function DraftComparison({ current, next }: Props) {
     ),
   );
   row(
-    tr("武器专精"),
-    pair.map((b) => tr(specs[b.weapon]?.[b.spec]?.[0] ?? "无")),
+    tr("战斗专精"),
+    pair.map((b) => tr(specs[b.spec]?.[0] ?? "无")),
   );
   row(
     t("防守", "防守", "Guard"),
@@ -74,9 +72,7 @@ export function DraftComparison({ current, next }: Props) {
       ["Q", "W", "R"][i],
       pair.map((b) => {
         const s = b.skills[i];
-        const form = isMelee(b.weapon)
-          ? meleeForms[s.delivery]?.[0]
-          : ranged[s.delivery];
+        const form = ranged[s.delivery];
         return [
           s.name,
           tr(form ?? s.delivery),

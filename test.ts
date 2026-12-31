@@ -6,6 +6,10 @@ import { sounds, sampleRate } from "./soundBank";
 import { cue } from "./sound";
 import { attacks } from "./attacks";
 import assert from "node:assert/strict";
+import { knockoutIndex, knockoutStyles } from "./knockout";
+const koSamples = Array.from({ length: 256 }, (_, seed) => knockoutIndex(seed));
+assert.deepEqual(koSamples, koSamples.map((_, seed) => knockoutIndex(seed)));
+assert.deepEqual(new Set(koSamples), new Set(knockoutStyles.keys()));
 import { codeMail, dictionaries, languageOf, translate } from "./locale";
 assert.deepEqual(Object.keys(dictionaries.en).sort(), Object.keys(dictionaries["zh-TW"]).sort());
 assert.equal(languageOf("zh-Hant-HK"), "zh-TW");
@@ -20,7 +24,26 @@ for (const purpose of ["创建账号", "绑定邮箱", "重置密码"]) {
   assert.match(codeMail("zh-TW", purpose, "012345").text, /驗證碼 012345/);
   assert.match(codeMail("zh-CN", purpose, "012345").text, /验证码 012345/);
 }
-import { basicConfig, develop, equip, presets, simulate } from "./engine";
+import { basicConfig, basicModes, compile, develop, equip, presets, simulate, validNew } from "./engine";
+// A skin change must not alter combat.
+for (const [basicMode, profile] of Object.entries(basicModes)) {
+  for (const spec of [0,1,2]) {
+    const actor = {...presets[0],basicMode,spec};
+    const base=compile(actor);
+    assert.equal(base.basicReach,profile.reach);
+    assert.deepEqual(base.skills,compile({...actor,basicMode:"shot"}).skills);
+    const baseline=simulate([actor,presets[2]],173);
+    for(let weapon=0;weapon<6;weapon++){
+      const next={...actor,weapon};
+      assert.deepEqual(compile(next),base);
+      const replay=simulate([next,presets[2]],173);
+      assert.deepEqual(replay.events,baseline.events);
+      assert.deepEqual(replay.frames,baseline.frames);
+    }
+  }
+}
+assert(!validNew({...basicConfig(presets[0]),basicMode:"unlimited"}));
+assert(!validNew({...basicConfig(presets[0]),finisher:"invalid"}));
 for (let w = 0; w < 6; w++) {
   const weapon = ["sword", "staff", "axe", "cannon", "bow", "knife"][w];
   for (const kind of ["bolt", "beam", "blast", "dash", "fan", "pulse"]) {
@@ -87,7 +110,7 @@ for (const key of Object.keys((await call("catalog")).delivery)) {
   const casts = m.events.filter(
     (e) => e.type === "cast" && e.i === 0 && e.j !== 3,
   );
-  assert(casts.length && casts.every((e) => e.contact > 0 && e.contact < 200));
+  assert(casts.length && casts.every((e) => !e.contact && e.reach===compile(m.input[0]).skills[e.j].reach));
   for (const e of casts) {
     assert(!("actor" in e));
     const sound = cue(e, 0);
@@ -235,13 +258,17 @@ await call("art/validate","",{art:{layers:[fine,hd]}});
 await call("art/validate","",{art:{layers:[{...hd,grid:144}]}},400);
 await call("art/validate","",{art:{layers:[{...fine,grid:72}]}},400);
 await call("art/validate", "", { art: ronin });
+const strand = {op:"curve",from:[15,20],control:[230,330],to:[375,20],width:4,color:"#ffeebb"};
+const steel = {op:"facet",points:[[9,9],[300,60],[240,380]],color:"#335577",shine:"#eeeeff",shadow:"#122244",material:"metal"};
+for (const [cmd,status] of [[strand,200],[steel,200],[{...strand,control:[384,12]},400],[{...strand,width:13},400],[{...steel,material:"other"},400]] as const)
+  await call("art/validate","",{art:{layers:[{part:"head",grid:384,commands:[cmd]}]}},status);
 const dot = { op: "pixel", color: "#112233", at: [34, 26] };
 for (const commands of [
   [{ ...dot, op: "script" }],
   [{ ...dot, at: [72, 0] }],
   [{ ...dot, color: "#00000000" }],
   [{ ...dot, op: "circle", radius: 19 }],
-  Array(501).fill(dot),
+  Array(1501).fill(dot),
   Array(13).fill({ ...dot, op: "rect", at: [0, 0], size: [72, 72] }),
 ]) {
   await call(

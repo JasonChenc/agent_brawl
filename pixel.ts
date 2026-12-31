@@ -1,9 +1,49 @@
+import {hasAtlas,atlasSprite} from "./atlasMotion";
+import {feedback} from "./combatFeedback";
 import {museOf} from "./muses";
 import {museFrame,museFx} from "./museArt";
 import { drawFrostBlade } from "./frostBlade";
 import { heldWeapon } from "./weaponPortrait";
 import { drawGothic } from "./gothicPresets";
 import { colors, presets } from "./engine";
+// Rasterize once per command. Palette bands stay aligned to the layer grid across poses.
+const detailCache = new WeakMap<object, {tile: HTMLCanvasElement, x:number, y:number}>();
+function paintDetail(ctx: CanvasRenderingContext2D, cmd: any) {
+  let entry = detailCache.get(cmd);
+  if (!entry) {
+    const path = cmd.points ?? [cmd.from,cmd.control,cmd.to];
+    const xs = path.map(v=>v[0]), ys = path.map(v=>v[1]);
+    const pad = Math.floor((cmd.width ?? 1)/2);
+    const x = Math.min(...xs)-pad, y = Math.min(...ys)-pad;
+    const w = Math.max(...xs)-x+pad+1, h = Math.max(...ys)-y+pad+1;
+    const {c,poly,rect} = sheet(w,h);
+    if (cmd.op === "curve") {
+      const n = 2*Math.max(w,h);
+      for (let j=0;j<=n;j++) {
+        const t=j/n, u=1-t;
+        const at=(v:number[])=>u*u*v[0]+2*u*t*v[1]+t*t*v[2];
+        rect(cmd.color,at(xs)-x-pad,at(ys)-y-pad,cmd.width,cmd.width);
+      }
+    } else {
+      poly(cmd.color,...path.flatMap(([u,v])=>[u-x,v-y]));
+      c.globalCompositeOperation="source-atop";
+      const stops = {
+        metal:[1,2,2,1,1,0,0,1,1,0],
+        cloth:[2,1,1,1,1,1,1,0,0,0],
+        glass:[0,1,2,2,1,0,1,1,2,1],
+        hair:[1,1,2,1,1,1,0,0,1,0],
+      }[cmd.material];
+      const palette=[cmd.shadow,cmd.color,cmd.shine];
+      for (let i=0;i<10;i++) {
+        const top=Math.round(h*i/10), end=Math.round(h*(i+1)/10);
+        rect(palette[stops[i]],0,top,w,end-top);
+      }
+    }
+    entry={tile:c.canvas,x,y};
+    detailCache.set(cmd,entry);
+  }
+  ctx.drawImage(entry.tile,entry.x,entry.y);
+}
 export function sheet(width: number, height: number) {
   const el = document.createElement("canvas");
   el.width = width;
@@ -47,6 +87,15 @@ export function aura(
   c.save();
   const pulse = Math.sin(time * 0.28);
   const phase = time * Math.PI / 36;
+  if(feedback(c,"spark",time%24/24,0,0,burst?29:14+pulse*3)){
+    const tintGlow=c.createRadialGradient(0,0,0,0,0,burst?18:10);
+    tintGlow.addColorStop(0,tint+"cc");
+    tintGlow.addColorStop(1,tint+"00");
+    c.fillStyle=tintGlow;
+    c.fillRect(-18,-18,36,36);
+    c.restore();
+    return;
+  }
   const dot = (x:number,y:number,w:number,h:number,color:string) => {
     c.fillStyle=color;
     c.fillRect(Math.round(x),Math.round(y),w,h);
@@ -108,6 +157,12 @@ export function aura(
 }
 export const tips = new WeakMap<HTMLCanvasElement, DOMPoint>();
 export function sprite(...args:Parameters<typeof paintSprite>) {
+  if(hasAtlas(args[0])){
+    const motion=args[3]
+    const canvas=atlasSprite(args[1]??0,args[2]??"full",typeof motion==="object"?motion:undefined,args[0])
+    tips.set(canvas,new DOMPoint(20,23))
+    return canvas
+  }
   if(museOf(args[0])){
     const body=museFrame(args[0]);
     tips.set(body,new DOMPoint(57,37));
@@ -219,6 +274,7 @@ function paintSprite(
         for (const cmd of l.commands) {
           const col = cmd.color,
             [u, v] = cmd.at ?? [0, 0];
+          if (cmd.op === "curve" || cmd.op === "facet") paintDetail(c,cmd);
           if (cmd.op === "polygon") p(col, ...cmd.points.flat());
           if (cmd.op === "pixel") r(col, u, v);
           if (cmd.op === "rect")

@@ -3,7 +3,7 @@ import { moonGrove } from "./moonGrove";
 import { landscape, animateLandscape } from "./landscapes";
 import { weatherFor } from "./world";
 
-export function livingScene(id: number, season: number, seed: number, backdrop?: (clock:number)=>HTMLCanvasElement) {
+export function livingScene(id: number, season: number, seed: number, backdrop?: (clock:number)=>HTMLCanvasElement, preview = false) {
   if(id===0)backdrop??=moonGrove(season);
   const base=backdrop?backdrop(0):landscape(id,false,season);
   const layer=sheet(1080,520),{c,rect:r}=layer;
@@ -14,7 +14,7 @@ export function livingScene(id: number, season: number, seed: number, backdrop?:
     ["#ee88b11a","#10bbda12","#ff853326","#91caff38"][season];
   const fleck = ["#ffbbde", "#fffb89", "#ff9739", "#edfbff"][season];
   const rain = ["细雨", "阵雨", "秋雨"].includes(weather);
-  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const calm = !preview && matchMedia("(prefers-reduced-motion: reduce)").matches;
   const sin = Math.sin;
   const detail=terrain(id,season,rain);
   let last = -1;

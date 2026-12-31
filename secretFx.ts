@@ -1,164 +1,420 @@
-// Centered scanlines. x = faceted metal, o = inset, + = accent, * = light.
+import { animateRelic, type GearMotion } from "./relicAnimation";
+import { detailSheet } from "./sharedArt";
+import { rankArt, hasRankCircle } from "./rankArt";
+// Theme colors follow the vault order.
 const designs = [
   // Combat
-  ["暗红残影","ff385d","ffca84","..xx...xx/xxxxx.xxxxx/xx**xxxxxxx/xxxxxxxxxxx/xxx.xxxx.xx/++..x.xx.++/..xxx.x../...xxx.../...xx..../..x......"],
-  ["时光沙漏","ffa843","78edff","+++++++++++/+xxxxxxxxx+/x.x.....x.x/x.x*****x.x/x..xxxxx..x/x...xxx...x/x....*....x/x...x.x...x/x..x.*.x..x/x.x.xxx.x.x/x.x*****x.x/+xxxxxxxxx+/+++++++++++"],
-  ["镜像棱晶","61daff","ffbcff","x/xxx/xx*xx/xx*oxxx/xx*xooxxx/+xx*xxoxxx+/.xxxoox*xx./xxxox*x/xx*xx/xxx/x/+"],
-  ["凤凰印记","ff622f","ffdf66","x...........x/xx....++...xx/xxx..+*+..xxx/x*xx..+..xx*x/.xx*xx+xx*xx./x..xx+++xx..x/.xxx+***+xxx./..xx.+++ .xx../xxx.x+x.xxx/.xx.+.xx./x.+.x/+/x"],
-  ["奥术符文","af75ff","79ffff","+/x.x/xx.xx/xx.+.xx/x.x.*.x.x/x.x.x*x.x.x/x..x.*.x..x/x.x.x*x.x.x/x.x.*.x.x/xx.+.xx/xx.xx/x.x/+"],
-  ["幻影足迹","58f7e7","dbffff","..xx.../..xxxx./.xx**xx/.xxx.xx/.xxxxxx/...xxx./..xx.../..xxx../..xxx../......./.+++.../++...../+"],
-  ["反噬之刃","ff526c","ffdf94","..........x/.........xx/........x*x/.......x*xx/..+...x*xx./..++.x*xx../...++xxx.../.x..+++..xx/..xx+o++xx./...xx..++../..xx....+../.+x......../++........."],
-  ["翡翠光环","3dfa98","fff59c","+/x*x/xx*xx/xxoxx/xx..xxx..xx/xx....x....xx/x*..+...+..*x/xxx.......xxx/xxxxxxxxxxx/..xxxxx../+"],
-  ["宿敌纹章","ff6654","61d4ff","x...+/xx...++/xxx...+++/xx*x...+*++/xx*xx.+*+++/..xxx*+++../..+++*xxx../++*++.xx*xx/++*+...x*xx/+++...xxx/++...xx/+...x"],
-  ["孤王王冠","ffba38","ff526e","*/xxx/x...xxx...x/xx.x***x.xx/xxxxx+xxxxx/x*xx+++xx*x/xxxxx+xxxxx/xooooooox/x*xxxxx*x/+++++++++"],
+  ["暗红残影", "ff385d", "ffca84"],
+  ["时光沙漏", "ffa843", "78edff"],
+  ["镜像棱晶", "61daff", "ffbcff"],
+  ["凤凰印记", "ff622f", "ffdf66"],
+  ["奥术符文", "af75ff", "79ffff"],
+  ["幻影足迹", "58f7e7", "dbffff"],
+  ["反噬之刃", "ff526c", "ffdf94"],
+  ["翡翠光环", "3dfa98", "fff59c"],
+  ["宿敌纹章", "ff6654", "61d4ff"],
+  ["孤王王冠", "ffba38", "ff526e"],
   // Companions
-  ["九命猫羽","ffb26a","fff6c9","+++++/+.....+/+++++/x.....x/xx...xx/xxxxxxx/xx*xxxx/++xxoxo xx++/+++xx+xx+++/++xxxxx++/+..xxx..+"],
-  ["苍蓝狐火","2798ff","73fff5","...x.../...xx../..xxx../..x*xx./.xx*xx./x.x+xxx.x/xxx+++xxx/xx++*++xx/x++***++x/x++***++x/xx++*++xx/xx+++xx/xxxxx"],
-  ["月白兔影","c0afff","fff29c","..xx..xx.../.x*x..x*x../.x+x..x+x../.x+x..x+x../..xxxxxx..+/..xxxxxx.++/.xxxxxxxx++/.xxoxxoxx++/.xxx++xxx++/..xxxxxx++./...++++++.."],
-  ["星灯流辉","aa79ff","ffef68","xxx/x.x/xxxxxxx/+xx***xx+/xx..+..xx/x..+++..x/x++***++x/x..+++..x/xx..+..xx/xxxxxxx/+/+. +/x.x"],
-  ["双生爪印","ff87bd","79edff",".xx.xx...../xx*.xxx..../xxx.xx...../..xx......./.xxxx....../xxxxxx.++.++/xx..xx.++.++/........++../.......++++./......++++++/......++..++"],
-  ["不离心结","ff7295","ffdc7b","xxx...xxx/x*xxx.xxxxx/xxxxxxxxxxx/xx++xxx++xx/x+**+++**+x/+xx++*++xx+/+++.xxx.+++/..+.x.+../++...++/+. ... .+"],
+  ["天使猫心情", "ffb26a", "fff6c9"],
+  ["苍蓝狐火", "2798ff", "73fff5"],
+  ["月白兔影", "c0afff", "fff29c"],
+  ["星灯流辉", "aa79ff", "ffef68"],
+  ["双生爪印", "ff87bd", "79edff"],
+  ["不离心结", "ff7295", "ffdc7b"],
   // Weather
-  ["雷霆电弧","ae83ff","fff678",".....xxx./....xxx../...x*x.../..x*x..+./.x*xxxxxx/xxxx+++x./...x++x../..x++x.../+.x+x..../.x+x...../.xx....../x........"],
-  ["冰晶足迹","70dfff","ffffff","x/x.x.x/x*x/x...x...x/xx..x..xx/xxxx+xxxx/x..xx+*+xx..x/xxxx+xxxx/xx..x..xx/x...x...x/x*x/x.x.x/x"],
-  ["落樱花雨","ff8cb3","ffdd62","xx.xx/xx*xx/x..xxx..x/xxx.xxx.xxx/x*xxx+xxxxx/xxx++*++xxx/xxxx+++xxxx/.xx.x+x.xx./xxxxxxx/xx*.xxx/xx...xx"],
-  ["暗月之印","9971ff","ffd790","xxxxx/..xx*x...../.x*xx....../.xxx....+../xxxx...+++./xxx...++*++/xxx....+++./xxxx....+../.xxxx.....x/.xxxxx..xx./..xxxxxxx../xxxxx"],
-  ["极光星幕","50efcf","bb84ff","........xx./......xx*x./...+..x*xx./..++xx*xo+./..+x*xxo++./.xx*xo+++../xx*xo++.+../xxx++.+..../xo++..+..../x.+......../..+........"],
-  ["四季流转","8ae565","ffad56","..xxx..++../.x*xx..+*+./.xxx...+++./..xx...++../....x.+..../.....*...../....+ .x..../..++...xx../.+++...xxx./.+*+..xx*x./..++..xxx.."],
+  ["雷霆电弧", "ae83ff", "fff678"],
+  ["冰晶足迹", "70dfff", "ffffff"],
+  ["落樱花雨", "ff8cb3", "ffdd62"],
+  ["暗月之印", "9971ff", "ffd790"],
+  ["极光星幕", "50efcf", "bb84ff"],
+  ["四季流转", "8ae565", "ffad56"],
   // Agent
-  ["觉醒之瞳","45eaff","ffe78a","+/x..+..x/xxxxxxx/xxx..*..xxx/xx..x*x..xx/x..xx+xx..x/xx..xxx..xx/xxx.....xxx/xxxxxxx/x..+..x/+"],
-  ["进化螺旋","79ff89","50dfff","x.......+/x*******+/xx.....++/xxx***+++/xx.++/x*+/++*xx/+++***xxx/++.....xx/+*******x/+.......x"],
-  ["精密芯核","47c5ff","ffcf55","x.x.x.x/xxxxxxxxx/xxoooooxx/xxoxxxxxoxx/.xox+++xox./xxox+*+xoxx/.xox+++xox./xxoxxxxxoxx/xxoooooxx/xxxxxxxxx/x.x.x.x"],
-  ["复仇准星","ff475e","ffbc68","+/xx.+.xx/xx..+..xx/x.......x/x..xxx..x/+++..x*x..+++/x..xxx..x/x.......x/xx..+..xx/xx.+.xx/+"],
-  ["超越之阶","b381ff","72faff","*/xxx/xx*xx/xx*.*xx/xxx...xxx/x.......x/+/+++/++*++/++*.*++/+++...+++/+.......+"],
-  ["原初棱核","69ffd2","fff3a6","x/xxx/xx*xx/xx...xx/xx.xxx.xx/xx.x+*.x.xx/x.x++*++x.x/xx.x.+.x.xx/xx.xxx.xx/xx...xx/xxxxx/xxx/+"],
-  ["星轨王冠","ffba4a","fff3b9","*/xxx/x*x/+.xxx.+/xx.x.x.xx/xxxxxxxxx/+++++++++/xxxxxxxxx"]
+  ["觉醒之瞳", "45eaff", "ffe78a"],
+  ["进化螺旋", "79ff89", "50dfff"],
+  ["精密芯核", "47c5ff", "ffcf55"],
+  ["复仇准星", "ff475e", "ffbc68"],
+  ["超越之阶", "b381ff", "72faff"],
+  ["原初棱核", "69ffd2", "fff3a6"],
+  ["星轨王冠", "ffba4a", "fff3b9"],
 ] as const;
 
-export const secretRewardNames = designs.map(d=>d[0]);
+export const secretRewardNames = designs.map((d) => d[0]);
 
-export const secretArt = designs.map(([,base,accent,shape])=>{
-  const colors=["#100e26","#302346","#"+base,"#"+accent,"#fffcef","#21173e66"];
-  const rows=shape.replaceAll(" ","").split("/");
-  const pixels=new Int8Array(289).fill(-1);
-  rows.forEach((row,y)=>{
-    for(let x=0;x<row.length;x++){
-      const k=(y+Math.floor((17-rows.length)/2))*17+x+Math.floor((17-row.length)/2);
-      const v=".ox+*".indexOf(row[x]);
-      if(v>0) pixels[k]=v;
-    }
-  });
-  const paths=colors.map(()=>"");
-  for(let k=0;k<pixels.length;k++){
-    const x=k%17,y=Math.floor(k/17);
-    let v=pixels[k];
-    if(v<0){
-      if(![-18,-17,-16,-1,1,16,17,18].some(d=>pixels[k+d]>0)) continue;
-      v=0;
-    }
-    const cell="M"+x+" "+y+"h1v1h-1z";
-    paths[v]+=cell;
-    if(v===2 && (pixels[k+17]<0 || pixels[k+1]<0)) paths[5]+=cell;
+export const secretIconUrl = (id: number) => `/shared/hd/secrets/${id}.webp`;
+const icons = new Map<number, HTMLImageElement>();
+export function relicImage(id: number) {
+  let img = icons.get(id);
+  if (!img) {
+    img = new Image();
+    img.src = secretIconUrl(id);
+    icons.set(id, img);
   }
-  return {colors,paths};
-});
+  return img;
+}
+const damageThemes = new Set([0, 1, 2, 3, 6, 8, 16, 22, 24, 25, 26]);
+export const hasSecretDamage = (id: number) => damageThemes.has(id);
+const digits: Record<string, number[]> = {
+  "−": [0, 0, 0, 15, 15, 0, 0],
+  0: [14, 27, 27, 27, 27, 27, 14],
+  1: [6, 14, 6, 6, 6, 6, 15],
+  2: [30, 3, 3, 14, 24, 24, 31],
+  3: [30, 3, 3, 14, 3, 3, 30],
+  4: [3, 7, 15, 27, 31, 3, 3],
+  5: [31, 24, 24, 30, 3, 3, 30],
+  6: [14, 24, 24, 30, 27, 27, 14],
+  7: [31, 3, 3, 6, 6, 12, 12],
+  8: [14, 27, 27, 14, 27, 27, 14],
+  9: [14, 27, 27, 15, 3, 3, 14],
+};
+const ink = "#160e29";
+const { round, sin, cos, PI } = Math;
+const tau = 2 * PI;
 
-const stamps:HTMLCanvasElement[]=[];
-const tau=Math.PI*2;
-const {round,sin,cos}=Math;
-
-// Local coordinates, origin between the fighter's feet. No mutable simulation state.
-export function drawSecret(c:CanvasRenderingContext2D,id:number,tick:number){
-  const art=secretArt[id];
-  if(!Number.isInteger(id)||!art||!Number.isFinite(tick)) return;
-  let sprite=stamps[id];
-  if(!sprite){
-    sprite=c.canvas.ownerDocument.createElement("canvas");
-    sprite.width=sprite.height=17;
-    const ctx=sprite.getContext("2d")!;
-    art.paths.forEach((path,i)=>{
-      if(path){ctx.fillStyle=art.colors[i];ctx.fill(new Path2D(path));}
-    });
-    stamps[id]=sprite;
+// A stepped incline, two-tone bevel and hard extrusion stay crisp at small sizes.
+export function secretDigits(
+  id: number,
+  value: string,
+  crit: boolean,
+  label: string,
+) {
+  const [, base, accent] = designs[id];
+  const el = document.createElement("canvas");
+  const c = el.getContext("2d")!;
+  c.font = "bold 8px sans-serif";
+  const pad = crit ? Math.ceil(c.measureText(label).width) + 3 : 0;
+  el.width = pad + 6 * value.length + 5;
+  el.height = 12;
+  if (crit) {
+    c.font = "bold 8px sans-serif";
+    c.lineWidth = 2;
+    c.strokeStyle = ink;
+    c.strokeText(label, 1, 9);
+    c.fillStyle = "#ffdb5c";
+    c.fillText(label, 1, 9);
   }
+  for (const layer of [0, 1, 2]) {
+    [...value].forEach((d, i) =>
+      digits[d]?.forEach((bits, y) => {
+        for (let x = 0; x < 5; x++)
+          if (bits & (16 >> x)) {
+            const u = pad + 1 + 6 * i + x + Math.floor((7 - y) / 3);
+            if (!layer) {
+              c.fillStyle = ink;
+              c.fillRect(u - 1, y + 1, 3, 5);
+            } else if (layer === 1) {
+              c.fillStyle = crit ? "#ae3315" : "#482753";
+              c.fillRect(u, y + 3, 1, 2);
+            } else {
+              c.fillStyle =
+                y < 2 ? "#fffef4" : y < 4 ? "#" + accent : "#" + base;
+              c.fillRect(u, y + 2, 1, 1);
+            }
+          }
+      }),
+    );
+  }
+  return el;
+}
+
+export function paintPopup(
+  c: CanvasRenderingContext2D,
+  tile: HTMLCanvasElement,
+  h: number,
+  age: number,
+) {
+  const kick = age < 4 ? sin((PI * age) / 4) : 0;
+  const w = (h * tile.width) / tile.height;
+  c.imageSmoothingEnabled = false;
+  c.scale(1 + kick * 0.22, 1 + kick * 0.35);
+  c.drawImage(tile, -w / 2, -h / 2, w, h);
+}
+
+let mask: HTMLCanvasElement | undefined;
+const trails = new Set([0, 2, 25, 26]);
+
+// Both the vault and combat draw equipment in the fighter's local coordinates.
+export function drawGear(
+  c: CanvasRenderingContext2D,
+  id: number,
+  outfit: number,
+  tick: number,
+  body: HTMLCanvasElement,
+  muse = false,
+  motion: GearMotion = {},
+) {
+  const wings = !muse && outfit >= 0;
+  // Background silhouettes and skies sit behind rank art. Side effects stay above it.
+  const trail = trails.has(id) || id===20 || id===22 || id===23;
+  if (trail) drawSecret(c, id, tick, body, muse, wings ? outfit : -1, motion);
+  if (wings) {
+    c.save();
+    c.translate(0, -42);
+    c.scale(4 / 3, 4 / 3);
+    rankArt(c, outfit, tick / 30);
+    c.restore();
+  }
+  if (!trail && id >= 0)
+    drawSecret(c, id, tick, body, muse, wings ? outfit : -1, motion);
+}
+
+function drawSecret(
+  c: CanvasRenderingContext2D,
+  id: number,
+  tick: number,
+  body: HTMLCanvasElement,
+  muse: boolean,
+  outfit: number,
+  motion: GearMotion,
+) {
+  const wings = outfit >= 0;
+  const circle = hasRankCircle(outfit);
+  if (!designs[id] || !Number.isFinite(tick)) return;
+  if (animateRelic(c,id,outfit,tick,muse,motion)) return;
+  const [, base, accent] = designs[id],
+    color = "#" + base,
+    light = "#" + accent;
+  const p = (Math.floor(tick) % 90) / 90,
+    a = tau * p;
+  const img = relicImage(id);
   c.save();
-  c.imageSmoothingEnabled=false;
-  const alpha=c.globalAlpha, p=((Math.floor(tick)%90)+90)%90/90, a=p*tau;
-  const dot=(x:number,y:number,k=2,w=2,h=w,f=1)=>{
-    c.fillStyle=art.colors[k]; c.globalAlpha=alpha*f;
-    c.fillRect(round(x),round(y),w,h);
+  c.imageSmoothingEnabled = false;
+  const box = (col: string, x: number, y: number, w: number, h: number) => {
+    c.fillStyle = col;
+    c.fillRect(round(x), round(y), w, h);
   };
-  const stamp=(x:number,y:number,f=1)=>{
-    c.globalAlpha=alpha*f;
-    c.drawImage(sprite,round(x)-8,round(y)-8);
+  const item = (x: number, y: number, size: number, alpha = 1) => {
+    if (!img.naturalWidth) return;
+    c.save();
+    c.globalAlpha *= alpha;
+    c.drawImage(img, round(x - size / 2), round(y - size / 2), size, size);
+    c.restore();
   };
-  const star=(x:number,y:number,f:number)=>{
-    dot(x-2,y,2,6,2,f); dot(x,y-2,3,2,6,f); dot(x,y,4,2,2,f);
+  const particles = detailSheet("particles");
+  function particle(index: number, x: number, y: number, size: number, angle = 0, stretch = 1) {
+    if (!particles.naturalWidth) return false;
+    c.save();
+    c.translate(round(x),round(y));
+    c.rotate(angle);
+    c.imageSmoothingEnabled = true;
+    c.drawImage(particles, index%4*64, Math.floor(index/4)*64, 64,64,
+      -size*stretch/2,-size/2,size*stretch,size);
+    c.restore();
+    return true;
+  }
+  const seasons = [0,6,7,5];
+  const star = (x: number, y: number, r: number) => {
+    box(color, x - r, y - 1, r * 2 + 2, 3);
+    box(color, x - 1, y - r, 3, r * 2 + 2);
+    box("#ffffe7", x - 1, y - 1, 3, 3);
   };
-  if(id===28||id===9||id===19||id===22){
-    const y=-111+2*sin(a);
-    stamp(0,y);
-    for(const s of [-1,1]){
-      star(s*(12+2*cos(a)),y+2,.6+.35*sin(a*s));
-      if(id===9) dot(s*18-2,y+4,2,5,1,.7);
-      if(id===19) dot(s*8,y+6+3*sin(a*s),3);
-      if(id===22) dot(s*16-4,y+5*sin(a),2,9,1);
+  const bounce = Math.max(0, sin(a * 3));
+  const raised = wings || muse;
+  const top = raised ? -105 : -94;
+  const radius = muse ? 51 : wings ? 55 : 39;
+  const alpha = c.globalAlpha;
+  if (id === 18) {
+    // Stagger depth, descent and flutter. Keep the central face clear.
+    for (let i = 0; i < 22; i++) {
+      const q = (p * (i % 3 ? 1 : 2) + i * .618) % 1;
+      const phase = q * tau + i * 2.4;
+      const side = i % 2 ? 1 : -1;
+      const x = side * (radius + (i % 5 - 2) * 8) + 10 * sin(phase) + 5 * sin(phase * 2);
+      const y = -122 + 136 * q;
+      const width = 2 + round(4 * Math.abs(cos(phase * 2)));
+      const tilt = sin(phase * 3) > 0 ? 2 : -2;
+      c.globalAlpha = alpha * Math.min(1, q * 9, (1 - q) * 7) * (i % 3 ? 1 : .72);
+      if (particle(0,x,y,i%3 ? 11 : 8,phase*2,.45+width/10)) continue;
+      box("#be416d", x, y + 1, width, 4);
+      box(color, x, y, width, 4);
+      box("#ffb7d3", x + tilt, y - 2, width, 4);
+      box("#fff0f6", x + tilt, y - 2, 2, 2);
     }
-  }else if(id===5||id===14||id===17){
-    for(let i=0;i<3;i++){
-      const q=(p+i/3)%1;
-      stamp(-21-28*q,i===1?3:-3,Math.min(1,q*12)*(1-q));
-      if(id===17) star(-22-28*q,-10*q,.8*sin(q*Math.PI));
-    }
-  }else if(id===4||id===7||id===21||id===27){
-    for(let i=0;i<36;i++){
-      const b=a+i*tau/36;
-      dot(34*cos(b),7*sin(b)-3,i%3?2:3,3,1,i%3?.48:.95);
-      if(i%9===0){
-        if(id===21){
-          c.globalAlpha=alpha;
-          c.fillStyle=["#ffadcf","#6bf7ac","#ffad56","#aeecff"][i/9];
-          c.fillRect(round(39*cos(b)),round(9*sin(b))-4,4,4);
-        }else star(39*cos(b),9*sin(b)-4,.9);
+  } else if (id === 9 || id === 28 || id === 19) {
+    const y = (muse ? -117 : -104) + 2 * sin(a);
+    item(muse ? -23 : 0, y, muse ? 25 : 30);
+    for (const side of [-1, 1])
+      star((muse ? -23 : 0) + side * (19 + 3 * cos(a)), y + 4 * sin(a * side), 3);
+  } else if (id === 13 || id === 15 || id === 12) {
+    for (let i = 0; i < 10; i++) {
+      const b = a + i * tau / 10;
+      const x = (radius + 7) * cos(b);
+      const y = -43 + 46 * sin(b) + 9 * cos(2 * b);
+      if (id === 13) {
+        if (!particle(3,x,y,i%2 ? 8 : 15,a)) star(x,y,3);
       }
+      else if (id === 15) {
+        if (particle(4,x,y,11+2*sin(b*3))) continue;
+        box(color,x-4,y-2,3,3);
+        box(color,x+1,y-2,3,3);
+        box(color,x-3,y,6,3);
+        box(light,x-1,y+3,2,2);
+      } else if (i % 5 === 0) item(x, y, 26);
+      else star(x, y, 2);
     }
-    stamp(-36,-14+sin(a)*3);
-  }else if(id===18||id===13||id===15){
-    for(let i=0;i<6;i++){
-      const q=(p+i/6)%1, x=(i%2?1:-1)*(34+9*sin(a+i*4)),y=-94+87*q;
-      const f=sin(q*Math.PI);
-      if(i%3===0) stamp(x,y,f);
-      else if(id===18){dot(x,y,2,4,2,f);dot(x+2,y-2,3,2,2,f);}
-      else star(x,y,f);
-    }
-  }else{
-    const y=-44+4*sin(a);
-    stamp(-40,y);
-    for(let i=0;i<12;i++){
-      const s=i%2?1:-1,q=(p+i/12)%1,f=sin(Math.PI*q);
-      const x=s*(34+5*sin(q*tau)),h=-9-66*q;
-      switch(id){
-        case 0: dot(-31-q*15,h,2,9,3,.65*f);break;
-        case 1: dot(-42+3*sin(i),y+9+q*24,3,2,2,f);break;
-        case 2: case 8: case 12:
-          if(i===0) stamp(40,-88-y,id===2?.55:.9);
-          dot(x,h,id===8&&s>0?3:2,2,5,f);break;
-        case 3: case 10: case 11:
-          dot(x,h*.64,id===10?3:2,3,7,f);dot(x-s*2,h*.64+5,3,2,3,f);break;
-        case 6: dot(x,h,2,2,6,f);dot(x+s*2,h-2,4,2,3,f);break;
-        case 16:{
-          const b=(i-6)*.7+Math.floor(p*10);
-          dot(-39+4*sin(b),-78+i*6,3,2,7,.55+.4*cos(3*a));
-          dot(-39+4*sin(b),-72+i*6,4,round(4*(sin(b+.7)-sin(b)))||1,1);
-          break;
+  } else if (id === 11 || id === 3 || id === 20 || id === 22 || id === 23 || id === 24 || id === 16) {
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 14; i++) {
+        const q = (p * 2 + i / 14 + side * .1 + 1) % 1;
+        const y = -4 - 94 * q;
+        const x = side * (radius + 8 * sin(q * tau + a * side));
+        c.globalAlpha = alpha * Math.min(1, 6 * q, 6 * (1 - q));
+        if (id === 16) {
+          const offset = (j:number) => round(9 * sin(j * 3.7 + Math.floor(p * 15) + side));
+          for (let k = 0; k < 7; k++) {
+            const dx = offset(i) + (offset(i+1) - offset(i)) * k / 7;
+            box(color,x+dx,-8-i*7-k,6,3);
+            box("#fffde2",x+dx+1,-8-i*7-k,3,2);
+          }
+        } else if (id === 20) {
+          c.globalAlpha *= .55;
+          box(i%2 ? light : color,x + side * (i%5)*3,y,4,12+round(8*sin(a+i)));
+          if(i%4===0) star(x,y,3);
+        } else if (id === 23) {
+          const dx = 9 * sin(2 * tau * q + a);
+          box(color,x+dx,y,4,4);
+          box(light,x-dx,y,3,3);
+        } else if (id === 22) {
+          const dx = side * (i % 4) * 5;
+          box(color,x+dx,y,3,4);
+          box("#edffff",x+dx,y,2,2);
+          if (i % 3 === 0) box(light,x+dx,y+6,2,6);
+        } else if (id === 24) {
+          box(color,x,y,2,7);
+          if(i%2) box(light,x-2,y,6,2);
+          else {box(light,x+4,y,2,7);box(light,x,y+5,5,2);}
+        } else {
+          const h = -5 - q * (id === 3 ? 92 : 60);
+          if (id === 3) {
+            const plume = side * (28 + q * 42 + 4 * sin(a + i));
+            if (particle(2,plume,h,18+6*q,side*.42-.78)) continue;
+            box(color,plume,h,5,10);
+            box(color,plume+side*3,h-5,4,7);
+            box(light,plume+side*2,h,2,8);
+            continue;
+          }
+          const fx = x + side * (9 * sin(q * 12) - 8);
+          if (particle(1,fx,h,22-10*q,.25*sin(a+i))) continue;
+          box(color,fx,h,6,10);
+          box(color,fx+side*3,h-4,4,6);
+          box(light,fx+1,h+3,3,6);
         }
-        case 20: dot(x,h,2,3,13,.38*f);dot(x,h,3,3,2,f);break;
-        case 23: dot(-40+8*sin(q*tau*2),h,2,2,2,f);dot(-40-8*sin(q*tau*2),h,3,2,2,f);break;
-        case 24: dot(x,h,2,2,6,f);dot(x,h,4,4,1,f);break;
-        case 25: dot(-41+13*cos(a+i*tau/12),y+13*sin(a+i*tau/12),i%3?2:3);break;
-        case 26: dot(x,h,3,3,2,f);dot(x+2,h+2,2,3,2,f);dot(x-2,h+2,2,3,2,f);break;
       }
     }
+  } else if (id === 10) {
+    const y = top - 4 * bounce;
+    item(-43, y, 38 + round(3 * bounce));
+    const heart = [54, 127, 127, 62, 28, 8];
+    const lift = (p * 2) % 1;
+    c.translate(-67, round(y + 5 - 16 * lift));
+    c.globalAlpha *= Math.min(1, (1 - lift) * 5);
+    for (const border of [1, 0])
+      heart.forEach((bits, row) => {
+        for (let x = 0; x < 7; x++)
+          if (bits & (1 << x))
+            box(
+              border
+                ? ink
+                : row === 1 && x === 1
+                  ? "#fff"
+                  : row < 3
+                    ? "#ff799b"
+                    : "#eb315c",
+              x * 2 - 7 - border,
+              row * 2 - 6 - border,
+              2 + 2 * border,
+              2 + 2 * border,
+            );
+      });
+  } else if (id === 5 || id === 14 || id === 17) {
+    for (let i = 0; i < 3; i++) {
+      const q = (p * 2 + i / 3) % 1;
+      const x = circle ? -40 - 36 * q : -21 - 39 * q;
+      const y = (circle ? 10 : 0) + (i % 2 ? 3 : -4);
+      c.save();
+      c.globalAlpha *= 1 - q * .85;
+      if (id !== 17 || !particle(5,x,y,21-7*q,a)) item(x,y,round(23-8*q));
+      c.restore();
+      star(x - 3, y - 9, 2);
+    }
+  } else if (hasSecretDamage(id)) {
+    // Trailing streaks flare behind the relic, never over the fighter's face.
+    const y = -52 + round(4 * sin(a));
+    for (let i = 0; i < 5; i++) {
+      const q = (p * 3 + i / 5) % 1;
+      const x = -35 - 19 * q,
+        h = y + 8 * i - 16;
+      box(i % 2 ? light : color, x, h, round(18 * (1 - q)) + 2, 3);
+    }
+    if (trails.has(id)) {
+      if (!mask) {
+        mask = document.createElement("canvas");
+        mask.width = mask.height = 96;
+      }
+      const g = mask.getContext("2d")!;
+      g.globalCompositeOperation = "source-over";
+      g.clearRect(0, 0, 96, 96);
+      g.drawImage(body, 0, 0, 96, 96);
+      g.globalCompositeOperation = "source-in";
+      g.fillStyle = id === 0 ? "#e31c44" : color;
+      g.fillRect(0, 0, 96, 96);
+      if (id === 26) for (let y = 0; y < 96; y += 4) g.clearRect(0, y, 96, 2);
+      const size = muse ? 124 : 96;
+      c.save();
+      const alpha = c.globalAlpha;
+      for (const n of [2, 1]) {
+        c.globalAlpha = alpha * (n === 1 ? 0.58 : 0.26);
+        c.drawImage(
+          mask,
+          -size / 2 - round(n * (12 + 4 * sin(2 * a)) + (wings ? 32 : 0)),
+          muse ? -116 : -85,
+          size,
+          size,
+        );
+      }
+      c.restore();
+    } else item(-radius, y, 30);
+    star(-52, y - 12, round(3 + 2 * sin(a * 3)));
+  } else {
+    if (circle) {
+      // Orbit the outside of the rank seal without drawing a second solid ring.
+      item(-66, -5 + 4 * sin(a), 28);
+      for (let i = 0; i < 4; i++) {
+        const q = (p + i / 4) % 1;
+        const x = 116 * q - 58,
+          y = 9 + 12 * sin(PI * q);
+        if (id === 21 && particle(seasons[i],x,y,14)) continue;
+        const tone =
+          id === 21 ? ["#ff9fc3", "#95ff71", "#ff9933", "#91e9ff"][i] : color;
+        box(tone, x - 9, y, 10, 2);
+        box(tone, x - 2, y - 3, 5, 7);
+        box(light, x - 3, y - 1, 7, 3);
+        box("#fff", x - 1, y - 1, 3, 3);
+      }
+      c.restore();
+      return;
+    }
+    for (let i = 0; i < 64; i++) {
+      const b = a + (i * tau) / 64;
+      const x = 42 * cos(b),
+        y = 9 * sin(b) - 3;
+      box(i % 4 === 0 ? light : color, x, y, 4, 2);
+      if (i % 16 === 0) star(x, y - 3, 4);
+      if (id === 27)
+        box(i % 2 ? light : color, x, y - 9 - 4 * sin(3 * b + a), 3, 2);
+    }
+    item(raised ? -57 : -38, -24 + 5 * sin(a), 32);
+    if (id === 21)
+      for (let i = 0; i < 4; i++) {
+        const b = a + (i * PI) / 2;
+        if (particle(seasons[i],46*cos(b),12*sin(b)-9,14)) continue;
+        box(
+          ["#ff9fc3", "#95ff71", "#ff9933", "#91e9ff"][i],
+          46 * cos(b),
+          12 * sin(b) - 9,
+          6,
+          5,
+        );
+      }
   }
   c.restore();
 }

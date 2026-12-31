@@ -12,7 +12,7 @@ import { arenas } from "./maps";
 import { badges,honors, syncRankGear, recordRank, award, career, candidates, ranks, rank } from "./career";
 import { weekly, signals, omens, plans, strategy } from "./arena";
 import { ronin, gilded } from "./costume";
-import { parts, artSchema } from "./engine";
+import { parts, artSchema, artLimits } from "./engine";
 import Fastify from "fastify";
 import serve from "@fastify/static";
 import { PrismaClient } from "@prisma/client";
@@ -83,6 +83,16 @@ function write(id: string, data: any) {
   writeFileSync(file(id) + ".tmp", JSON.stringify(data));
   renameSync(file(id) + ".tmp", file(id));
 }
+import {unlinkSync} from "node:fs"
+// Track only newly generated, unpublished assets. Published versions can be referenced by archived replays.
+function unusedDrafts(s:any){
+ if(!s.unpublished)return []
+ const ids=new Set([...s.agents,...s.fighters].map(a=>a.draft?.config.atlas))
+ const published=new Set(s.fighters.flatMap(f=>f.versions.map(v=>v.atlas)))
+ const unused=s.unpublished.filter(id=>!ids.has(id)&&!published.has(id))
+ s.unpublished=s.unpublished.filter(id=>ids.has(id)&&!published.has(id))
+ return unused
+}
 const replays = new Map();
 async function run(mut: boolean, fn: (s: any) => any) {
   if (db)
@@ -98,6 +108,8 @@ async function run(mut: boolean, fn: (s: any) => any) {
       const s = state?.data ?? structuredClone(initial),
         out = fn(s);
       if (mut) {
+        const unused=unusedDrafts(s)
+        if(unused.length)await table.deleteMany({where:{id:{in:unused.map(id=>"atlas:"+id)}}})
         if (out.frames) await table.create({ data: { id: out.id, data: out } });
         await table.update({ where: { id: "state" }, data: { data: s } });
       }
@@ -114,7 +126,11 @@ async function run(mut: boolean, fn: (s: any) => any) {
       } else write(out.id, out);
     }
     if (test || demo) memory = s;
-    else write("state", s);
+    else {
+      const unused=unusedDrafts(s)
+      write("state",s)
+      for(const id of unused)try{unlinkSync(file("atlas:"+id))}catch{}
+    }
   }
   return out;
 }
@@ -144,6 +160,8 @@ app.addHook("onRequest", async (req) => {
     );
   }
 });
+import {atlasService} from "./atlasService";
+const studio=atlasService({app,run,check,db,read,write,test,demo})
 const routes: any = {};
 const field = { type: "string" };
 function route(method: "GET" | "POST", path: string, handler: any, body?: any) {
@@ -170,6 +188,7 @@ function route(method: "GET" | "POST", path: string, handler: any, body?: any) {
   app.route({
     method,
     url: p,
+    ...(path==="drafts/:id/atlas"?{bodyLimit:2900000}:{}),
     handler: async (req, res) => {
       res.header("Cache-Control", "no-store");
       const token = req.headers.authorization?.replace(/^Bearer /, "") || "";
@@ -200,6 +219,20 @@ function route(method: "GET" | "POST", path: string, handler: any, body?: any) {
         user,
         token,
       };
+      if(path==="originals/:id"){
+        check(user)
+        const file=studio.raw.open(user,args.id)
+        check(file,"原图已过期或不可用",404)
+        return res.header("Content-Disposition","attachment; filename=atlas-4096.png").type("image/png").send(file)
+      }
+      if(path==="drafts/:id/calibration"){
+        check(user)
+        return studio.authorize(user,args.id,args.b)
+      }
+      if(path==="drafts/:id/atlas"){
+        check(user && (method==="GET" || req.headers["content-type"]?.split(";")[0]==="application/json"))
+        return studio.handle(user,args.id,args.b,method==="POST")
+      }
       if (path.startsWith("matches/:id")) {
         check(/^[a-f0-9-]{36}$/.test(args.id), "无效对局", 404);
         const m = db
@@ -345,6 +378,7 @@ get("config", async ({ user }) => ({
   providers,
   site: providers.length ? env.SITE_URL : undefined,
   loggedIn: !!user,
+  imageStudio: !!env.TOKEN_LINK_API_KEY && !demo,
   local: test || (!db && !prod),
   demo,
 }));
@@ -707,9 +741,7 @@ get("art/templates", () => ({ ronin, gilded }));
 get("art/parts", () => ({
   parts,
   canvas: 72,
-  maxLayers: 20,
-  maxCommands: 500,
-  maxColors: 32,
+  ...artLimits,
   schema: artSchema,
 }));
 post("art/validate", { art: artSchema }, ({ b }) => {
@@ -728,6 +760,11 @@ function appearanceTarget(s, fid, user) {
   return { holder, current, v: f?.versions.length ?? 0 };
 }
 
+post("fighters/:id/illustrate",{},({s,user,id})=>{
+ const {holder,current,v}=appearanceTarget(s,id,user)
+ check(v&&!holder.draft,"请先处理工作室已有草稿",409)
+ return stage(holder,structuredClone(current.config),id)
+})
 post("fighters/:id/polish", {v:{type:"integer",minimum:1}}, ({s,user,id,b})=>{
   const {holder,current,v}=appearanceTarget(s,id,user);
   check(!holder.draft && v===b.v && !current.config.polished,"请刷新后查看当前版本或草稿",409);
@@ -775,10 +812,10 @@ post(
     palette:{type:"array",minItems:1,maxItems:3,items:{type:"object",additionalProperties:false,required:["slot"],properties:{slot:{type:"integer",minimum:0,maximum:2},tint:schema.properties.skills.items.properties.tint,accent:schema.properties.skills.items.properties.accent}}},
     changes: {type:"array",minItems:1,maxItems:parts.length,items:{
       type:"object",required:["part","commands"],additionalProperties:false,
-      properties:{part:{enum:parts},grid:{enum:[72,144,216]},commands:{...artSchema.properties.layers.items.properties.commands,minItems:0}}
+      properties:{part:{enum:parts},grid:{enum:artLimits.grids},commands:{...artSchema.properties.layers.items.properties.commands,minItems:0}}
     }},
     part: { enum: parts },
-    grid: { enum: [72,144,216] },
+    grid: { enum: artLimits.grids },
     commands: {
       ...artSchema.properties.layers.items.properties.commands,
       minItems: 0,
@@ -1093,7 +1130,7 @@ post("optimization/context", { code: field }, (args) => {
     matches: grant.matches ?? [grant.match], goal: grant.goal, locks: grant.locks,
     config: { ...base, rules: readableRules(rules) },
     options: {
-      specs: specs[config.weapon],
+      specs,
       deliveries: Object.keys(baseDelivery),
       branches: Object.fromEntries(Object.entries(effects).map(([k,v])=>[k,v[0]])),
       conditions: schema.properties.rules.items.properties.when.enum,
@@ -1120,7 +1157,7 @@ const buildFields = {
 };
 function applyTree(config, patch) {
   if (patch.spec !== undefined) {
-    check(Number.isInteger(patch.spec) && specs[config.weapon][patch.spec], "无效专精",400);
+    check(Number.isInteger(patch.spec) && specs[patch.spec], "无效专精",400);
     config = {...config,spec:patch.spec};
   }
   if (patch.branches === undefined && patch.deliveries === undefined) return config;
@@ -1294,6 +1331,10 @@ function checkNew(b: any) {
   return baseStats(b);
 }
 post("fighters/validate", schema, ({ b }) => checkNew(b));
+get("originals/:id",()=>({}))
+post("drafts/:id/calibration",{},()=>({}))
+get("drafts/:id/atlas",()=>({}));
+post("drafts/:id/atlas",{},()=>({}));
 get("drafts", ({ user, s }) => {
   check(user);
   return [...s.agents, ...s.fighters]
@@ -1326,6 +1367,7 @@ post(
       (a) => a.owner === user && a.draft?.id === id,
     );
     check(user && a && typeof b.approve === "boolean");
+    check(!studio.pending(s.imageAccounts?.[user]),"请等待生图完成",409)
     let { config, fid } = a.draft;
     if (b.approve && a.draft.optimization)
       check(
@@ -1371,7 +1413,7 @@ post(
         config = { ...config, guardStyle: b.guardStyle };
       }
       if (b.rules !== undefined) config = { ...config, rules: b.rules };
-      config = develop({...config,spec:b.spec??preset?.spec[config.weapon]??config.spec??0}, branches);
+      config = develop({...config,spec:b.spec??preset?.spec??config.spec??0}, branches);
       validate(config);
     }
     const optimized = a.draft.optimization;
@@ -1482,6 +1524,7 @@ post("fighters", schema, ({ s, agent, b }) => {
     "已有角色，请提交新版本",
     409,
   );
+  check(!b.atlas&&!b.calibration);
   checkNew(b);
   return stage(agent, b, randomUUID());
 });
@@ -1492,7 +1535,14 @@ for (const rollback of [false, true])
     ({ fighter, id, owns, b, s }) => {
       const f = fighter(id);
       check(owns(f));
-      if (!rollback) checkNew(b);
+      if (!rollback) {
+        const old=f.versions.at(-1)
+        check(!b.atlas||b.atlas===old.atlas)
+        if(old.atlas)b.atlas=old.atlas
+        delete b.calibration
+        if(old.calibration)b.calibration=old.calibration
+        checkNew(b);
+      }
       const config = rollback ? f.versions[b.v - 1] : b;
       return stage(s.agents.find((a) => a.id === f.agent) ?? f, config, id);
     },
