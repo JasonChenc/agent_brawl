@@ -1,4 +1,7 @@
 {
+  "v2.3.3 · 技能衍生 · 2027-01-01": "v2.3.3 · Skill variants · 2027-01-01",
+  "每招保留原玩法，另有三种衍生玩法。修复旧角色显示全部可选招式的问题。": "Each skill has its original form and three variants. Fixed older fighters showing every form in the slot.",
+  "创建或重绘角色时，画室会根据三招的原始设计自动生成九套衍生特效。": "When you create or redraw a fighter, the studio automatically generates nine effects based on the three original skills.",
   "异常": "Ailments",
   "生存": "Survival",
   "确认替换素材": "Replace artwork",
