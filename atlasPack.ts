@@ -121,6 +121,21 @@ export async function packVariants(raw:Buffer){
   const rows=Array(4096).fill(0);
   for(let y=0;y<4096;y++)for(let x=0;x<4096;x++)if(alpha(x,y)>40)rows[y]++;
   const ys=cuts(rows,9);
+  // Thin translucent bloom can bridge otherwise separate rows. Only feather
+  // narrow seams with no opaque core. Joined silhouettes still fail validation.
+  for(const y of ys.slice(1,-1)){
+    if(rows[y]<=16 && rows[y-1]<=16)continue;
+    if(Math.max(rows[y],rows[y-1])>256)throw Error("tile");
+    for(let dy=-6;dy<6;dy++)for(let x=0;x<4096;x++){
+      const offset=((y+dy)*4096+x)*4+3;
+      if(pixels[offset]>140)throw Error("tile");
+      pixels[offset]=Math.round(pixels[offset]*Math.min(1,Math.abs(dy+.5)/6));
+    }
+    for(const line of [y-1,y]){
+      rows[line]=0;
+      for(let x=0;x<4096;x++)if(alpha(x,line)>40)rows[line]++;
+    }
+  }
   const result:Buffer[]=[];
   for(let r=0;r<9;r++){
     const top=ys[r],bottom=ys[r+1];

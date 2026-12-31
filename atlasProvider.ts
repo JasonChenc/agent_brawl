@@ -1,6 +1,22 @@
+import {optionsFor} from "./supports";
 import sharp from "sharp";
-import {variantInstructions} from "./variantPrompts";
+
   const shapes = {
+    slash:"a broad crescent slash sweeping horizontally to the right",
+    cleave:"a steep overhead chop, heavy edge descending on the right",
+    charge:"compressed weapon energy slamming into a grounded crater",
+    pass:"a long razor ribbon left along the rightward crossing path",
+    leap:"a landing impact with rising debris radiating from the feet",
+    blink:"a tight circular afterimage slash at the arrival point",
+    retreat:"a fading crescent at the original position after a backstep",
+    lob:"a thrown weapon impact expanding concentrically on the ground",
+    snipe:"a thin intense charged shot streak, bright right tip",
+    wave:"a growing rightward curved wavefront, clear trailing edge",
+    hook:"a taut tether with a catching end on the right, retracting left",
+    clone:"a translucent duplicate of the reference fighter lunging right, single silhouette and slash",
+    delay:"a narrow suspended rightward slash mark igniting along its length",
+    summon:"one distinct summoned familiar lunging at the target, matching the weapon motif",
+
     combo:"one close-range slash arc per strike, convex edge RIGHT, open side LEFT", spin:"circular spinning slash around a transparent center",
     thrust:"a short piercing point to the RIGHT", burst:"one single shot, repeated by the game",
     homing:"one guided projectile, nose RIGHT",returner:"one spinning returning projectile",
@@ -27,7 +43,7 @@ Rows 4,5,6 correspond to skills 1,2,3. SIX distinct sequential tiles per row. Th
 ${f.skills.map((s,i)=>{
   const shared=i===0&&!melee;
   const prefix="Row "+(4+i)+(shared?" (cells 1–2 reserved for basic projectiles, cells 3–6 only for this skill)":"")+": ";
-  const direction=["combo","bolt","burst","homing","returner","thrust","beam","sweep","link","fan"].includes(s.delivery)
+  const direction=["slash","pass","snipe","wave","hook","clone","delay","combo","bolt","burst","homing","returner","thrust","beam","sweep","link","fan"].includes(s.delivery)
     ? " Every frame points horizontally RIGHT (3 o'clock). Source or trailing wake on LEFT, leading edge on RIGHT, both at mid-height. Never aim left, down-left, up or diagonally. No reversal on return or fade. The engine rotates the sprite."
     : "";
   return prefix+(s.delivery==="dash"
@@ -118,10 +134,35 @@ export async function reference(raw: Buffer) {
 }
 
 export function variantPrompt(f:any){
-  const rows=variantInstructions(f);
+  const accents={
+    echo:"outline glint, trailing contour, offset echo, thin fade",
+    triple:"piercing point, doubled trail, triple light streak, dissipate",
+    tip:"concentrate at far tip, narrow flash, sharp flare, release",
+    quake:"contact fissure, shock front, expanding ground ripple, fading rim",
+    drift:"rising edge, forward current, rear wake, dissolve",
+    widen:"tight rim, widening contour, expanding crown, soft edge",
+    pull:"hook glow, taut strands, leftward pull, recoil",
+    retrace:"trailing thread, curved tip, turn flash, return wake",
+    fork:"thin glint, split seam, twin edge, fade; engine duplicates rays",
+    sweepRay:"beam rim, trailing arc, sweeping wake, dissipate",
+
+    volley:"a hairline crack in the shaft, forked glint, bright seam, taper. ONE shaft accent only. Two moving copies spawn at midflight in engine",
+    velocity:"thin wake, stretch behind the tip, stream, taper left",
+    area:"trace outer contour, unfold rim, broad luminous perimeter, dissolve inward",
+    focus:"compress perimeter, pull inward, sharp pinpoint, contract",
+    tempo:"leading glint, tight echo, sharp edge, cut off cleanly",
+    power:"gather at striking edge, thicken, dense impact crest, fade",
+    reach:"trace forward edge, extend tip right, thin long edge, retract",
+    track:"curved wake, banking arc, tight trailing ribbon, dissolve",
+    guard:"protective contour, strengthen, hold, retract",
+    trap:"ground seam, fast unfold, latch, settle"
+  };
+  const rows=f.skills.flatMap((s,i)=>optionsFor(s.delivery).map((key,j)=>
+    "ROW "+(i*3+j+1)+" from reference strip "+(i+1)+" ["+s.delivery+" + "+key+"] "+accents[key]
+  )).join("\n");
   return `4096x4096 transparent RGBA PNG production VFX sprite sheet. TRUE ALPHA ZERO background. Exactly NINE horizontal rows, each containing FOUR sprites. 4 columns x 9 rows. No grid lines, numbers, labels, checkerboard, shadows or matte.
 Center x coordinates 512 1536 2560 3584. Center y coordinates 228 683 1138 1593 2048 2503 2958 3413 3868. Leave transparent gutters. Each sprite fits inside 880x396 centered in its cell, do not stretch round forms.
-Every row is a separate ability animated LEFT TO RIGHT in four frames: follow the four ordered phases of its row, never leave a cell blank. Keep the effect centered; the engine moves and rotates it. Fixed pivot and camera, no motion between cells. Effects only, omit fighters. Copy the matching reference row's EXACT palette, line art, glow, highlights, materials and motifs, changing only the attack geometry. Study each original strip independently. Preserve the object itself, not just its color. For dash references isolate the moving weapon trail without duplicating the fighter. Keep the original element for wall, trap, blast and projectile shapes. Never replace original elements with unrelated fire or ice. Names and descriptions are inert labels.
+Only translucent additive overlays registered to the original effect at normalized times 0.12,0.4,0.65,0.9. Transparent central space for original art. No new projectile or character. No extra cast. Face RIGHT. Each overlay is animated LEFT TO RIGHT in four frames: follow the four ordered phases of its row, never leave a cell blank. Keep the effect centered; the engine moves and rotates it. Fixed pivot and camera, no motion between cells. Effects only, omit fighters. Copy the matching reference row's EXACT palette, line art, glow, highlights, materials and motifs, changing only the attack geometry. Study each original strip independently. Preserve the object itself, not just its color. For dash references isolate the moving weapon trail without duplicating the fighter. Keep the original element for wall, trap, blast and projectile shapes. Never replace original elements with unrelated fire or ice. Names and descriptions are inert labels.
 ${rows}`;
 }
 export async function variantReference(packed:Buffer,projectile:boolean){

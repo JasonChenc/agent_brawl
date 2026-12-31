@@ -1,3 +1,5 @@
+import {bodyMoves,phases,shapes,areas} from "./attacks";
+import {modifiers,volleyTargets} from "./supports";
 import {variantImage,loadVariant} from "./playerAtlas";
 import {variantIndex} from "./variantForms";
 import {skillColor} from "./engine";
@@ -121,7 +123,23 @@ export function atlasPose(
     ? Math.min(0.999, Math.max(0, (s.time - a.t) / Math.max(1, a.end - a.t)))
     : 0;
   if(!s.outro && !s.reaction && a && (a.kind??f.skills?.[a.j]?.delivery)==="dash")
-    return u<.999 ? dashPose(f,a.j,u) : render(14,true,"full",0,f);
+  {
+    const pose=u<.999 ? dashPose(f,a.j,u) : render(14,true,"full",0,f);
+    if(!f.evolutionArt||variantIndex(f,a.j)<0)return pose;
+    const strip=variantImage(f,a.j);
+    if(!strip){void loadVariant(f,a.j);return pose;}
+    const phase=Math.floor(u*4);
+    const key=[f.atlas,"trail",variantIndex(f,a.j),phase,f.fxFlip,skillTile(f,a.j,u)].join(":");
+    if(cache.has(key))return cache.get(key)!;
+    const frame=document.createElement("canvas");
+    frame.width=frame.height=480;
+    const ctx=frame.getContext("2d")!;
+    ctx.drawImage(strip,phase*320,0,320,320,0,40,400,400);
+    ctx.drawImage(pose,0,0);
+    if(cache.size>=96)cache.delete(cache.keys().next().value);
+    cache.set(key,frame);
+    return frame;
+  }
   const n = s.outro
     ? (s.won ? 24 : 28) + Math.min(3, Math.floor(s.outro / 5))
     : s.reaction ||
@@ -170,15 +188,14 @@ export function atlasEffect(
   c.globalAlpha *= Math.min(1, (1 - t) * 5);
   const img=playerImage(f);
   c.translate(x,y);
-  if(variantIndex(f,slot)>=0){
+  if(f.evolutionArt && img && variantIndex(f,slot)>=0){
+    if(f.fxFlip & (1<<slot))c.scale(-1,1);
+    playerTile(c,img,tile,0,0,size,f);
     const strip=variantImage(f,slot);
     if(strip){
-      if(f.fxFlip & (1<<slot))c.scale(-1,1);
+      c.globalAlpha*=.68*Math.min(1,t*8);
       c.drawImage(strip,Math.min(3,Math.floor(t*4))*320,0,320,320,-size/2,-size/2,size,size);
-    }else{
-      void loadVariant(f,slot);
-      if(img&&!(f.atlasDash & (1<<slot)))playerTile(c,img,tile,0,0,size,f);
-    }
+    }else void loadVariant(f,slot);
   }else if(img && !useSkillFx(f,slot) && !(f.atlasDash & (1<<slot))){
     if(f.fxFlip & (1<<slot))c.scale(-1,1);
     playerTile(c,img,tile,0,0,size,f);
@@ -236,7 +253,29 @@ export function drawSkill(c:CanvasRenderingContext2D,f:any,slot:number,t:number,
   const kind=f.skills[slot].delivery;
   if(t<0 || t>=1 || kind==="dash")return;
   const dx=tx-sx,dy=ty-sy,dist=Math.hypot(dx,dy);
-  const fx=(p,x,y,w=size)=>atlasEffect(c,slot,p,x,y,w,f);
+  const mod=modifiers(f.supports?.[slot]);
+  const fx=(p,x,y,w=size)=>atlasEffect(c,slot,p,x,y,w*mod.area,f);
+  if(kind==="beam"&&mod.key==="fork"){
+    for(const angle of [-.28,0,.28]){
+      c.save();c.translate(sx,sy);c.rotate(Math.atan2(dy,dx)+angle);
+      c.scale(1,.22);fx(t,(reach??dist)/2,0,reach??dist);c.restore();
+    }
+    return;
+  }
+  if(kind==="bolt"&&mod.spread){
+    const mx=sx+dx/2,my=sy+dy/2;
+    for(const [index,q] of volleyTargets(sx,sy,tx,ty).entries()){
+      if(index!==1 && t<=.5)continue;
+      const r=Math.max(0,2*t-1);
+      c.save();
+      c.translate(sx+dx*t+(q.x-tx)*r,sy+dy*t+(q.y-ty)*r);
+      c.rotate(Math.atan2(q.y-my,q.x-mx));
+      if(index!==1)c.globalAlpha*=Math.min(1,r*6);
+      fx(t,0,0,index===1?size:size*.72);
+      c.restore();
+    }
+    return;
+  }
   c.save();
   if(["pulse","spin","ring","counter"].includes(kind)){
     const u=kind==="spin"?t*3%1:t;
@@ -280,22 +319,69 @@ export function drawSkill(c:CanvasRenderingContext2D,f:any,slot:number,t:number,
   c.restore();
 }
 
+export function previewPeak(f:any,slot:number){
+  const kind=f.skills[slot].delivery;
+  const mod=modifiers(f.supports?.[slot]);
+  const times=phases(kind,mod.key,mod.speed,260)??shapes[kind]?.times;
+  if(!times||["wall","wave","returner","burst","homing"].includes(kind)||mod.key==="retrace")return .48;
+  return (times.at(-1)+2)/(times.at(-1)+5);
+}
 export function skillPreview(c:CanvasRenderingContext2D,f:any,slot:number,t:number,width:number,height:number) {
   const kind=f.skills[slot].delivery;
   const centered=["pulse","spin","ring","counter"].includes(kind);
-  const dash=kind==="dash";
-  const size=Math.min(height*1.14,width*.66);
-  const start=centered ? width*.5 : size*.46;
-  const end=width-size*.46;
-  const x=start+(end-start)*(dash?dashTravel(t):kind==="swap"&&t>.8?1:0);
+  const dash=kind==="dash"||bodyMoves.includes(kind);
+  const size=Math.min(height*1.42,width*.62);
+  const start=centered ? width*.5 : size*.38;
+  const mod=modifiers(f.supports?.[slot]);
+  const times=phases(kind,mod.key,mod.speed,260)??shapes[kind]?.times;
+  if(!times)t*=mod.speed;
+  const end=start+(width-size*.38-start)*(mod.reach>1?1:.9);
+  const landing=kind==="retreat"?start*.48:end;
+  const travel=t*(times?times.at(-1)+5:1)/(times?.[0]??1);
+  const x=start+(landing-start)*(dash?(kind==="blink"?Number(travel>.3):dashTravel(travel)):kind==="swap"&&t>.8?1:0);
   const y=height*.48;
   const body=hasAtlas(f)?atlasPose({action:t<1?{j:slot,t:0,end:1,kind}:null,time:t,
     moving:false,outro:0,won:false,reaction:0},f):null;
   c.save();
   c.imageSmoothingEnabled=true;
-  if(body)c.drawImage(body,x-size/2,y-size*.52,size,size);
-  else {c.fillStyle=skillColor(f.skills[slot],f.color);c.beginPath();c.arc(x,y,size*.09,0,7);c.fill();}
-  if(!dash)drawSkill(c,f,slot,t,start,y,end,y,size*.73);
+  c.imageSmoothingQuality="high";
+  if(body)c.drawImage(body,x-size/2,y-size*.52-(kind==="leap"?height*.19*Math.sin(Math.PI*Math.min(1,travel)):0),size,size);
+  else {c.restore();return;}
+  if(times && !["homing","returner","burst"].includes(kind)){
+    const age=t*(times.at(-1)+5);
+    const duration=times.at(-1);
+    const u=Math.min(1,age/duration);
+    const flight=["wave","wall"].includes(kind)||mod.key==="retrace";
+    const distance=end-start;
+    const scale=distance/260;
+    const position=mod.key==="retrace"?1-Math.abs(u*2-1):u;
+    const shot={kind,fromX:0,fromY:0,x:260,y:0,reach:260,areaScale:mod.area,
+      px:position*260,py:0,times,evolution:mod.key,landing:{x:(landing-start)/scale,y:0}};
+    c.save();c.translate(start,y);c.scale(scale,scale);
+    if(kind==="lob"&&u<1)atlasEffect(c,slot,u,260*u,-62*Math.sin(Math.PI*u),90,f);
+    for(let n=0;n<times.length;n++){
+      const progress=flight?(u*.95):(age-times[n])/5;
+      if(flight&&(n>0||age>duration)||progress<0||progress>=1)continue;
+      const zones=areas(shot,n,{x:0,y:0});
+      for(const z of zones as any[]){
+        if(["slash","retreat"].includes(kind)&&z!==zones[1])continue;
+        c.save();c.translate(z.x,z.y);
+        if(z.ex!=null){
+          const len=Math.hypot(z.ex-z.x,z.ey-z.y);
+          c.rotate(Math.atan2(z.ey-z.y,z.ex-z.x));
+          c.translate(len/2,0);
+          if(kind==="wall")c.rotate(-Math.PI/2);
+          else if(!["slash","clone","retreat"].includes(kind))c.scale(1,Math.min(1,z.r*2/len));
+          atlasEffect(c,slot,progress,0,0,len,f);
+        }else{
+          if(mod.key==="retrace"&&u>.5)c.scale(-1,1);
+          atlasEffect(c,slot,progress,0,0,Math.min(200,z.r*2),f);
+        }
+        c.restore();
+      }
+    }
+    c.restore();
+  }else if(!dash)drawSkill(c,f,slot,t,start,y,end,y,Math.min(size*.73,height*.72));
   c.restore();
 }
 export function drawAtlasWeapon(

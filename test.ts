@@ -1,4 +1,4 @@
-import { formsFor } from "./variantForms";
+
 import { seasonAt, weatherFor } from "./world";
 import { arenas } from "./maps";
 import { syncRankGear, recordRank, candidates, badges, rank, award, frameLevel } from "./career";
@@ -174,7 +174,13 @@ for (let id = 3; id <= 6; id++) {
   });
   assert.deepEqual(match.input[0], equip(presets[0], id));
 }
-assert.equal(tested.size, Object.keys(attacks).length);
+for(const kind of Object.keys(attacks)){
+  const pair=[equip(presets[0],0,[kind,kind,kind]),presets[1]];
+  const m=simulate(pair,42);
+  assert.deepEqual(m.events,simulate(pair,42).events);
+  for(const e of m.events)if(e.type==="shape")tested.add(e.kind);
+}
+assert.deepEqual(tested,new Set(Object.keys(attacks)));
 const triggers = new Set();
 for (let i = 0; i < 72; i++) {
   const pair = [equip(presets[i % 6], 1), equip(presets[(i + 1) % 6], 2)];
@@ -187,7 +193,7 @@ for (let i = 0; i < 72; i++) {
 assert.equal(triggers.size, 4);
 const text = (await app.inject("/skill.md")).body;
 const catalog = await call("catalog");
-assert.equal(Object.keys(catalog.delivery).length, 22);
+assert.equal(Object.keys(catalog.delivery).length, 30);
 for(const delivery of Object.keys(catalog.delivery)){
   const f=basicConfig(presets[0]);
   f.skills=f.skills.map(s=>({...s,delivery}));
@@ -277,7 +283,17 @@ for (const [points, chance, multiplier] of [
 }
 for (let template = 0; template < 6; template++) {
   const cfg = await call("starter", "", { template, name: "测试" });
+  assert.equal(cfg.skills[0].delivery,basicConfig(presets[template]).skills[0].delivery);
+  assert.deepEqual(cfg.skills,catalog.presets[template].skills);
   await call("fighters/validate", "", cfg);
+}
+for(const weaponName of ["长剑","匕首","长枪","法杖","长弓"]){
+  const cfg={...basicConfig(presets[2]),weaponName};
+  for(const mask of [0,1,2,4,7]){
+    const explicitSkills=[1,2,4].map(bit=>!!(mask&bit));
+    const stats=await call("fighters/validate","",{...cfg,explicitSkills});
+    assert.deepEqual(stats.skills.map(s=>s.delivery),cfg.skills.map(s=>s.delivery));
+  }
 }
 await call("starter", "", { template: 6, name: "测试" }, 400);
 for (let focus = 0; focus < 6; focus++) {
@@ -455,12 +471,15 @@ assert.equal(report.counts[0][1].label, "技能 2");
   await call("drafts/" + draft.id + "/decide", "two", { approve: false });
   const treeCode = (await call(path,"two",{match:m.id})).code;
   const branches=["poison","bleed","finish"];
-  const deliveries=[0,1,2].map(i=>formsFor(ctx.config,i)[1]);
-  await call("optimization/draft","",{...patch,code:treeCode,branches,deliveries,spec:2,
+  const deliveries=ctx.config.skills.map(s=>s.delivery);
+  const supports=ctx.options.supports.map((row,i)=>i===2?[]:[row[0]]);
+  await call("optimization/draft","",{...patch,code:treeCode,branches,supports:[ctx.options.supports[0].slice(0,2),[],[]]},400);
+  await call("optimization/draft","",{...patch,code:treeCode,branches,supports,spec:2,
     rules:ctx.options.conditions.map(when=>({when,action:"技能 1"}))});
   const [treeDraft] = await call("drafts","two");
   assert.deepEqual(treeDraft.config.skills.map(s=>s.effect),branches);
   assert.deepEqual(treeDraft.config.skills.map(s=>s.delivery),deliveries);
+  assert.deepEqual(treeDraft.config.supports,supports);
   assert.equal(treeDraft.config.spec,2);
   assert.equal(treeDraft.config.weapon,ctx.config.weapon);
   assert.deepEqual(treeDraft.optimization.skills,ctx.config.skills);

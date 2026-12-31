@@ -1,5 +1,5 @@
-import {supportedForms} from "./variantForms";
-import {slotForms,validForms,originalForms} from "./engine";
+import {validSupports,supportSchema,optionsFor} from "./supports";
+import {creationDelivery,slotForms,validForms,originalForms} from "./engine";
 import {shortBlade} from "./calibration";
 import {muses,isMuse,wingProgress} from "./muses";
 import {museBots,museConfigs} from "./engine";
@@ -340,7 +340,7 @@ const post = (p: string, properties: any, h: any) =>
     "POST",
     p,
     h,
-    properties === schema ? schema : { type: "object", properties },
+    properties === schema || p==="fighters" || p==="fighters/validate" ? properties : { type: "object", properties },
   );
 const get = (p: string, h: any) => route("GET", p, h);
 
@@ -735,11 +735,12 @@ get("catalog", () => {
     ...rest,
     effect: Object.fromEntries(Object.keys(effects).map((k) => [k, costs[k]])),
     extraEffects: { root: extraEffects.root },
-    delivery: baseDelivery, slotForms,
+    delivery: creationDelivery, slotForms,
     presets: presets.map(basicConfig),
   };
 });
-get("schema", () => schema);
+const creationSchema={...schema,properties:{...schema.properties,explicitSkills:{type:"array",items:{type:"boolean"},minItems:3,maxItems:3}}};
+get("schema", () => creationSchema);
 get("muses",()=>muses);
 get("art/templates", () => ({ ronin, gilded }));
 get("art/parts", () => ({
@@ -1146,7 +1147,7 @@ post("optimization/context", { code: field }, (args) => {
     config: { ...base, rules: readableRules(rules) },
     options: {
       specs,
-      deliveries: Object.keys(baseDelivery), slotForms,
+      supports:config.skills.map(s=>optionsFor(s.delivery)),
       branches: Object.fromEntries(Object.entries(effects).map(([k,v])=>[k,v[0]])),
       conditions: schema.properties.rules.items.properties.when.enum,
     },
@@ -1169,7 +1170,7 @@ const buildFields = {
   fxFlip:schema.properties.fxFlip,fxAuto:schema.properties.fxAuto,
   spec: schema.properties.spec,
   branches: {type:"array",minItems:3,maxItems:3,items:{enum:Object.keys(effects)}},
-  deliveries: {type:"array",minItems:3,maxItems:3,items:{enum:Object.keys(baseDelivery)}},
+  supports:supportSchema,
 };
 function visualSettings(config,patch){
   const out={...config};
@@ -1182,23 +1183,23 @@ function visualSettings(config,patch){
   }
   return out;
 }
+function attachSupports(config,patch){
+  check(patch.deliveries===undefined,"无效技能树",400);
+  if(patch.supports===undefined)return config;
+  check(validSupports(config,patch.supports),"无效技能树",400);
+  return {...config,supports:patch.supports};
+}
 function applyTree(config, patch) {
-  config=visualSettings(config,patch);
+  config=attachSupports(visualSettings(config,patch),patch);
   if (patch.spec !== undefined) {
     check(Number.isInteger(patch.spec) && specs[patch.spec], "无效专精",400);
     config = {...config,spec:patch.spec};
   }
-  if (patch.branches === undefined && patch.deliveries === undefined) return config;
-  const branches = patch.branches ?? config.skills.map(s=>s.effect);
-  const forms = patch.deliveries ?? config.skills.map(s=>s.delivery);
-  for(const [values,options] of [[branches,effects],[forms,baseDelivery]]) {
-    check(Array.isArray(values) && values.length===3 &&
-      values.every(k=>typeof k==="string" && Object.hasOwn(options,k)), "无效技能树",400);
-  }
-  check(supportedForms(config,forms)&&validForms(forms,config.skills),"技能与槽位不匹配",400);
-  const updated = develop({...config,skills:config.skills.map((skill,i)=>({...skill,delivery:forms[i]}))},branches);
-  return {...config,skills:config.skills.map((skill,i)=>
-    skill.delivery===forms[i] && skill.effect===branches[i] ? skill : updated.skills[i])};
+  if(patch.branches===undefined)return config;
+  const branches=patch.branches;
+  check(Array.isArray(branches)&&branches.length===3&&branches.every(k=>typeof k==="string"&&Object.hasOwn(effects,k)),"无效技能树",400);
+  const updated=develop(config,branches);
+  return {...config,skills:config.skills.map((skill,i)=>skill.effect===branches[i]?skill:updated.skills[i])};
 }
 post(
   "optimization/draft",
@@ -1260,7 +1261,7 @@ post(
     const locks = grant.locks ?? [];
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     check(
-      (!locks.includes("tree") || (config.spec === next.spec && same(config.skills, next.skills))) &&
+      (!locks.includes("tree") || (config.spec === next.spec && same(config.skills, next.skills) && same(config.supports??[[],[],[]],next.supports??[[],[],[]]))) &&
       (!locks.includes("points") || same(config.points, next.points)) &&
       (!locks.includes("rules") || ((config.guardStyle ?? "balanced") === next.guardStyle &&
         same(readableRules(config.rules), readableRules(next.rules)))),
@@ -1356,11 +1357,19 @@ post(
 );
 function checkNew(b: any,old:any[] = []) {
   check(validNew(b), JSON.stringify(validNew.errors), 400);
-  check(validForms(b.skills.map(s=>s.delivery),old),"技能与槽位不匹配",400);
+  check(validForms(b.skills.map(s=>s.delivery)),"技能与槽位不匹配",400);
   validate(develop(b));
   return baseStats(b);
 }
-post("fighters/validate", schema, ({ b }) => checkNew(b));
+// Only new fighters use weapon defaults. Existing versions retain their original atlas mapping.
+function prepareCreation(b){
+  const flags=b.explicitSkills??[false,false,false];
+  delete b.explicitSkills;
+  check(Array.isArray(flags)&&flags.length===3&&flags.every(v=>typeof v==="boolean"),"技能与槽位不匹配",400);
+  check(b.supports===undefined && b.evolutionArt===undefined,"无效技能树",400);
+  return checkNew(b);
+}
+post("fighters/validate", creationSchema, ({ b }) => prepareCreation(b));
 get("originals/:id",()=>({}))
 
 post("drafts/:id/art-review",{atlas:schema.properties.atlas},()=>({}));
@@ -1383,12 +1392,7 @@ post(
     preset: { enum: builds.map(b=>b.id) },
     guardStyle: { enum: Object.keys(guardStyles) },
     rules: schema.properties.rules,
-    deliveries: {
-      type: "array",
-      minItems: 3,
-      maxItems: 3,
-      items: { enum: Object.keys(baseDelivery) },
-    },
+    supports:supportSchema,
     spec:{type:"integer",minimum:0,maximum:2},
     branches: {
       type: "array",
@@ -1415,7 +1419,7 @@ post(
       check(fighter && fighter.versions.length===a.draft.redraw,"角色版本已变化，请重新绘制",409);
       check(config.atlas && a.draft.artReceipt?.atlas===config.atlas && a.draft.artReceipt.target==="all","请先生成完整图集",409);
       const current=fighter.versions.at(-1);
-      current.atlas=config.atlas;current.variantArt=config.variantArt;current.variantPlan=config.variantPlan;
+      current.atlas=config.atlas;current.evolutionArt=config.evolutionArt;current.variantArt=config.variantArt;
       current.atlasForms=config.atlasForms??current.skills.map(s=>s.delivery);
       current.fxFlip=0;current.fxAuto=0;
       current.atlasProjectile=config.atlasProjectile;
@@ -1442,26 +1446,7 @@ post(
         check(typeof key==="string" && Object.hasOwn(effects,key),
           ["请重新选择技能 1 的强化","请重新选择技能 2 的强化","请重新选择技能 3 的强化"][i],400);
       });
-      config=visualSettings(config,b);
-      if (b.deliveries !== undefined) {
-        check(supportedForms(config,b.deliveries)&&validForms(b.deliveries,config.skills),"技能与槽位不匹配",400);
-        check(
-          Array.isArray(b.deliveries) &&
-            b.deliveries.length === 3 &&
-            b.deliveries.every(
-              (k) => typeof k === "string" && Object.hasOwn(baseDelivery, k),
-            ),
-          "请选择三种有效攻击方式",
-          400,
-        );
-        config = {
-          ...config,
-          skills: config.skills.map((skill, i) => ({
-            ...skill,
-            delivery: b.deliveries[i],
-          })),
-        };
-      }
+      config=attachSupports(visualSettings(config,b),b);
       if (b.guardStyle !== undefined) {
         check(
           typeof b.guardStyle === "string" &&
@@ -1576,16 +1561,16 @@ post("fighters/:id/respec", {}, ({ user, s, fighter, id }) => {
   );
   return stage(holder, config, id);
 });
-post("fighters", schema, ({ s, agent, b }) => {
+post("fighters", creationSchema, ({ s, agent, b }) => {
   check(agent);
   check(
     !s.fighters.some((f) => f.agent === agent.id),
     "已有角色，请提交新版本",
     409,
   );
-  check(b.variantPlan===undefined&&b.variantArt===undefined&&!b.atlasForms&&!b.fxFlip&&!b.fxAuto&&!b.atlas&&!b.calibration&&b.atlasProjectile===undefined&&b.atlasDash===undefined);
+  check(b.variantArt===undefined&&!b.atlasForms&&!b.fxFlip&&!b.fxAuto&&!b.atlas&&!b.calibration&&b.atlasProjectile===undefined&&b.atlasDash===undefined);
   if(!b.basicMode && shortBlade([b.weaponName,b.appearance].join(" ")))b.basicMode="close";
-  checkNew(b);
+  prepareCreation(b);
   return stage(agent, b, randomUUID());
 });
 for (const rollback of [false, true])
@@ -1603,7 +1588,7 @@ for (const rollback of [false, true])
           b.atlas=old.atlas;
           if(old.basicMode)b.basicMode=old.basicMode;
         }
-        for(const k of ["atlasForms","variantArt","variantPlan","fxFlip","fxAuto"]){
+        for(const k of ["atlasForms","evolutionArt","variantArt","fxFlip","fxAuto"]){
           delete b[k];
           if(old[k]!==undefined)b[k]=old[k];
         }
@@ -1615,7 +1600,7 @@ for (const rollback of [false, true])
         delete b.calibration
         if(old.calibration)b.calibration=old.calibration
         checkNew(b,old.skills);
-        check(supportedForms(b,b.skills.map(s=>s.delivery)),"技能与槽位不匹配",400);
+        check(b.skills.every((s,i)=>s.delivery===old.skills[i].delivery),"技能与槽位不匹配",400);
       }
       const config = rollback ? f.versions[b.v - 1] : b;
       return stage(s.agents.find((a) => a.id === f.agent) ?? f, config, id);

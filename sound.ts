@@ -2,6 +2,8 @@ import {museOf} from "./muses";
 import { sounds, sampleRate } from "./soundBank";
 const weapons = ["sword", "staff", "axe", "cannon", "bow", "knife"];
 const forms: Record<string, string> = {
+  slash:"fan",cleave:"beam",charge:"blast",pass:"dash",leap:"dash",blink:"dash",
+  retreat:"dash",lob:"bolt",snipe:"beam",wave:"pulse",hook:"beam",clone:"fan",delay:"beam",summon:"blast",
   combo: "bolt", spin: "pulse", thrust: "beam", homing: "bolt",
   returner: "fan", sweep: "beam", wall: "dash", cross: "blast",
   rain: "blast", field: "pulse", ring: "pulse", link: "beam", mine: "blast",

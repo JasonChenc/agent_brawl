@@ -13,7 +13,7 @@ import { tr } from "./i18n";
 import { rankArt } from "./rankArt";
 import { arenas, replayObstacles, intercept } from "./maps";
 import { battleAudio, silence } from "./sound";
-import { shapes, areas, flying } from "./attacks";
+import { bodyMoves, shapes, areas, flying } from "./attacks";
 import {moonGrove} from "./moonGrove";
 import { basicMode, skillColor, colors, sides, bounds } from "./engine";
 import { sheet, sprite, aura, tips, fighterCycle } from "./pixel";
@@ -429,7 +429,7 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
               Math.round(px + dx * offset),
               Math.round(Y(py) + dy * offset),
             );
-            c.scale(dir, 1);
+          c.scale(dir, 1);
             c.globalAlpha =
               fade * (dodge ? 0.65 * (1 - (k - 1) / 8) : 0.54 - k * 0.12);
             if(dodge){
@@ -476,10 +476,11 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
       // The simulation records the landing on the cast tick. Animate only the
       // actual displacement (after roots, collision and arena bounds), never the target.
       const dash=(atlasSides[i] || museOf(m.input[i])) && !outro && hp && fx.findLast(e=>
-        e.i===i && e.type==="cast" && e.kind==="dash" && time<e.end);
+        e.i===i && e.type==="cast" && (e.kind==="dash" || bodyMoves.includes(e.kind)) && time<e.end);
       if(dash && !calm){
         const landing=m.frames[dash.t][i];
-        const u=dashTravel((time-dash.t)/Math.max(1,dash.end-dash.t));
+        const fraction=(time-dash.t)/Math.max(1,(dash.times?.[0]??(dash.end-dash.t)));
+        const u=dash.kind==="blink"?Number(fraction>.3):dashTravel(fraction);
         foot.x-=(landing[0]-dash.fromX)*(1-u);
         foot.y-=(landing[1]-dash.fromY)*(1-u);
       }
@@ -512,6 +513,7 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
           c.fill();
           c.translate(Math.round(x), Math.round(y));
           c.scale(dir, 1);
+            if(dash?.kind==="leap"&&!calm)c.translate(0,-76*Math.sin(Math.PI*Math.min(1,(time-dash.t)/(dash.times?.[0]??12))));
           if(customPose){
             const action=fx.findLast(e=>e.i===i && e.type==="cast" && time<Math.max(e.t+9,e.end+3));
             const reaction=frame[i][6]?21:fx.some(e=>e.i===i&&e.type==="dodge"&&time-e.t<5)?22:
@@ -839,6 +841,9 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
           }
           continue;
         }
+        if(e.kind==="lob"&&phase<1){
+          atlasEffect(c,e.j,phase,e.fromX+(x-e.fromX)*phase,Y(e.fromY)+(y-Y(e.fromY))*phase-38-90*Math.sin(Math.PI*phase),75,m.input[e.i]);
+        }
         if(e.kind==="dash")continue; // The actor itself plays this row.
         if(!e.segments && !["mine","counter","link","swap"].includes(e.kind)){
           const u=e.kind==="blast" ? (phase-.55)/.9 : phase;
@@ -853,7 +858,7 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
             c.beginPath();
             if(e.kind==="fan"){
               c.rotate(Math.atan2(e.y-e.fromY,x-e.fromX));
-              const half=Math.atan(.48);
+              const half=Math.atan(.48*(e.areaScale??1));
               c.moveTo(0,0);
               c.arc(0,0,reach,-half,half);
               c.closePath();
@@ -874,6 +879,7 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
         if(a>=(e.flight?1:5))continue;
         const u=e.flight?(time%6)/6:a/5;
         for(const z of e.zones){
+          if(["slash","retreat"].includes(e.kind)&&z!==e.zones[1])continue;
           if(e.kind==="cross" && hasAtlas(m.input[e.i]) && !useSkillFx(m.input[e.i],e.j)){
             if(z===e.zones[0])atlasEffect(c,e.j,u,(z.x+z.ex)/2,Y((z.y+z.ey)/2),236,m.input[e.i]);
             continue;
@@ -886,7 +892,7 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
             if(e.kind==="wall")c.rotate(-Math.PI/2);
             if(e.kind==="wall")atlasEffect(c,e.j,u,0,length/2,length,m.input[e.i]);
             else{
-              c.scale(1,Math.min(1,z.r*2/Math.max(1,length)));
+              c.scale(1,["slash","retreat","clone"].includes(e.kind)?1:Math.min(1,z.r*2/Math.max(1,length)));
               atlasEffect(c,e.j,u,length/2,0,length,m.input[e.i]);
             }
           }else{
@@ -982,7 +988,7 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
       if (e.type === "shape" || (e.type === "cast" && e.segments)) {
         const warning = e.type === "cast",
           plan = shapes[e.kind];
-        const n = plan.times.findIndex((v) => v > a);
+        const n = (e.times??plan.times).findIndex((v) => v > a);
         if (warning && (n < 0 || flying(e.kind) || e.kind === "burst"))
           continue;
         if (!warning && a >= (e.flight ? 1 : 5)) continue;
@@ -1053,7 +1059,7 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
             c.lineWidth = warning ? 2 : 7;
             c.stroke();
             if (e.kind === "rain" && warning) {
-              const h = (plan.times[n] - a) * 19;
+              const h = ((e.times??plan.times)[n] - a) * 19;
               atlasEffect(c,e.j,calm?.4:time%12/12,u,v-h-25,80,m.input[e.i]);
             }
             if(e.kind==="spin"||e.kind==="field"){

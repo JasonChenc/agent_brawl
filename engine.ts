@@ -1,3 +1,5 @@
+import {bodyMoves,phases} from "./attacks";
+import {modifiers,supportSchema,validSupports,volleyTargets} from "./supports";
 import {museOf,museRoster,museProfiles} from "./muses";
 import {links} from "./builds";
 import { arenas, bounds } from "./maps";
@@ -38,18 +40,14 @@ export const baseDelivery = {
   mine: 6, link: 8, counter: 7, swap: 9,
 };
 export const slotForms = [
-  ["bolt","dash","thrust","combo","blast","fan","pulse","burst"],
-  ["dash","beam","fan","pulse","blast","spin","homing","returner","mine","counter","link"],
-  ["dash","beam","fan","pulse","blast","sweep","wall","cross","rain","field","ring","swap","burst","returner","homing"],
+  ["slash","cleave","thrust","combo","dash","pass","retreat","bolt","lob","fan","wave","pulse","blast","delay"],
+  ["slash","cleave","thrust","spin","charge","dash","pass","leap","blink","retreat","lob","snipe","fan","beam","wave","pulse","blast","mine","hook","swap","counter","link","clone","delay","summon"],
+  ["slash","cleave","thrust","combo","spin","charge","dash","pass","leap","blink","bolt","lob","snipe","fan","beam","wave","wall","pulse","blast","rain","field","hook","swap","counter","clone","delay","summon"]
 ];
-// Sheets created before per-row metadata supported only these six forms.
-export function originalForms(f:any){
-  if(!f.atlasForms&&!f.atlas&&!f.variantArt&&f.atlasDash==null)return f.skills.map(s=>s.delivery);
-  return f.atlasForms??f.skills.map((s,i)=>f.atlasDash & (1<<i)?"dash":
-    ["bolt","dash","blast","fan","beam","pulse"].includes(s.delivery)?s.delivery:"bolt");
-}
-export function validForms(forms:string[],old:any[]=[]){
-  return Array.isArray(forms)&&forms.length===3&&forms.every((k,i)=>slotForms[i].includes(k)||k===old[i]?.delivery);
+export const creationDelivery=Object.fromEntries([...new Set(slotForms.flat())].map(k=>[k,baseDelivery[k]]));
+export function originalForms(f:any){return f.skills.map(s=>s.delivery)}
+export function validForms(forms:string[]){
+  return Array.isArray(forms)&&forms.length===3&&forms.every((k,i)=>slotForms[i].includes(k));
 }
 // A basic attack describes how the player fights. Weapon IDs select art only.
 export const basicModes = {
@@ -254,8 +252,9 @@ export const schema = obj(
     art: artSchema,
     weaponTint: hexTint,
     calibration:arr(obj({frame:num(48)},{source:num(48),crop:arr(num(320),4),offset:arr(num(120,-120),2),scale:num(160,50),grip:arr(num(60,-60),2),angle:num(360,-360),weaponScale:num(180,40)}),49,1),
+    supports:supportSchema,
+    evolutionArt:{type:"boolean"},
     variantArt:{type:"boolean"},
-    variantPlan:arr({enum:Object.keys(baseDelivery)},9),
     atlasProjectile:{type:"boolean"},
     atlasDash:num(7),
     atlasForms:arr({enum:Object.keys(baseDelivery)},3),
@@ -276,14 +275,14 @@ export const schema = obj(
 const valid: any = new Ajv({ allErrors: false }).compile(
   structuredClone(schema),
 );
-schema.properties.skills.items.properties.delivery.enum =
-  Object.keys(baseDelivery);
+schema.properties.skills.items.properties.delivery.enum = Object.keys(creationDelivery);
 const inputSkill = schema.properties.skills.items;
 inputSkill.required = ["name", "delivery"];
 for (const k of ["effect", "power", "range"]) delete inputSkill.properties[k];
 export const validNew = new Ajv({ allErrors: false }).compile(schema);
 export const cooldowns = [4, 6, 9];
 export function compile(c: any) {
+  if(c.supports!==undefined&&!validSupports(c,c.supports))throw Error("无效技能树");
   if (!valid(c)) throw Error(JSON.stringify(valid.errors));
   if (c.art) checkArt(c.art);
   const [a, b, m, d, l = 10, h = 10] = c.points,
@@ -343,11 +342,13 @@ export function compile(c: any) {
           catalog.budget[i] +
           "，请降低 power 或 range",
       );
+    const mod=modifiers(c.supports?.[i]);
     return {
       ...s,
+      ...(c.supports?.[i]?.length?{mod}:{}),
       cost,
-      damage: 32 + 15 * s.power,
-      reach: shapes[s.delivery]?.reach
+      damage: Math.round((32 + 15 * s.power)*mod.damage),
+      reach: Math.round(mod.reach*(["spin","pulse","ring"].includes(s.delivery)?mod.area:1)*(shapes[s.delivery]?.reach
         ? shapes[s.delivery].reach + 30 * s.range
         : catalog.skillReach[
               s.delivery === "pulse"
@@ -355,8 +356,8 @@ export function compile(c: any) {
                 : s.delivery === "dash"
                   ? "dash"
                   : "ranged"
-            ][s.range],
-      cd: Math.ceil(cooldowns[i] * 30 * haste) / 30,
+            ][s.range])),
+      cd: Math.ceil(cooldowns[i] * 30 * haste * mod.cooldown) / 30,
       description:
         (
           (
@@ -645,7 +646,7 @@ export function equip(f: any, id = 0, mix?: string[]) {
       name,
       delivery,
       effect,
-      power: [delivery === "homing" || delivery === "swap" ? 2 : 3, 3, 7][j],
+      power: [baseDelivery[delivery]>=9 ? 2 : 3, 3, 7][j],
       range: 1,
       tint: (f.color + j) % 6,
     })),
@@ -669,7 +670,7 @@ function covers(s: any, p: any) {
   if (s.crossing) {
     // A pass-through slash hits along the segment actually travelled, even
     // when the opponent ends up behind the caster.
-    return inside({x:s.fromX,y:s.fromY,ex:s.crossing.x,ey:s.crossing.y,r:66},p);
+    return inside({x:s.fromX,y:s.fromY,ex:s.crossing.x,ey:s.crossing.y,r:66*(s.areaScale??1)},p);
   }
   if (s.contact) {
     const dx = s.x - s.fromX,
@@ -684,7 +685,7 @@ function covers(s: any, p: any) {
     if (along < 0) return false;
     return (
       s.kind === "fan" ||
-      across <= ({ bolt: 61, blast: 52, dash: 64, beam: 34 }[s.kind] ?? 0)
+      across <= ({ bolt: 61, blast: 52, dash: 64, beam: 34 }[s.kind] ?? 0)*(s.areaScale??1)
     );
   }
   if (shapes[s.kind])
@@ -699,10 +700,18 @@ function covers(s: any, p: any) {
   const r = Math.hypot(dx, dy) || 1;
   const along = (dx * u + dy * v) / r,
     across = Math.abs(dx * v - dy * u) / r;
-  if (s.kind === "beam") return along >= 0 && along <= s.reach && across <= 32;
+  if (s.kind === "beam"){
+    if(s.evolution==="fork"){
+      const angle=Math.atan2(dy,dx);
+      return [-.28,0,.28].some(offset=>inside({x:s.fromX,y:s.fromY,
+        ex:s.fromX+s.reach*Math.cos(angle+offset),ey:s.fromY+s.reach*Math.sin(angle+offset),r:32},p));
+    }
+    return along >= 0 && along <= s.reach && across <= 32*(s.areaScale??1);
+  }
   if (s.kind === "fan")
-    return Math.hypot(u, v) <= s.reach && across <= along * 0.48;
+    return Math.hypot(u, v) <= s.reach && across <= along * 0.48*(s.areaScale??1);
   if (s.kind === "pulse") return Math.hypot(u, v) <= s.reach;
+  if(s.targets)return s.targets.some(q=>Math.hypot(p.x-q.x,p.y-q.y)<=s.radius);
   return Math.hypot(p.x - s.x, p.y - s.y) <= s.radius;
 }
 export const posture = {
@@ -872,7 +881,7 @@ export function simulate(
         const incoming = shots.some(
           (s) =>
             s.i !== i &&
-            (s.segments ? s.start + shapes[s.kind].times[s.next ?? 0] : s.end) -
+            (s.segments ? s.start + (s.times??shapes[s.kind].times)[s.next ?? 0] : s.end) -
               t <=
               6 &&
             covers(s, p),
@@ -1084,6 +1093,7 @@ export function simulate(
                   effect: "",
                 }
               : {...p.skills[j]};
+          if(bodyMoves.includes(s.delivery)&&p.root>t){skip("root");continue;}
           const contact =
             j !== 3 &&
             ((p.muse < 0 && s.delivery === "dash") ||
@@ -1148,7 +1158,9 @@ export function simulate(
           const blast = s.delivery === "blast",
             dash = s.delivery === "dash";
           const pattern = shapes[s.delivery];
-          const end = contact
+          const times=phases(s.delivery,s.mod?.key,s.mod?.speed??1,r);
+          if(s.mod?.key==="tip")s.damage*=r>=s.reach*.75?1.25:.9;
+          let end = contact
             ? t +
               { bolt: 4, blast: 10, dash: 5, beam: 6, fan: 7, pulse: 9 }[
                 s.delivery
@@ -1172,7 +1184,11 @@ export function simulate(
                             : j === 3
                               ? (riposte ? 3 : p.windup) +
                                 (p.contactBasic ? 0 : Math.floor(r / 60))
-                              : Math.ceil(r / 26)));
+                              : Math.ceil(r / (26*(s.mod?.speed??1)))));
+          if(times)end=t+times.at(-1);
+          else if(s.mod?.guard)end+=6;
+          else if(s.mod?.trap)end-=6;
+          else if(s.mod?.speed>1 && s.delivery!=="bolt")end=t+Math.round((end-t)/s.mod.speed);
           if (j === 3) s.damage *= p.shotScale * 0.9;
           const shot = {
             ...(contact ? { contact: dash ? 135 : s.reach } : {}),
@@ -1200,6 +1216,12 @@ export function simulate(
             effect: s.effect,
             damage: s.damage,
           };
+          if(s.mod){
+            shot.radius*=s.mod.area;
+            if(shot.contact)shot.contact*=s.mod.area;
+            Object.assign(shot,{evolution:s.mod.key,areaScale:s.mod.area,turn:s.mod.turn,...(times?{times}:{})});
+            if(s.mod.spread)Object.assign(shot,{targets:volleyTargets(p.x,p.y,o.x,o.y)});
+          }
           if(k===5&&j===2)Object.assign(shot,{shadows:p.shadows.slice()});
           if(k===5&&j===0&&p.root<=t)Object.assign(shot,{crossing:{...moves[i]}});
           if (dash && p.root<=t && k!==0 && k!==5) {
@@ -1214,13 +1236,18 @@ export function simulate(
             x:clamp(o.x+x*108,left,1080-left),y:clamp(o.y+y*108,top,520-top)
           }});
           if(k===3)Object.assign(shot,{star:p.castCount%2});
-          if (pattern)
+          if(bodyMoves.includes(s.delivery)){
+            const distance=s.delivery==="retreat"?-110:s.delivery==="leap"?r:r+100;
+            move(x*distance,y*distance);
+            Object.assign(shot,{landing:{x:clamp(moves[i].x,left,1080-left),y:clamp(moves[i].y,top,520-top)}});
+          }
+          if (pattern||times)
             Object.assign(shot, {
               start: t,
               px: p.x,
               py: p.y,
               angle: Math.atan2(dy, dx),
-              segments: pattern.times.length,
+              segments: (times??pattern.times).length,
               hitCount: 0,
               total: 0,
             });
@@ -1252,9 +1279,9 @@ export function simulate(
         source = players[s.i];
       const dist = Math.hypot(o.x - source.x, o.y - source.y);
       let landed = false;
-      if (shapes[s.kind]) {
+      if (s.segments) {
         landed = updateAttack(s, t, source, o, emit);
-        s.next = shapes[s.kind].times.findIndex((v) => v > t - s.start);
+        s.next = (s.times??shapes[s.kind].times).findIndex((v) => v > t - s.start);
         if (t < s.end && !landed) continue;
       } else if (s.kind === "mine") {
         landed = t >= s.end - 60 && covers(s, o);
@@ -1275,7 +1302,7 @@ export function simulate(
             landed &&
             Math.hypot(o.x - source.x, (o.y - source.y) * 0.72) <= s.reach + 10;
       }
-      if (!shapes[s.kind] || t >= s.end) shots.splice(k, 1);
+      if (!s.segments || t >= s.end) shots.splice(k, 1);
       if (["counter", "mine", "link", "swap"].includes(s.kind))
         emit("resolve", s.i, {
           j: s.j,
@@ -1496,8 +1523,8 @@ export function simulate(
           o.x - (current ? source.x : s.fromX),
         ),
         force =
-          s.effect === "pull"
-            ? -Math.min(80, Math.max(0, dist - 96))
+          s.effect === "pull" || (s.kind==="hook"&&!blocked)
+            ? -Math.min(s.kind==="hook"?(s.evolution==="pull"?200:140):80, Math.max(0, dist - 96))
             : s.effect === "push"
               ? 64
               : 12;
@@ -1535,6 +1562,12 @@ export function simulate(
       b.x = cx - dx;
       a.y = cy + dy;
       b.y = cy - dy;
+    }
+    for(const shot of shots){
+      if(shot.castTick===t&&shot.landing){
+        shot.landing.x=players[shot.i].x;
+        shot.landing.y=players[shot.i].y;
+      }
     }
     if (record)
       frames.push(

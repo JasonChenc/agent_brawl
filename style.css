@@ -3194,3 +3194,48 @@ canvas[data-renderer]{image-rendering:auto}
 @container (min-width:760px){
  .moveStudio[data-variants=true]{grid-template-columns:1.25fr 1fr}
 }
+.supportBox{min-width:0}
+.supportBox>b{display:block;margin:0 0 10px;color:#ffdc91}
+.supportBox .moveList button:disabled{opacity:.55}
+.supportBox .moveList button[aria-pressed=true]{box-shadow:inset 3px 0 #ffcf54}
+
+/* Skill workbench */
+.branchTree .evolution{grid-template-columns:minmax(0,1.24fr) minmax(0,1fr);gap:22px}
+.evolution :is(.treeChoices,.treeRoot,.supportBox,.branches,.branches>div){min-width:0;margin:0}
+.evolution .originLine{display:flex;align-items:baseline;gap:16px;padding:0 0 14px;border-bottom:1px solid #414664}
+.evolution .originLine b{white-space:nowrap;color:#ffdc91}
+.evolution :is(.originLine span,small){font-size:14px;color:#bec6e7;font-weight:400}
+.evolution :is(.supportBox>b,.effectTitle){display:flex;align-items:center;justify-content:space-between;color:#ffdc91;font-weight:700;margin:18px 0 10px}
+.evolution .moveList,.evolution .branches>div{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.evolution .branches>div[hidden]{display:none}
+.evolution .branches button,.evolution .moveList button{display:flex;flex-direction:column;text-align:left;align-items:start;justify-content:start;padding:11px;gap:5px;overflow-wrap:anywhere}
+.evolution .branches button span,.evolution .moveList button span{font-size:14px;text-align:left;color:#c8d1ee;line-height:1.5}
+.evolution .branches h4{background:none;padding:6px 0;font-size:14px}
+.pathFilter,.compareModes{display:flex;gap:4px;padding:4px;background:#0e1125;border-radius:9px}
+.branchTree :is(.pathFilter,.compareModes) button{flex:1;min-width:0;font-size:14px;min-height:40px;padding:5px;border:0;background:transparent;overflow-wrap:anywhere}
+.branchTree :is(.pathFilter,.compareModes) button[aria-pressed=true]{background:#353957;color:#ffe1a2;box-shadow:none}
+.evolution .treeRoot{border:1px solid #474f79;display:grid;grid-template-columns:minmax(0,1fr);padding:14px;gap:12px}
+.evolution canvas{aspect-ratio:360/142;height:auto;image-rendering:auto}
+.synergyPanel{border-top:1px solid #393e5e;padding-top:12px;font-size:14px;line-height:1.6}
+.synergyPanel strong{color:#77eed8;display:flex;align-items:center;gap:8px;font-size:16px}
+.synergyPanel summary{cursor:pointer;color:#bfc7ff;padding:8px 0}
+.synergyPanel .linkRow{margin-top:8px;background:#1c2841;border-left:3px solid #61e1cc;padding:8px 12px}
+.synergyPanel .linkRow b{display:inline;margin-right:10px}
+.synergyPanel .linkRow span{display:block;color:#c3d0ed}
+.synergyPanel details .linkRow{border-color:#687091;background:#20243c}
+@container(max-width:780px){
+ .branchTree .evolution{grid-template-columns:minmax(0,1fr);gap:12px}
+ .evolution .treeRoot{position:static;grid-row:1;padding:10px}
+ .evolution .originLine{flex-wrap:wrap;gap:6px}
+}
+@container(max-width:510px){
+ .evolution .moveList,.evolution .branches>div{grid-template-columns:1fr}
+ .evolution .moveList button,.evolution .branches button{display:grid;grid-template-columns:34% 1fr;align-items:center;font-size:14px;min-height:48px}
+ .branchTree .treeTabs button{overflow-wrap:anywhere;min-width:0}
+ .branchTree .pathFilter{display:grid;grid-template-columns:repeat(3,1fr)}
+}
+
+.evolution .branches{padding-top:0}
+.evolution .branches:before,.evolution .branches:after,.evolution .branches>div:before{display:none}
+.evolution .branches .lit h4{padding:6px 10px}
+.evolution .synergyPanel{text-align:left}

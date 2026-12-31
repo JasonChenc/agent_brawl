@@ -1,13 +1,14 @@
-import {formsFor,supportedForms,variantIndex,planVariants} from "./variantForms";
+import {variantIndex} from "./variantForms";
+import {optionsFor,supportNames} from "./supports";
 import {loadVariant} from "./playerAtlas";
 import {readyCombat} from "./combatFeedback";
-import {validForms,originalForms} from "./engine";
+
 import {useSkillFx} from "./atlasMotion";
 import {shortBlade} from "./calibration";
 import {playerTile,playerImage,shortWeapon, standingBounds} from "./playerAtlas";
 import {drawGear} from "./secretFx";
 import {AtlasStudio} from "./AtlasStudio";
-import {preloadAtlases,hasAtlas,skillPreview} from "./atlasMotion";
+import {preloadAtlases,hasAtlas,previewPeak,skillPreview} from "./atlasMotion";
 import {artReady} from "./sharedArt";
 import {atlas,museFrame,musePreview} from "./museArt";
 import {museBots,combatStats} from "./engine";
@@ -20,7 +21,7 @@ import { ActionIcon } from "./ActionIcon";
 import { Showcase } from "./Showcase";
 import { ShareCard } from "./ShareCard";
 import {statesAt,icons,stateIndex} from "./statusFx";
-import {builds} from "./builds";
+import {builds,links} from "./builds";
 import {contactFlash} from "./skillFx";
 import logText from "./CHANGELOG.md?raw";
 const releases = logText.split(/^## /m).slice(1).map(block => {
@@ -1205,22 +1206,43 @@ function MoveDemo({f,i}){
     const reduce=matchMedia("(prefers-reduced-motion: reduce)").matches;
     const start=performance.now();
     function draw(now:number){
+      ctx.setTransform(ctx.canvas.width/360,0,0,ctx.canvas.height/142,0,0);
       ctx.clearRect(0,0,360,142);
-      skillPreview(ctx,f,i,reduce?.48:((now-start)%1600)/1600,360,142);
+      skillPreview(ctx,f,i,reduce?previewPeak(f,i):((now-start)%1600)/1600,360,142);
       if(!reduce)frame=requestAnimationFrame(draw);
     }
     let disposed=false;
+    const observer=new ResizeObserver(([entry])=>{
+      const ratio=Math.min(3,window.devicePixelRatio||1);
+      ctx.canvas.width=Math.max(1,Math.round(entry.contentRect.width*ratio));
+      ctx.canvas.height=Math.round(ctx.canvas.width*142/360);
+      if(reduce)draw(start);
+    });
+    observer.observe(ctx.canvas);
     draw(start);
     if(reduce)void Promise.all([readyCombat(),loadVariant(f,i)]).then(()=>{if(!disposed)draw(start)});
-    return ()=>{disposed=true;cancelAnimationFrame(frame)};
-  },[i,f.atlas,f.fxFlip,f.fxAuto,f.skills[i].delivery]);
+    return ()=>{disposed=true;observer.disconnect();cancelAnimationFrame(frame)};
+  },[i,f.atlas,f.fxFlip,f.fxAuto,f.skills[i].delivery,f.supports]);
   return <canvas ref={ref} width={360} height={142} aria-hidden="true"/>;
 }
-function SkillTree({ setVisual,f, base, selected, setSelected, original, changeForm }) {
+function SkillTree({ setVisual,f, base, selected, setSelected, setSupports }) {
   const forms = rangedForms;
   const [i, tab] = state(0);
   const [panel,showPanel]=state(0);
+  const [original,compare]=state(false);
+  const [category,chooseCategory]=state(-1);
+  const choice=f.supports[i][0];
+  const shown=original?{...f,supports:[[],[],[]]}:f;
   const s = base.skills[i];
+  const actual=compile(develop(shown,selected)).skills[i];
+  const ready=links.filter(([a,b])=>selected.includes(a)&&selected.includes(b));
+  const linkRow=([a,b,name,bonus])=>{
+    const label=k=>(selected.includes(k)?tr(skillLabels[selected.indexOf(k)])+" · ":"")+tr(effects[k][0]);
+    return <div className="linkRow" key={name}>
+      <b>{tr(name)}</b> {label(a)} → {label(b)}
+      <span>{tr(bonus)}</span>
+    </div>
+  };
   const stats = (id) =>
     compile(
       develop(
@@ -1229,19 +1251,20 @@ function SkillTree({ setVisual,f, base, selected, setSelected, original, changeF
       ),
     ).skills[i];
   const active = selected[i];
+  const group=category<0?Math.max(0,paths.findIndex(p=>p.keys.includes(active))):category;
   return (
     <div className="branchTree">
       <div className="skillPanels">{["逐招调整","推荐流派"].map((name,n)=>
         <button key={name} aria-pressed={panel===n} onClick={()=>showPanel(n)}>{tr(name)}</button>)}</div>
       {panel===1 && <>
       <h3>{tr("推荐流派")}</h3>
-      <div className="kitRow">{builds.map(b=><button key={b.name} aria-pressed={selected.join()===b.keys.join()} onClick={()=>{setSelected([...b.keys])}}>
+      <div className="kitRow">{builds.map(b=><button key={b.name} aria-pressed={selected.join()===b.keys.join()} onClick={()=>{setSelected([...b.keys]);chooseCategory(-1);showPanel(0)}}>
         <b>{tr(b.name)}</b><span>{b.keys.map(k=>tr(effects[k][0])).join(" / ")}</span>
       </button>)}</div>
       </>}
       <div className="treeTabs">
         {base.skills.map((v, j) => (
-          <button key={j} aria-pressed={j === i} onClick={() => tab(j)}>
+          <button key={j} aria-pressed={j === i} onClick={() => {tab(j);compare(false);chooseCategory(-1)}}>
             <b>
               {tr(skillLabels[j])} · {v.name}
             </b>
@@ -1252,39 +1275,30 @@ function SkillTree({ setVisual,f, base, selected, setSelected, original, changeF
           </button>
         ))}
       </div>
-      <div className="moveStudio" data-variants="true">
-      <div className="moveList" role="group" aria-label={tr(skillLabels[i]+" 攻击方式")}>
-        {formsFor(f,i).map(k=>
-          <button key={k} data-move={k} aria-pressed={k===s.delivery} onClick={()=>changeForm(i,k)}>
-            <b>{tr(forms[k][0])}{k===(f.atlasForms?.[i]??original[i].delivery)?tr("（原设）"):""}{k===s.delivery?" ✓":""}</b>
-            <span>{tr(forms[k][1])}</span>
-          </button>)}
-      </div>
-      <div className="treeRoot">
-        <MoveDemo f={f} i={i}/>
-        <div><b>{s.name} · {tr(forms[s.delivery][0])}</b>
-        {f.atlas && <div className="fxTools">
-          {!useSkillFx(f,i)&&<button aria-pressed={!!(f.fxFlip&(1<<i))} onClick={()=>setVisual(v=>({...v,fxFlip:v.fxFlip^(1<<i)}))}>{tr("水平翻转")}</button>}
-          {variantIndex(f,i)<0&&!useSkillFx({...f,fxAuto:0},i)&&<button aria-pressed={useSkillFx(f,i)} onClick={()=>setVisual(v=>({...v,fxAuto:v.fxAuto^(1<<i)}))}>{tr("使用标准特效")}</button>}
-        </div>}
-        <span>
-          {tr("基础伤害 ")}
-          {s.damage}
-          {tr("　射程 ")}
-          {s.reach}
-          {tr("　冷却 ")}
-          {+s.cd.toFixed(2)}
-          {tr(" 秒")}
-        </span>
+      <div className="moveStudio evolution">
+      <div className="treeChoices">
+      <div className="originLine"><b>01　{tr(forms[s.delivery][0])}</b><span>{tr(forms[s.delivery][1])}</span></div>
+      <div className="supportBox">
+        <b>02　{tr("技能进化")} <small>{tr("可选一项，再点取消")}</small></b>
+        <div className="moveList" role="group" aria-label={tr("技能进化")}>
+          {optionsFor(s.delivery).map(k=>{
+            const active=f.supports[i].includes(k);
+            const [title,detail]=supportNames[k];
+            return <button key={k} data-support={k} aria-pressed={active}
+              onClick={()=>{compare(false);setSupports(f.supports.map((row,j)=>j!==i?row:active?[]:[k]))}}>
+              <b>{tr(title)}{active?" ✓":""}</b><span>{tr(detail)}</span>
+            </button>
+          })}
         </div>
       </div>
-      </div>
+      <div className="effectTitle">03　{tr("附加效果")} <small>{active?tr(effects[active][0]):tr("待选择")}</small></div>
+      <div className="pathFilter">{paths.map((path,n)=><button key={path.name} aria-pressed={group===n} onClick={()=>chooseCategory(group===n?-1:n)}>{tr(path.name)}{path.keys.includes(active)?" ✓":""}</button>)}</div>
       <div className="branches">
         {paths.map((path) => {
           const v = stats(path.keys[0]);
           const picked = path.keys.includes(active);
           return (
-            <div key={path.name} className={picked ? "lit" : ""}>
+            <div key={path.name} hidden={paths[group]!==path} className={picked ? "lit" : ""}>
               <h4>
                 {tr(path.name)}{" "}
                 <span>
@@ -1316,8 +1330,36 @@ function SkillTree({ setVisual,f, base, selected, setSelected, original, changeF
           );
         })}
       </div>
+      </div>
+      <div className="treeRoot">
+        {f.atlas && <><MoveDemo f={shown} i={i}/>
+        {choice && <div className="compareModes">{["原始技能","技能进化"].map((name,n)=><button key={name} aria-pressed={original===!n} onClick={()=>compare(!n)}>{tr(name)}</button>)}</div>}</>}
+        <div><b>{s.name} · {tr(!original&&choice?supportNames[choice][0]:forms[s.delivery][0])}</b>
+        {f.atlas && <div className="fxTools">
+          {!useSkillFx(f,i)&&<button aria-pressed={!!(f.fxFlip&(1<<i))} onClick={()=>setVisual(v=>({...v,fxFlip:v.fxFlip^(1<<i)}))}>{tr("水平翻转")}</button>}
+          {variantIndex(f,i)<0&&!useSkillFx({...f,fxAuto:0},i)&&<button aria-pressed={useSkillFx(f,i)} onClick={()=>setVisual(v=>({...v,fxAuto:v.fxAuto^(1<<i)}))}>{tr("使用标准特效")}</button>}
+        </div>}
+        <span>
+          {tr("基础伤害 ")}
+          {actual.damage}
+          {tr("　射程 ")}
+          {actual.reach}
+          {tr("　冷却 ")}
+          {+actual.cd.toFixed(2)}
+          {tr(" 秒")}
+        </span>
+        </div>
+        <div className="synergyPanel" aria-live="polite">
+          <strong><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M10 14l4-4m-6 1-3 3a4 4 0 0 0 6 6l4-4m1-3 3-3a4 4 0 0 0-6-6L9 8"/></svg>{tr("已激活联动")} · {ready.length}</strong>
+          {ready.map(linkRow)}
+          <details><summary>{tr("查看联动条件")}</summary>
+          <p>{tr("先施加左侧状态，趁状态有效时用右侧技能首击命中。格挡时不触发，每次释放最多触发一次。")}</p>
+          {links.filter(row=>!ready.includes(row)).map(linkRow)}</details>
+        </div>
+      </div>
+      </div>
       {active && selected.includes("") && (
-          <button onClick={() => tab(selected.indexOf(""))}>
+          <button onClick={() => {tab(selected.indexOf(""));chooseCategory(-1)}}>
             {tr("选择 ")}
             {tr(skillLabels[selected.indexOf("")])} →
           </button>
@@ -1329,6 +1371,9 @@ import { DraftComparison } from "./DraftComparison";
 function Review({ d, refresh, copy, original }) {
   const preview={...d.config,basicMode:d.config.basicMode||(shortBlade(d.config.weaponName)?"close":"cast")};
   const [generating,lockAtlas]=state(false)
+  const [textOnly,setTextOnly]=state(false)
+  const awaitingArt=d.tree&&!d.optimization&&!d.config.atlas
+  const hideTree=awaitingArt&&(!textOnly||generating)
   const [strategy, changeStrategy] = state(() => {
     try {
       const saved = JSON.parse(sessionStorage.getItem("tactics." + d.id));
@@ -1345,37 +1390,9 @@ function Review({ d, refresh, copy, original }) {
     };
   });
   const [visual,setVisual]=state({fxFlip:d.config.fxFlip??0,fxAuto:d.config.fxAuto??0});
-  const originalMoves=originalForms(d.config);
-  const draftPlan=d.config.variantPlan??(!d.config.atlas?planVariants(d.config.skills):undefined);
-  const [moves, setMoves] = state<string[]>(() => {
-    try {
-      const saved = JSON.parse(
-        sessionStorage.getItem("moves." + d.id) || "null",
-      );
-      if (
-        Array.isArray(saved) &&
-        validForms(saved,d.config.skills) && supportedForms({...d.config,atlasForms:originalMoves,variantPlan:draftPlan},saved) &&
-        saved.every(
-          (k) => typeof k === "string" && Object.hasOwn(baseDelivery, k),
-        )
-      )
-        return saved;
-    } catch {}
-    return d.config.variantArt?originalForms(d.config):d.config.skills.map((s) => s.delivery);
-  });
-  effect(()=>{
-    if(d.tree && !supportedForms(d.config,moves)) setMoves(originalForms(d.config));
-  },[d.config.atlas]);
-  const f = d.tree
-      ? {
-          ...preview,...visual,atlasForms:originalMoves,variantPlan:draftPlan,
-          skills: d.config.skills.map((s, i) => ({ ...s, delivery: moves[i] })),
-        }
-      : preview,
-    c = d.tree ? baseStats(f) : compile(f);
-  effect(() => {
-    if (d.tree) sessionStorage.setItem("moves." + d.id, JSON.stringify(moves));
-  }, [moves]);
+  const [supports,setSupports]=state<string[][]>(d.config.supports??[[],[],[]]);
+  const f=d.tree?{...preview,...visual,supports}:preview;
+  const c=d.tree?baseStats(f):compile(f);
   const [branches, setBranches] = state<string[]>(() => {
     try {
       const v = JSON.parse(sessionStorage.getItem("tree." + d.id) || "null");
@@ -1459,10 +1476,7 @@ function Review({ d, refresh, copy, original }) {
               f={f}
               base={c}
               selected={branches}
-              original={d.config.skills}
-              changeForm={(i, k) =>
-                setMoves(moves.map((v, j) => (j === i ? k : v)))
-              }
+              setSupports={setSupports}
               setSelected={setBranches}
             />
           ) : (
@@ -1543,12 +1557,11 @@ function Review({ d, refresh, copy, original }) {
         ...(approve&&!d.optimization&&d.config.atlas?{previewAtlas:d.config.atlas}:{}),
         ...(approve && d.tree ? strategy : {}),
         ...(approve&&d.tree&&d.config.atlas?visual:{}),
-        deliveries: approve && d.tree ? moves : undefined,
+        supports: approve && d.tree ? supports : undefined,
         branches: approve && d.tree ? [...branches] : undefined,
         preset: approve && d.tree ? preset?.id : undefined,
       });
       sessionStorage.removeItem("tactics." + d.id);
-      sessionStorage.removeItem("moves." + d.id);
       sessionStorage.removeItem("tree." + d.id);
       await refresh();
     } finally {
@@ -1579,19 +1592,20 @@ function Review({ d, refresh, copy, original }) {
       {!d.optimization && <p>{tr("普攻")} · {tr(basicMode(preview).name)} · {tr("射程")} {basicMode(preview).reach}</p>}
       <p>
         {tr(
-          d.tree
+          hideTree ? "图集生成后即可调整技能。" : d.tree
             ? "Agent 已设计基础招式。为三个技能分别选择强化，再确认发布。"
             : d.redraw ? "确认后替换当前角色的整套素材，不占用新角色格。放弃草稿会保留原版。" : "满意后直接确认发布。",
         )}
       </p>
-      {groups.filter(g=>g.key!=="appearance"||d.optimization).map((g) => (
+      {hideTree&&!generating&&<button onClick={()=>setTextOnly(true)}>{tr("跳过生图，使用文字配置")}</button>}
+      {groups.filter(g=>(g.key!=="appearance"||d.optimization)&&!(hideTree&&g.key==="skills")).map((g) => (
         <div className="reviewGroup" key={g.key}>
           <h3 className="font-bold">{tr(g.title)}</h3>
           {g.body}
         </div>
       ))}
       <div className={d.tree ? "draftActions" : undefined}>
-        {d.tree && (
+        {d.tree && !hideTree && (
           <button className="draftProgress" disabled={busy} onClick={event => {
             const tree = event.currentTarget.closest(".review")?.querySelector(".branchTree");
             const missing = branches.findIndex(k => !Object.hasOwn(effects, k));
@@ -1607,7 +1621,7 @@ function Review({ d, refresh, copy, original }) {
           </button>
         )}
         <button
-          disabled={generating || busy || (d.redraw && !d.artReceipt) || !!(d.tree && remaining)}
+          disabled={hideTree || generating || busy || (d.redraw && !d.artReceipt) || !!(d.tree && remaining)}
           className="yellow"
           onClick={() => decide(true)}
         >
@@ -1741,10 +1755,10 @@ function EditTactics({ item, done }) {
   const [points, setPoints] = state(sixPoints(f.points));
   const [tab, setTab] = state("属性配点");
   const [branches,setBranches] = state(f.skills.map(s=>s.effect));
-  const [moves,setMoves] = state(f.skills.map(s=>s.delivery));
+  const [supports,setSupports] = state<string[][]>(f.supports??[[],[],[]]);
   const [visual,setVisual]=state({fxFlip:f.fxFlip??0,fxAuto:f.fxAuto??0});
-  const treeChanged = visual.fxFlip!==(f.fxFlip??0)||visual.fxAuto!==(f.fxAuto??0)|| f.skills.some((s,i)=>s.effect!==branches[i] || s.delivery!==moves[i]);
-  const tree = {...f,...visual,atlasForms:originalForms(f),points,skills:f.skills.map((s,i)=>({...s,delivery:moves[i]}))};
+  const treeChanged = visual.fxFlip!==(f.fxFlip??0)||visual.fxAuto!==(f.fxAuto??0)|| f.skills.some((s,i)=>s.effect!==branches[i] || supports[i].join()!==(f.supports?.[i]??[]).join());
+  const tree = {...f,...visual,points,supports};
   const [value, change] = state({
     guardStyle: f.guardStyle ?? "balanced",
     rules: f.rules,
@@ -1766,9 +1780,9 @@ function EditTactics({ item, done }) {
       {tab === "属性配点" ? (
         <Allocation f={f} points={points} setPoints={setPoints} />
       ) : tab === "技能树" ? (
-        <SkillTree setVisual={setVisual} f={tree} base={baseStats(tree)} original={f.skills}
+        <SkillTree setVisual={setVisual} f={tree} base={baseStats(tree)} setSupports={setSupports}
           selected={branches} setSelected={setBranches}
-          changeForm={(i,k)=>setMoves(moves.map((v,j)=>j===i?k:v))}/>
+          />
       ) : (
         <Tactics f={{ ...f, points }} value={value} onChange={change} />
       )}
@@ -1788,7 +1802,7 @@ function EditTactics({ item, done }) {
           try {
             const out = await api("fighters/" + item.id + "/tactics", {
               ...value,
-              ...(treeChanged ? {branches,deliveries:moves,...visual} : {}),
+              ...(treeChanged ? {branches,supports,...visual} : {}),
               points,
               v: item.v,
             });
@@ -1959,10 +1973,10 @@ function Detail({ lab, initialTab = "概览", f, item, refresh, edit, sync, wing
                         {
                             combo: "连斩",
                             spin: "旋转",
-                            wall: "火墙",
+                            wall: "推进屏障",
                             cross: "爆炸",
                             homing: "追踪",
-                            rain: "落石",
+                            rain: "天降打击",
                             ring: "圆环",
                             bolt: "射击",
                             beam: "直射",
@@ -1975,11 +1989,11 @@ function Detail({ lab, initialTab = "概览", f, item, refresh, edit, sync, wing
                             swap: "换位",
                             blast: "爆炸",
                             sweep: "扫射",
-                            field: "火海",
+                            field: "持续领域",
                             thrust: "刺击",
                             counter: "反击",
                             link: "连线",
-                          }[s.delivery],
+                          }[s.delivery]??rangedForms[s.delivery]?.[0],
                       )}{" "}
                       ·{" "}
                       {tr(
@@ -2215,12 +2229,13 @@ function Report({ lab, m, copy, retry, mine, review, seek }) {
       });
     return text;
   };
-  const stats = m.report.counts.map((rows) => {
+  const stats = m.report.counts.map((rows,statsIndex) => {
     const sum = (k) => rows.reduce((n, r) => n + (r[k] ?? 0), 0);
     return [
       sum("damage"),
       sum("casts") ? Math.round((sum("hits") * 100) / sum("casts")) + "%" : "—",
       sum("crits"),
+      m.report.statusBenefits?.[statsIndex]?.synergies??0,
     ];
   });
   return (
@@ -2251,7 +2266,7 @@ function Report({ lab, m, copy, retry, mine, review, seek }) {
             )}
           </b>
         </div>
-        {["总伤害", "命中率", "暴击次数"].map((label, j) => {
+        {["总伤害", "命中率", "暴击次数","联动次数"].map((label, j) => {
           const values = stats.map(row => parseFloat(row[j]) || 0);
           const peak = Math.max(j === 1 ? 100 : 1, ...values);
           return (
@@ -2485,7 +2500,7 @@ function AgentSetup() {
         const { code } = await api("codes", {});
         return tr("请按 ") + location.origin +
           tr("/skill.md 接入 Agent Brawl，绑定码 ") + code +
-          tr("。逐题等我回复，选项消失时用文字重发当前题。") + (language==="en"?" Describe visuals only.":language==="zh-TW"?"外觀只交文字。":"外观只交文字。");
+          tr("。逐题等回复，未指定的招式按武器补齐。") + (language==="en"?" Describe visuals only.":language==="zh-TW"?"外觀只交文字。":"外观只交文字。");
       }}
     />
   </>);

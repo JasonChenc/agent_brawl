@@ -9,6 +9,21 @@ function attack(
   return { name, description, cost, times, reach };
 }
 export const attacks = {
+  slash:attack("横斩","横扫前方宽弧，贴近侧翼也能命中",5,[5],155),
+  cleave:attack("纵劈","自上而下劈向正前方，侧移可避开",6,[8],190),
+  charge:attack("蓄力重击","蓄力半秒后砸向前方，落点固定",8,[15],190),
+  pass:attack("穿身斩","穿过目标，斩击实际经过的路径",8,[6],270),
+  leap:attack("跳斩","跃向目标位置，落地时攻击周围",9,[12],295),
+  blink:attack("瞬身","闪至目标后方，从落点发动近身攻击",9,[4],235),
+  retreat:attack("后撤攻击","向后撤步，在原位留下斩击",6,[5],165),
+  lob:attack("抛物投射","沿弧线抛出，落地时造成范围伤害",6,[16]),
+  snipe:attack("蓄力射击","蓄力后沿瞄准方向快速射出一击",8,[14]),
+  wave:attack("波动","向前推出逐渐扩大的能量波",6,[15]),
+  hook:attack("牵引","沿直线拉近未格挡的目标",8,[9]),
+  clone:attack("分身协击","先向前挥击，再由侧方分身补击",8,[5,11],195),
+  delay:attack("延迟攻击","留下斩痕，半秒后沿原路径爆发",5,[15],235),
+  summon:attack("召唤攻击","召唤物在指定位置连续扑击三次",9,[9,18,27]),
+
   combo: attack(
     "近身三连斩",
     "朝出手方向连续砍三次，绕到背后可躲",
@@ -27,12 +42,12 @@ export const attacks = {
     [12, 24],
   ),
   sweep: attack("横扫激光", "从左向右扫过五个角度", 8, [6, 10, 14, 18, 22]),
-  wall: attack("推进火墙", "宽大的火墙向前推进，绕到两侧可躲", 7, [18]),
+  wall: attack("推进屏障", "宽阔屏障向前推进，绕到两侧可躲", 7, [18]),
   cross: attack("十字爆破", "在目标脚下炸出十字，斜走可躲", 6, [14]),
-  rain: attack("落石轰炸", "朝目标周围依次砸下四块巨石", 7, [10, 16, 22, 28]),
+  rain: attack("天降打击", "从上方依次打击目标附近四个落点", 7, [10, 16, 22, 28]),
   field: attack(
-    "持续火海",
-    "点燃一片地面，站在里面会持续掉血",
+    "持续领域",
+    "在指定区域持续造成四段伤害",
     8,
     [6, 14, 22, 30],
   ),
@@ -40,7 +55,22 @@ export const attacks = {
 };
 export const shapes = attacks as Record<string, ReturnType<typeof attack>>;
 export const flying = (kind: string) =>
-  ["homing", "returner", "wall"].includes(kind);
+  ["homing", "returner", "wall","wave"].includes(kind);
+export const bodyMoves=["pass","leap","blink","retreat"];
+export function phases(kind:string,key:string,speed:number,distance:number){
+  const original=shapes[kind]?.times;
+  if(key==="retrace"){
+    const out=Math.max(1,Math.ceil(distance/26));
+    return [out,out*2];
+  }
+  if(key==="sweepRay")return [5,7,9,11,13];
+  if(key==="triple")return [4,8,12];
+  if(key==="quake"||key==="echo"){
+    const hits=original??[12];
+    return [...hits,hits.at(-1)+6];
+  }
+  if(original&&speed>1)return original.map(v=>Math.round(v/speed));
+}
 export function areas(s: any, n: number, source: any) {
   const x = s.fromX,
     y = s.fromY,
@@ -49,7 +79,7 @@ export function areas(s: any, n: number, source: any) {
   const disc = (x: number, y: number, r: number, inner = 0) => ({
     x,
     y,
-    r,
+    r: ["spin","ring"].includes(s.kind)?r:r*(s.areaScale??1),
     inner,
   });
   const line = (
@@ -61,7 +91,7 @@ export function areas(s: any, n: number, source: any) {
   ) => ({
     x,
     y,
-    r,
+    r:r*(s.areaScale??1),
     ex: x + Math.cos(a) * length,
     ey: y + Math.sin(a) * length,
   });
@@ -79,7 +109,38 @@ export function areas(s: any, n: number, source: any) {
       2 * size,
       width,
     );
+  const forward=(d:number)=>({x:x+Math.cos(a)*d,y:y+Math.sin(a)*d});
+  const land=s.landing??source;
+  if(s.evolution==="quake"&&n===s.times.length-1){
+    const q=s.kind==="leap"?land:forward(Math.min(r,Math.hypot(s.x-x,s.y-y)));
+    return [disc(q.x,q.y,135)];
+  }
   switch (s.kind) {
+    case "bolt":return [disc(s.px,s.py,51)];
+    case "beam":return [line(x,y,a+(n-2)*.2,r,32)];
+    case "blast":return [disc(s.x,s.y,95)];
+    case "slash":
+    case "retreat":
+      return [-.65,0,.65].map(offset=>line(x,y,a+offset,r-48,48));
+    case "cleave": return [line(x,y,a,r,39)];
+    case "charge": {
+      const q=forward(Math.min(r-42,Math.hypot(s.x-x,s.y-y)));
+      return [disc(q.x,q.y,96)];
+    }
+    case "pass":return [{x,y,ex:land.x,ey:land.y,r:52*(s.areaScale??1)}];
+    case "leap":return [disc(land.x,land.y,108)];
+    case "blink":return [disc(land.x,land.y,112)];
+    case "lob":return [disc(s.x,s.y,91)];
+    case "snipe":return [line(x,y,a,r,22)];
+    case "hook":return [line(x,y,a,r,31)];
+    case "delay":return [line(x,y,a,r,55)];
+    case "clone":{
+      const side=n===0?0:85*(n%2?1:-1);
+      return [line(x-Math.sin(a)*side,y+Math.cos(a)*side,a-side/180,r,51)];
+    }
+    case "summon":return [disc(s.x+[-48,48,0][n%3],s.y,84)];
+    case "wave":return [disc(s.px,s.py,38+Math.hypot(s.px-x,s.py-y)*.18)];
+
     case "combo":
       if(s.shadows?.length){
         const point=s.shadows[n%s.shadows.length];
@@ -99,7 +160,10 @@ export function areas(s: any, n: number, source: any) {
     case "rain":
       return [disc(s.x + [0, -54, 54, 0][n], s.y + [-30, 30, 30, 0][n], 98)];
     case "field":
-      return [disc(s.x, s.y, 107)];
+      {
+        const d=s.evolution==="drift"?n*34:0;
+        return [disc(s.x+d*Math.cos(a),s.y+d*Math.sin(a),107*(s.evolution==="widen"?.85+n*.25:1))];
+      }
     case "ring":
       return [disc(x, y, r, Math.round(r * 0.38))];
     case "wall":
@@ -111,9 +175,9 @@ export function areas(s: any, n: number, source: any) {
 export function inside(z: any, p: any) {
   const x = p.x - z.x,
     y = p.y - z.y;
-  if (z.ex == null) {
+  if (z.ex == null || (z.ex===z.x&&z.ey===z.y)) {
     const d = Math.hypot(x, y);
-    return d <= z.r && d >= z.inner;
+    return d <= z.r && d >= (z.inner??0);
   }
   const u = z.ex - z.x,
     v = z.ey - z.y,
@@ -129,7 +193,7 @@ export function updateAttack(
 ) {
   const age = t - s.start,
     plan = shapes[s.kind],
-    times = plan.times;
+    times = s.times??plan.times;
   if (!age) return false;
   const n = times.findIndex((v) => v >= age);
   if (n < 0) return false;
@@ -147,20 +211,20 @@ export function updateAttack(
       fromY: s.fromY,
     });
   }
-  const flight = flying(s.kind);
+  const flight = flying(s.kind)||s.evolution==="retrace";
   if (flight) {
     if (s.kind === "homing") {
       const a = Math.atan2(target.y - s.py, target.x - s.px);
       const delta = a - s.angle;
       s.angle += Math.max(
-        -0.14,
-        Math.min(0.14, Math.atan2(Math.sin(delta), Math.cos(delta))),
+        -0.14*(s.turn??1),
+        Math.min(0.14*(s.turn??1), Math.atan2(Math.sin(delta), Math.cos(delta))),
       );
       s.px += Math.cos(s.angle) * 21;
       s.py += Math.sin(s.angle) * 21;
     } else {
       const d =
-        s.reach * (s.kind === "wall" ? age / 18 : 1 - Math.abs(age - 12) / 12);
+        (s.evolution==="retrace"?Math.hypot(s.x-s.fromX,s.y-s.fromY):s.reach) * (s.kind !== "returner" && s.evolution!=="retrace" ? age / times[0] : 1 - Math.abs(age - times[0]) / times[0]);
       s.px = s.fromX + d * Math.cos(s.angle);
       s.py = s.fromY + d * Math.sin(s.angle);
     }

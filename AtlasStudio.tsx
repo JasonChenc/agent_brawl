@@ -264,7 +264,7 @@ export function AtlasStudio({ preview, original, d, api, refresh, lock, download
           </div>}
           {status.enabled === false && <small role="status">{tr("生图服务暂未启用，可编辑提示词和选择参考图，暂时无法生成。离开页面后输入不会保存。")}</small>}
           <button disabled={reading || !status.enabled || !status.remaining} onClick={generate}>
-            {status.busy
+            {status.busy && status.otherDraft ? tr("其他草稿正在生成") : status.busy
               ? tr("正在生成，可稍后返回工作室…")
               : tr("生成预览 · 1 次")}
           </button>

@@ -1,4 +1,4 @@
-import {planVariants} from "./variantForms";
+
 import {baseDelivery} from "./engine";
 import {access} from "./atlasAccess";
 import { originals } from "./atlasOriginals";
@@ -75,6 +75,7 @@ export function atlasService({
       expires: raw.expires(user, draft(s, user, id)?.config.atlas),
       remaining: 10 - (a?.used || 0),
       busy: !!pending(a),
+      otherDraft: !!pending(a) && !!a.draftId && a.draftId!==id,
       failed: a?.failed === id,
       reviewable: !!draft(s,user,id)?.artReceipt,
       failure: draft(s,user,id)?.artFailure,
@@ -127,12 +128,12 @@ export function atlasService({
         );
         check(a.attempts.length < 15, "生成请求过多，请稍后再试", 429);
         a.attempts.push(Date.now());
-        Object.assign(a, { job, start: Date.now(), failed: null, task: null });
+        Object.assign(a, { job, draftId:id, start: Date.now(), failed: null, task: null });
         delete d.artGrant;
         delete d.artFailure;
         // Equipped moves and old clients' preview selections cannot redefine the original art.
         const skills=d.config.skills.map((skill,i)=>({
-          ...skill,delivery:d.config.atlasForms?.[i]??skill.delivery
+          ...skill,delivery:skill.delivery
         }));
         return {...d.config,skills,redraw:!!d.redraw,basicMode:d.config.basicMode||"cast"};
       });
@@ -163,7 +164,7 @@ export function atlasService({
             },
           );
           const packed=await packAtlas(raw,target,old);
-          const art={...config,variantPlan:planVariants(config.skills),atlasForms:config.skills.map(s=>s.delivery)};
+          const art={...config,evolutionArt:true,atlasForms:config.skills.map(s=>s.delivery)};
           const variants=target==="body"
             ? config.variantArt?await Promise.all(Array.from({length:9},(_,i)=>load(config.atlas,i))):[]
             : await packVariants(await requestAtlas(variantPrompt(art),
@@ -196,15 +197,15 @@ export function atlasService({
           if (success && d) {
             a.used++;
             {
-              const {atlas,appearance,weaponName,weaponTitle,basicMode,atlasProjectile,atlasDash,atlasForms,variantArt,variantPlan,fxFlip,fxAuto}=d.config;
-              d.artReceipt={atlas:job,target,previous:JSON.parse(JSON.stringify({atlas,appearance,weaponName,weaponTitle,basicMode,atlasProjectile,atlasDash,atlasForms,variantArt,variantPlan,fxFlip,fxAuto}))};
+              const {atlas,appearance,weaponName,weaponTitle,basicMode,atlasProjectile,atlasDash,atlasForms,evolutionArt,variantArt,fxFlip,fxAuto}=d.config;
+              d.artReceipt={atlas:job,target,previous:JSON.parse(JSON.stringify({atlas,appearance,weaponName,weaponTitle,basicMode,atlasProjectile,atlasDash,atlasForms,evolutionArt,variantArt,fxFlip,fxAuto}))};
               if(target!=="skills"){
                 d.config.basicMode=config.basicMode;
                 d.config.atlasProjectile=["shot","cast"].includes(config.basicMode);
               }
               if (target !== "body") {
                 d.config.variantArt=true;
-                d.config.variantPlan=planVariants(config.skills);
+                d.config.evolutionArt=true;
                 d.config.atlasForms=config.skills.map(s=>s.delivery);
                 d.config.fxFlip=0;d.config.fxAuto=0;
                 d.config.atlasDash = config.skills.reduce((mask,s,i) =>

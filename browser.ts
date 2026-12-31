@@ -100,6 +100,7 @@ try {
   async function pickSkills(p) {
     const publish = p.getByRole("button", { name: "确认发布", exact: true });
     assert(await publish.isDisabled());
+    if(await p.getByText("跳过生图，使用文字配置").count()) await p.getByText("跳过生图，使用文字配置").click();
     await p.locator(".skillPanels button").nth(1).click();
     await p.locator(".kitRow button").first().click();
     assert.equal(await p.locator(".comboHints,.treeResult").count(),0);
@@ -109,6 +110,7 @@ try {
     assert.equal(await p.locator(".branches button").count(), 15);
     for (const [i, name] of ["重击", "定身", "击退"].entries()) {
       await p.locator(".treeTabs button").nth(i).click();
+      await p.locator(".pathFilter button").nth(i===0?0:1).click();
       await p
         .locator(".branches button")
         .filter({ hasText: name })
@@ -123,24 +125,23 @@ try {
     await p.locator(".fineTune summary").click();
     await p.locator(".guardModes button").nth(2).click();
     await p.locator(".treeTabs button").nth(1).click();
-    const form = p.getByLabel("技能 2 攻击方式");
-    assert.equal(await form.locator("[data-move]").count(),4);
-    const seen=new Set<string>();
+    assert.equal(await p.locator("[data-move]").count(),0);
+    const form=p.getByRole("group",{name:"技能进化"});
     for(let slot=0;slot<3;slot++){
       await p.locator(".treeTabs button").nth(slot).click();
-      const buttons=p.locator(".moveList button");
-      const initial=await p.locator(".moveList [aria-pressed=true]").getAttribute("data-move");
-      for(const btn of await buttons.all()){
-        seen.add(slot+":"+await btn.getAttribute("data-move"));
-        assert((await btn.locator("span").innerText()).length);
-        await btn.click();
-        assert.equal(await btn.getAttribute("aria-pressed"),"true");
+      const label=await p.locator(".treeTabs button").nth(slot).innerText();
+      const choices=form.locator("[data-support]");
+      assert.equal(await choices.count(),3);
+      for(let n=0;n<3;n++){
+        await choices.nth(n).click();
+        assert.equal(await form.locator("[aria-pressed=true]").count(),1);
+        assert.equal(await p.locator(".treeTabs button").nth(slot).innerText(),label);
       }
-      await p.locator('[data-move="'+initial+'"]').click();
+      await choices.last().click();
+      assert.equal(await form.locator("[aria-pressed=true]").count(),0);
+      await choices.first().click();
     }
-    assert.equal(seen.size,12);
     await p.locator(".treeTabs button").nth(1).click();
-    await form.locator('[data-move="mine"]').click();
     assert((await p.locator(".treeTabs button").nth(1).innerText()).includes("定身"));
     assert(await publish.isEnabled());
     await p.locator(".branchTree").screenshot({ path: "tree-preview.png" });
@@ -221,7 +222,9 @@ try {
     await p.getByLabel("武器简称").waitFor();
     assert.equal(await p.locator(".review input[type=checkbox]").count(), 0);
     assert.equal(await p.locator(".revision").count(),0)
+    assert.equal(await p.locator(".branchTree,.moveStudio,.draftProgress").count(),0);
     if(name==="one"){
+      await p.getByText("跳过生图，使用文字配置").click();
       await p.locator(".skillPanels button").nth(1).click();
     await p.locator(".kitRow button").filter({hasText:"续航"}).click();
       await p.route("**/decide",async route=>{
@@ -401,7 +404,8 @@ try {
     } else {
       const id = new URL(p.url()).searchParams.get("match");
       const info = await (await fetch(base + "/api/v1/matches/" + id)).json();
-      assert.equal(info.input[1].skills[1].delivery, "mine");
+      assert.equal(info.input[1].skills[1].delivery, "blast");
+      assert.equal(info.input[1].supports[1].length,1);
       assert.equal(info.input[1].guardStyle, "counter");
       assert.equal(info.input[1].skills[1].effect, "root");
       assert.deepEqual(info.versions, [1, 2]);

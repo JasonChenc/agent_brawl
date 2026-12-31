@@ -1,8 +1,9 @@
+import {optionsFor} from "./supports";
 import assert from "node:assert/strict";
 import sharp from "sharp";
 import { packAtlas } from "./atlasPack";
 import { atlasService } from "./atlasService";
-import {formsFor,variantIndex,planVariants,supportedForms} from "./variantForms";
+import {variantIndex} from "./variantForms";
 import { presets } from "./engine";
 // Offline contract test. No network or paid provider calls.
 const sprite = async (background: string) =>
@@ -72,8 +73,8 @@ for(const delivery of ["bolt","homing","returner","burst","thrust","fan","beam",
   assert.match(p,/Row 4: .*horizontally RIGHT/);
   assert.doesNotMatch(p,/Row 5: .*horizontally RIGHT/);
 }
-const {validForms,slotForms,baseDelivery}=await import("./engine");
-assert.deepEqual(new Set(slotForms.flat()),new Set(Object.keys(baseDelivery)));
+const {validForms,slotForms,creationDelivery,baseDelivery}=await import("./engine");
+assert.deepEqual(new Set(slotForms.flat()),new Set(Object.keys(creationDelivery)));
 for(const kind of Object.keys(baseDelivery)){
   for(const slot of [0,1,2]){
     const forms=["bolt","mine","rain"];
@@ -84,43 +85,27 @@ for(const kind of Object.keys(baseDelivery)){
 let coverage=0;
 for(const [slot,options] of slotForms.entries()){
   for(const delivery of options){
-    const originals=["dash","blast","fan"];
-    originals[slot]=delivery;
-    const skills=originals.map(delivery=>({delivery}));
-    const f={skills,atlasForms:originals,variantArt:true,variantPlan:planVariants(skills)};
-    const moves=formsFor(f,slot);
-    for(const legacy of [{skills},{skills,atlasForms:originals}]){
-      assert.deepEqual(formsFor(legacy,slot),moves);
-      const invalid=[...originals];
-      invalid[slot]=options.find(k=>!moves.includes(k))!;
-      assert(!supportedForms(legacy,invalid));
-    }
+    const skills=["dash","blast","fan"].map((v,i)=>({delivery:i===slot?delivery:v}));
+    const f={skills,evolutionArt:true};
     const prompt=variantPrompt(f);
     assert.match(prompt,/TRUE ALPHA ZERO/);
     assert.doesNotMatch(prompt,/undefined|null/);
     const lines=prompt.split("\n").filter(s=>s.startsWith("ROW "));
     assert.equal(lines.length,9);
-    for(let j=0;j<3;j++){
+    assert.equal(variantIndex(f,slot),-1);
+    for(const [j,key] of optionsFor(delivery).entries()){
       const row=slot*3+j;
-      const prefix="ROW "+(row+1)+" from reference strip "+(slot+1)+" ["+delivery+" -> "+moves[j+1]+"] ";
-      assert(lines[row].startsWith(prefix)&&lines[row].length>prefix.length+30);
+      const prefix="ROW "+(row+1)+" from reference strip "+(slot+1)+" ["+delivery+" + "+key+"] ";
+      assert(lines[row].startsWith(prefix)&&lines[row].length>prefix.length+20);
+      assert.equal(variantIndex({...f,supports:skills.map((_,i)=>i===slot?[key]:[])},slot),row);
       coverage++;
-    }
-    assert.equal(moves.length,4);
-    assert.equal(new Set(moves).size,4);
-    for(const [index,k] of moves.entries()){
-      const equipped=originals.map((v,i)=>slot===i?k:v);
-      assert(validForms(equipped)&&supportedForms(f,equipped));
-      assert.equal(variantIndex({...f,skills:equipped.map(delivery=>({delivery}))},slot),index===0?-1:slot*3+index-1);
     }
   }
 }
-assert.equal(coverage,102);
-console.log("Verified",coverage,"variant prompt rows");
-assert.deepEqual(planVariants(["dash","blast","fan"].map(delivery=>({delivery}))),
-  ["bolt","combo","thrust","mine","pulse","homing","burst","returner","homing"]);
+assert.equal(coverage,slotForms.flat().length*3);
+console.log("Verified",coverage,"evolution prompt rows");
 assert(!validForms(["rain","pulse","dash"]));
-assert(validForms(["rain","pulse","dash"],[{delivery:"rain"}]));
+assert(!validForms(["burst","homing","ring"]));
 const {useSkillFx}=await import("./atlasMotion");
 const changed={atlasForms:["bolt"],skills:[{delivery:"sweep"}]};
 assert(useSkillFx(changed,0));
@@ -187,12 +172,11 @@ try {
   assert.deepEqual(d.config.atlasForms,["dash","pulse","dash"]);
   assert.equal(d.config.atlasDash,5);
   for(let i=0;i<3;i++){
-    const forms=formsFor(d.config,i);
-    assert.equal(new Set(forms).size,4);
-    for(const [j,delivery] of forms.entries()){
-      const f={...d.config,skills:d.config.skills.map((s,k)=>k===i?{...s,delivery}:s)};
-      assert.equal(variantIndex(f,i),j?3*i+j-1:-1);
-      if(!j)continue;
+    assert.equal(d.config.evolutionArt,true);
+    assert.equal(variantIndex(d.config,i),-1);
+    for(const [j,key] of optionsFor(d.config.skills[i].delivery).entries()){
+      const f={...d.config,supports:d.config.skills.map((_,k)=>k===i?[key]:[])};
+      assert.equal(variantIndex(f,i),3*i+j);
       const bytes=await getVariant({params:{id:atlas,index:String(variantIndex(f,i))}},
         {header(){return this},type(){return this},send(b){return b}});
       const m=await sharp(bytes).metadata();
