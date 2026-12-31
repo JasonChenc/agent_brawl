@@ -848,24 +848,6 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
         if(!e.segments && !["mine","counter","link","swap"].includes(e.kind)){
           const u=e.kind==="blast" ? (phase-.55)/.9 : phase;
           const reach=["beam","fan","pulse"].includes(e.kind)?e.reach:undefined;
-          if(reach && phase<1 && (e.kind==="fan" || e.kind==="pulse")){
-            c.save();
-            c.translate(e.fromX,Y(e.fromY));
-            c.scale(1,.72);
-            c.strokeStyle=col;
-            c.globalAlpha*=.48;
-            c.lineWidth=2;
-            c.beginPath();
-            if(e.kind==="fan"){
-              c.rotate(Math.atan2(e.y-e.fromY,x-e.fromX));
-              const half=Math.atan(.48*(e.areaScale??1));
-              c.moveTo(0,0);
-              c.arc(0,0,reach,-half,half);
-              c.closePath();
-            }else c.arc(0,0,reach,0,Math.PI*2);
-            c.stroke();
-            c.restore();
-          }
           drawSkill(c,m.input[e.i],e.j,u,e.fromX,Y(e.fromY)-38,x,y-38,
             e.kind==="blast"?190:e.j===2?144:102,reach);
           continue;
@@ -1003,28 +985,12 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
         for (const z of zones) {
           const { x: u, y: v, r: radius } = z;
           if (z.ex != null) {
-            if(warning){
-              c.save();
-              c.translate(u,v);
-              c.rotate(Math.atan2(z.ey-v,z.ex-u));
-              const length=Math.hypot(z.ex-u,z.ey-v);
-              c.beginPath();
-              c.roundRect(-radius,-radius,length+radius*2,radius*2,radius);
-              c.fillStyle=col+"30";
-              c.fill();
-              c.strokeStyle=col;
-              c.lineWidth=2;
-              c.setLineDash([9,5]);
-              c.lineDashOffset=calm?0:-a;
-              c.stroke();
-              c.restore();
-              continue;
-            }
+            if (warning) continue;
             c.lineCap = "round";
             for (const [size, color] of [
               [radius * 2, col + "44"],
-              [warning ? 3 : 12, col],
-              [warning ? 1 : 4, "#ffffff"],
+              [12, col],
+              [4, "#ffffff"],
             ] as const) {
               c.strokeStyle = color;
               c.lineWidth = size;
@@ -1047,17 +1013,19 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
             if(!feedback(c,e.kind==="homing"?"orb":"returner",calm?.4:time%16/16,0,0,54,63))ring(0,0,14,col);
             c.restore();
           } else {
-            c.beginPath();
-            c.arc(u, v, radius, 0, Math.PI * 2);
-            if (z.inner) {
-              c.moveTo(u + z.inner, v);
-              c.arc(u, v, z.inner, 0, Math.PI * 2);
+            if (!warning) {
+              c.beginPath();
+              c.arc(u, v, radius, 0, Math.PI * 2);
+              if (z.inner) {
+                c.moveTo(u + z.inner, v);
+                c.arc(u, v, z.inner, 0, Math.PI * 2);
+              }
+              c.fillStyle = col + "55";
+              c.fill("evenodd");
+              c.strokeStyle = col;
+              c.lineWidth = 7;
+              c.stroke();
             }
-            c.fillStyle = col + (warning ? "20" : "55");
-            c.fill("evenodd");
-            c.strokeStyle = col;
-            c.lineWidth = warning ? 2 : 7;
-            c.stroke();
             if (e.kind === "rain" && warning) {
               const h = ((e.times??plan.times)[n] - a) * 19;
               atlasEffect(c,e.j,calm?.4:time%12/12,u,v-h-25,80,m.input[e.i]);
@@ -1114,13 +1082,6 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
           c.shadowColor = col;
           if (e.kind === "mine") {
             c.globalAlpha = a < 9 ? 0.45 : 0.9;
-            c.setLineDash([9, 8]);
-            c.lineDashOffset = -a;
-            c.beginPath();
-            c.ellipse(x, y, e.radius, e.radius * 0.72, 0, 0, 7);
-            c.strokeStyle = col;
-            c.lineWidth = 2;
-            c.stroke();
             if(ownFx)atlasEffect(c,e.j,q,x,y,98,m.input[e.i]);
             else feedback(c,"mine",calm?.4:a%24/24,x,y,64,50);
           } else if(e.kind==="counter"){
@@ -1180,23 +1141,13 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
             c.globalAlpha = q < 1 ? 0.65 : 1;
             const pulse=e.kind==="pulse", beam=e.kind==="beam";
             const span=Math.max(1,e.reach*Math.min(1,q));
-            // Range cues remain visible even without any character art.
-            c.strokeStyle=col;
-            c.lineWidth=beam?5:2;
             if(beam)feedback(c,"beam",calm?.4:a%10/10,span/2,0,span,66);
             if(pulse)feedback(c,"ward",q,0,0,2*span);
-            c.beginPath();
-            if(pulse)c.arc(0,0,span,0,Math.PI*2);
-            else if(beam){c.moveTo(0,0);c.lineTo(span,0);}
-            else {c.moveTo(0,0);c.arc(0,0,span,-.5,.5);c.closePath();}
-            c.stroke();
+            if (!pulse && !beam) drawSkill(c,m.input[e.i],e.j,q,0,0,span,0,102,span);
             c.restore();
           }
         } else if (q < 1) {
-          if (e.kind === "blast") {
-            ring(x, y, e.radius, col);
-            ring(x, y, e.radius * q, "#ffffff99");
-          } else {
+          if (e.kind !== "blast") {
             const speed = Math.max(0, (a - 1.5) / (e.end - e.t - 1.5));
             const angle = Math.atan2(y - Y(e.fromY), x - e.fromX);
             c.save();

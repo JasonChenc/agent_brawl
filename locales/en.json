@@ -13,6 +13,8 @@
   "多重投射": "Multishot",
   "技能辅助": "Skill supports",
   "。逐题等回复，未指定的招式按武器补齐。": ". Ask one at a time. Use the weapon for unspecified moves.",
+  "v2.3.5 · 战斗画面 · 2027-01-01": "v2.3.5 · Battle visuals · 2027-01-01",
+  "移除施法时的范围虚线、圆圈和扇形边框，保留技能动画和命中反馈。": "Removed dashed outlines, circles and cone borders during casting. Skill animations and hit feedback remain.",
   "v2.3.4 · 角色画室 · 2027-01-01": "v2.3.4 · Character studio · 2027-01-01",
   "新角色生成图集后再显示技能树。跳过生图时可用文字配置技能。": "The skill tree appears once the sprite sheet is ready. Skip image generation to configure skills in text mode.",
   "图集生成后即可调整技能。": "You can adjust skills once the sprite sheet is ready.",
