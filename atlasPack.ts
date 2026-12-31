@@ -1,12 +1,13 @@
 import sharp from "sharp";
 // Locate valleys in the alpha projection: generated rows often have unequal heights.
-function cuts(count: number[]) {
-  const pitch = count.length / 6;
+function cuts(count: number[], n=6) {
+  const pitch = count.length / n;
+  const window = n===9 ? .62 : .38;
   const out = [0];
-  for (let i = 1; i < 6; i++) {
+  for (let i = 1; i < n; i++) {
     let best = Infinity,
       cut = 0;
-    for (let x = Math.round((i - 0.38) * pitch); x < (i + 0.38) * pitch; x++) {
+    for (let x = Math.round((i - window) * pitch); x < (i + window) * pitch; x++) {
       const score =
         count[x] + count[x - 1] + count[x + 1] + Math.abs(x - i * pitch) * 0.2;
       if (score < best) {
@@ -110,4 +111,45 @@ export async function packAtlas(raw: Buffer, target = "all", old?: Buffer) {
   return sharp(dst, { raw: { width: output, height: output, channels: 4 } })
     .webp({ lossless: true })
     .toBuffer();
+}
+export async function packVariants(raw:Buffer){
+  const image=sharp(raw,{limitInputPixels:4096**2});
+  const m=await image.metadata();
+  if(m.width!==4096||m.height!==4096||!m.hasAlpha||m.format!=="png")throw Error("format");
+  const pixels=await image.toColourspace("srgb").ensureAlpha().raw().toBuffer();
+  const alpha=(x:number,y:number)=>pixels[(4096*y+x)*4+3];
+  const rows=Array(4096).fill(0);
+  for(let y=0;y<4096;y++)for(let x=0;x<4096;x++)if(alpha(x,y)>40)rows[y]++;
+  const ys=cuts(rows,9);
+  const result:Buffer[]=[];
+  for(let r=0;r<9;r++){
+    const top=ys[r],bottom=ys[r+1];
+    if(rows[top]>16||rows[bottom-1]>16)throw Error("tile");
+    const cols=Array(4096).fill(0);
+    for(let y=top;y<bottom;y++)for(let x=0;x<4096;x++)if(alpha(x,y)>40)cols[x]++;
+    const xs=cuts(cols,4);
+    const frames=[];
+    for(let j=0;j<4;j++){
+      const left=xs[j],right=xs[j+1];
+      if(cols[left]>5||cols[right-1]>5)throw Error("tile");
+      let x0=right,x1=left,y0=bottom,y1=top,count=0,clear=0;
+      for(let y=top;y<bottom;y++)for(let x=left;x<right;x++){
+        const a=alpha(x,y);
+        if(a<12)clear++;
+        if(a<12)continue;
+        count++;
+        x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);
+      }
+      if(count<150||clear<(bottom-top)*(right-left)*.15)throw Error("tile");
+      frames.push({left:x0,top:y0,width:x1-x0+1,height:y1-y0+1});
+    }
+    const scale=Math.min(1,308/Math.max(...frames.map(f=>Math.max(f.width,f.height))));
+    const tiles=await Promise.all(frames.map(async(f,j)=>{
+      const width=Math.max(1,Math.round(f.width*scale)),height=Math.max(1,Math.round(f.height*scale));
+      const input=await sharp(pixels,{raw:{width:4096,height:4096,channels:4}}).extract(f).resize(width,height,{fit:"fill"}).png().toBuffer();
+      return {input,left:j*320+Math.floor((320-width)/2),top:Math.floor((320-height)/2)};
+    }));
+    result.push(await sharp({create:{width:1280,height:320,channels:4,background:"#00000000"}}).composite(tiles).webp({lossless:true}).toBuffer());
+  }
+  return result;
 }

@@ -1,3 +1,4 @@
+import {supportedForms} from "./variantForms";
 import {slotForms,validForms,originalForms} from "./engine";
 import {shortBlade} from "./calibration";
 import {muses,isMuse,wingProgress} from "./muses";
@@ -111,7 +112,7 @@ async function run(mut: boolean, fn: (s: any) => any) {
         out = fn(s);
       if (mut) {
         const unused=unusedDrafts(s)
-        if(unused.length)await table.deleteMany({where:{id:{in:unused.map(id=>"atlas:"+id)}}})
+        if(unused.length)await table.deleteMany({where:{id:{in:unused.flatMap(id=>atlasKeys(id))}}})
         if (out.frames) await table.create({ data: { id: out.id, data: out } });
         await table.update({ where: { id: "state" }, data: { data: s } });
       }
@@ -131,7 +132,7 @@ async function run(mut: boolean, fn: (s: any) => any) {
     else {
       const unused=unusedDrafts(s)
       write("state",s)
-      for(const id of unused)try{unlinkSync(file("atlas:"+id))}catch{}
+      for(const id of unused)for(const key of atlasKeys(id))try{unlinkSync(file(key))}catch{}
     }
   }
   return out;
@@ -162,7 +163,7 @@ app.addHook("onRequest", async (req) => {
     );
   }
 });
-import {atlasService} from "./atlasService";
+import {atlasService,atlasKeys} from "./atlasService";
 const studio=atlasService({app,run,check,db,read,write,test,demo})
 const routes: any = {};
 const field = { type: "string" };
@@ -1194,7 +1195,7 @@ function applyTree(config, patch) {
     check(Array.isArray(values) && values.length===3 &&
       values.every(k=>typeof k==="string" && Object.hasOwn(options,k)), "无效技能树",400);
   }
-  check(validForms(forms,config.skills),"技能与槽位不匹配",400);
+  check(supportedForms(config,forms)&&validForms(forms,config.skills),"技能与槽位不匹配",400);
   const updated = develop({...config,skills:config.skills.map((skill,i)=>({...skill,delivery:forms[i]}))},branches);
   return {...config,skills:config.skills.map((skill,i)=>
     skill.delivery===forms[i] && skill.effect===branches[i] ? skill : updated.skills[i])};
@@ -1414,7 +1415,7 @@ post(
       check(fighter && fighter.versions.length===a.draft.redraw,"角色版本已变化，请重新绘制",409);
       check(config.atlas && a.draft.artReceipt?.atlas===config.atlas && a.draft.artReceipt.target==="all","请先生成完整图集",409);
       const current=fighter.versions.at(-1);
-      current.atlas=config.atlas;
+      current.atlas=config.atlas;current.variantArt=config.variantArt;current.variantPlan=config.variantPlan;
       current.atlasForms=config.atlasForms??current.skills.map(s=>s.delivery);
       current.fxFlip=0;current.fxAuto=0;
       current.atlasProjectile=config.atlasProjectile;
@@ -1443,7 +1444,7 @@ post(
       });
       config=visualSettings(config,b);
       if (b.deliveries !== undefined) {
-        check(validForms(b.deliveries,config.skills),"技能与槽位不匹配",400);
+        check(supportedForms(config,b.deliveries)&&validForms(b.deliveries,config.skills),"技能与槽位不匹配",400);
         check(
           Array.isArray(b.deliveries) &&
             b.deliveries.length === 3 &&
@@ -1471,7 +1472,7 @@ post(
         config = { ...config, guardStyle: b.guardStyle };
       }
       if (b.rules !== undefined) config = { ...config, rules: b.rules };
-      config = develop({...config,spec:b.spec??preset?.spec??config.spec??0}, branches);
+      config = develop(b.spec===undefined?config:{...config,spec:b.spec}, branches);
       validate(config);
     }
     const optimized = a.draft.optimization;
@@ -1582,7 +1583,7 @@ post("fighters", schema, ({ s, agent, b }) => {
     "已有角色，请提交新版本",
     409,
   );
-  check(!b.atlasForms&&!b.fxFlip&&!b.fxAuto&&!b.atlas&&!b.calibration&&b.atlasProjectile===undefined&&b.atlasDash===undefined);
+  check(b.variantPlan===undefined&&b.variantArt===undefined&&!b.atlasForms&&!b.fxFlip&&!b.fxAuto&&!b.atlas&&!b.calibration&&b.atlasProjectile===undefined&&b.atlasDash===undefined);
   if(!b.basicMode && shortBlade([b.weaponName,b.appearance].join(" ")))b.basicMode="close";
   checkNew(b);
   return stage(agent, b, randomUUID());
@@ -1602,7 +1603,7 @@ for (const rollback of [false, true])
           b.atlas=old.atlas;
           if(old.basicMode)b.basicMode=old.basicMode;
         }
-        for(const k of ["atlasForms","fxFlip","fxAuto"]){
+        for(const k of ["atlasForms","variantArt","variantPlan","fxFlip","fxAuto"]){
           delete b[k];
           if(old[k]!==undefined)b[k]=old[k];
         }
@@ -1614,6 +1615,7 @@ for (const rollback of [false, true])
         delete b.calibration
         if(old.calibration)b.calibration=old.calibration
         checkNew(b,old.skills);
+        check(supportedForms(b,b.skills.map(s=>s.delivery)),"技能与槽位不匹配",400);
       }
       const config = rollback ? f.versions[b.v - 1] : b;
       return stage(s.agents.find((a) => a.id === f.agent) ?? f, config, id);

@@ -8,6 +8,7 @@ datasource db {
 model RecordKV {
  id String @id
  data Json
+ image Bytes?
  revision Int @default(0)
 }
 

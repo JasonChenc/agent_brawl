@@ -1,4 +1,7 @@
-import {slotForms,validForms,originalForms} from "./engine";
+import {formsFor,supportedForms,variantIndex,planVariants} from "./variantForms";
+import {loadVariant} from "./playerAtlas";
+import {readyCombat} from "./combatFeedback";
+import {validForms,originalForms} from "./engine";
 import {useSkillFx} from "./atlasMotion";
 import {shortBlade} from "./calibration";
 import {playerTile,playerImage,shortWeapon, standingBounds} from "./playerAtlas";
@@ -17,7 +20,7 @@ import { ActionIcon } from "./ActionIcon";
 import { Showcase } from "./Showcase";
 import { ShareCard } from "./ShareCard";
 import {statesAt,icons,stateIndex} from "./statusFx";
-import {specs,links,builds} from "./builds";
+import {builds} from "./builds";
 import {contactFlash} from "./skillFx";
 import logText from "./CHANGELOG.md?raw";
 const releases = logText.split(/^## /m).slice(1).map(block => {
@@ -1200,19 +1203,23 @@ function MoveDemo({f,i}){
     let frame=0;
     const ctx=ref.current!.getContext("2d")!;
     const reduce=matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const start=performance.now();
     function draw(now:number){
       ctx.clearRect(0,0,360,142);
-      skillPreview(ctx,f,i,reduce?.48:(now%1600)/1600,360,142);
+      skillPreview(ctx,f,i,reduce?.48:((now-start)%1600)/1600,360,142);
       if(!reduce)frame=requestAnimationFrame(draw);
     }
-    draw(0);
-    return ()=>cancelAnimationFrame(frame);
-  },[i,f]);
+    let disposed=false;
+    draw(start);
+    if(reduce)void Promise.all([readyCombat(),loadVariant(f,i)]).then(()=>{if(!disposed)draw(start)});
+    return ()=>{disposed=true;cancelAnimationFrame(frame)};
+  },[i,f.atlas,f.fxFlip,f.fxAuto,f.skills[i].delivery]);
   return <canvas ref={ref} width={360} height={142} aria-hidden="true"/>;
 }
-function SkillTree({ setVisual,spec,setSpec,f, base, selected, setSelected, original, changeForm }) {
+function SkillTree({ setVisual,f, base, selected, setSelected, original, changeForm }) {
   const forms = rangedForms;
   const [i, tab] = state(0);
+  const [panel,showPanel]=state(0);
   const s = base.skills[i];
   const stats = (id) =>
     compile(
@@ -1222,16 +1229,16 @@ function SkillTree({ setVisual,spec,setSpec,f, base, selected, setSelected, orig
       ),
     ).skills[i];
   const active = selected[i];
-  const current = active ? stats(active) : s;
   return (
     <div className="branchTree">
+      <div className="skillPanels">{["逐招调整","推荐流派"].map((name,n)=>
+        <button key={name} aria-pressed={panel===n} onClick={()=>showPanel(n)}>{tr(name)}</button>)}</div>
+      {panel===1 && <>
       <h3>{tr("推荐流派")}</h3>
-      <div className="kitRow">{builds.map(b=><button key={b.name} aria-pressed={spec===b.spec&&selected.join()===b.keys.join()} onClick={()=>{setSpec(b.spec);setSelected([...b.keys])}}>
+      <div className="kitRow">{builds.map(b=><button key={b.name} aria-pressed={selected.join()===b.keys.join()} onClick={()=>{setSelected([...b.keys])}}>
         <b>{tr(b.name)}</b><span>{b.keys.map(k=>tr(effects[k][0])).join(" / ")}</span>
       </button>)}</div>
-      <h3>{tr("战斗专精")}</h3>
-      <div className="kitRow">{specs.map(([name,desc],k)=><button key={name} aria-pressed={spec===k} onClick={()=>setSpec(k)}><b>{tr(name)}</b><span>{tr(desc)}</span></button>)}</div>
-      <h3>{tr("逐招调整")}</h3>
+      </>}
       <div className="treeTabs">
         {base.skills.map((v, j) => (
           <button key={j} aria-pressed={j === i} onClick={() => tab(j)}>
@@ -1245,11 +1252,11 @@ function SkillTree({ setVisual,spec,setSpec,f, base, selected, setSelected, orig
           </button>
         ))}
       </div>
-      <h3>{tr(["起手技","战术技","终结技"][i])}</h3>
+      <div className="moveStudio" data-variants={!!(f.variantArt||f.variantPlan)}>
       <div className="moveList" role="group" aria-label={tr(skillLabels[i]+" 攻击方式")}>
-        {[...new Set([...slotForms[i],original[i].delivery])].map(k=>
+        {formsFor(f,i).map(k=>
           <button key={k} data-move={k} aria-pressed={k===s.delivery} onClick={()=>changeForm(i,k)}>
-            <b>{tr(forms[k][0])}{k===original[i].delivery?tr("（原设）"):""}{k===s.delivery?" ✓":""}</b>
+            <b>{tr(forms[k][0])}{k===(f.atlasForms?.[i]??original[i].delivery)?tr("（原设）"):""}{k===s.delivery?" ✓":""}</b>
             <span>{tr(forms[k][1])}</span>
           </button>)}
       </div>
@@ -1258,7 +1265,7 @@ function SkillTree({ setVisual,spec,setSpec,f, base, selected, setSelected, orig
         <div><b>{s.name} · {tr(forms[s.delivery][0])}</b>
         {f.atlas && <div className="fxTools">
           {!useSkillFx(f,i)&&<button aria-pressed={!!(f.fxFlip&(1<<i))} onClick={()=>setVisual(v=>({...v,fxFlip:v.fxFlip^(1<<i)}))}>{tr("水平翻转")}</button>}
-          <button disabled={useSkillFx({...f,fxAuto:0},i)} aria-pressed={useSkillFx(f,i)} onClick={()=>setVisual(v=>({...v,fxAuto:v.fxAuto^(1<<i)}))}>{tr("使用标准特效")}</button>
+          {variantIndex(f,i)<0&&!useSkillFx({...f,fxAuto:0},i)&&<button aria-pressed={useSkillFx(f,i)} onClick={()=>setVisual(v=>({...v,fxAuto:v.fxAuto^(1<<i)}))}>{tr("使用标准特效")}</button>}
         </div>}
         <span>
           {tr("基础伤害 ")}
@@ -1271,9 +1278,6 @@ function SkillTree({ setVisual,spec,setSpec,f, base, selected, setSelected, orig
         </span>
         </div>
       </div>
-      <div className="comboHints" aria-live="polite">
-        {links.filter(([a,b])=>selected.includes(a)||selected.includes(b)).map(([a,b,name,desc])=>
-        <p key={name} data-ready={selected.includes(a)&&selected.includes(b)}>{selected.includes(a)&&selected.includes(b)?"✓ ":""}{tr(effects[a][0])} → {tr(effects[b][0])}　{tr(name)} · {tr(desc)}</p>)}
       </div>
       <div className="branches">
         {paths.map((path) => {
@@ -1312,27 +1316,12 @@ function SkillTree({ setVisual,spec,setSpec,f, base, selected, setSelected, orig
           );
         })}
       </div>
-      <div className="treeResult" aria-live="polite">
-        {active ? (
-          <span>
-            <b>
-              {tr(skillLabels[i])} · {tr(effects[active][0])}
-            </b>
-            {tr("伤害 ")}
-            {s.damage} → {current.damage}
-            {tr("　射程 ")}
-            {s.reach} → {current.reach}　{tr(effects[active][1])}
-          </span>
-        ) : (
-          tr("点选一个效果获得该路线的加成，发布前可自由更换。")
-        )}
-        {active && selected.includes("") && (
+      {active && selected.includes("") && (
           <button onClick={() => tab(selected.indexOf(""))}>
             {tr("选择 ")}
             {tr(skillLabels[selected.indexOf("")])} →
           </button>
         )}
-      </div>
     </div>
   );
 }
@@ -1356,6 +1345,8 @@ function Review({ d, refresh, copy, original }) {
     };
   });
   const [visual,setVisual]=state({fxFlip:d.config.fxFlip??0,fxAuto:d.config.fxAuto??0});
+  const originalMoves=d.config.atlasForms??d.config.skills.map(s=>s.delivery);
+  const draftPlan=d.config.variantPlan??(!d.config.atlas?planVariants(d.config.skills):undefined);
   const [moves, setMoves] = state<string[]>(() => {
     try {
       const saved = JSON.parse(
@@ -1363,18 +1354,21 @@ function Review({ d, refresh, copy, original }) {
       );
       if (
         Array.isArray(saved) &&
-        validForms(saved,d.config.skills) &&
+        validForms(saved,d.config.skills) && supportedForms({...d.config,atlasForms:originalMoves,variantPlan:draftPlan},saved) &&
         saved.every(
           (k) => typeof k === "string" && Object.hasOwn(baseDelivery, k),
         )
       )
         return saved;
     } catch {}
-    return d.config.skills.map((s) => s.delivery);
+    return d.config.variantArt?originalForms(d.config):d.config.skills.map((s) => s.delivery);
   });
+  effect(()=>{
+    if(d.tree && d.config.variantArt && !supportedForms(d.config,moves)) setMoves(originalForms(d.config));
+  },[d.config.atlas]);
   const f = d.tree
       ? {
-          ...preview,...visual,atlasForms:originalForms(d.config),
+          ...preview,...visual,atlasForms:originalMoves,variantPlan:draftPlan,
           skills: d.config.skills.map((s, i) => ({ ...s, delivery: moves[i] })),
         }
       : preview,
@@ -1382,8 +1376,6 @@ function Review({ d, refresh, copy, original }) {
   effect(() => {
     if (d.tree) sessionStorage.setItem("moves." + d.id, JSON.stringify(moves));
   }, [moves]);
-  const [spec,setSpec]=state(()=>Number(sessionStorage.getItem("spec."+d.id)??d.config.spec??0));
-  effect(()=>{if(d.tree)sessionStorage.setItem("spec."+d.id,String(spec))},[spec]);
   const [branches, setBranches] = state<string[]>(() => {
     try {
       const v = JSON.parse(sessionStorage.getItem("tree." + d.id) || "null");
@@ -1401,7 +1393,7 @@ function Review({ d, refresh, copy, original }) {
       sessionStorage.setItem("tree." + d.id, JSON.stringify(branches));
   }, [branches]);
   const remaining = branches.filter(k => !Object.hasOwn(effects,k)).length;
-  const preset = builds.find(b=>b.spec===spec && b.keys.every((k,i)=>k===branches[i]));
+  const preset = builds.find(b=>b.keys.every((k,i)=>k===branches[i]));
   const [busy, setBusy] = state(false);
   const points = f.points.length === 4 ? [...f.points, 10, 10] : f.points;
   const groups = [
@@ -1463,7 +1455,7 @@ function Review({ d, refresh, copy, original }) {
       body: (
         <>
           {d.tree ? (
-            <SkillTree setVisual={setVisual} spec={spec} setSpec={setSpec}
+            <SkillTree setVisual={setVisual}
               f={f}
               base={c}
               selected={branches}
@@ -1552,14 +1544,12 @@ function Review({ d, refresh, copy, original }) {
         ...(approve && d.tree ? strategy : {}),
         ...(approve&&d.tree&&d.config.atlas?visual:{}),
         deliveries: approve && d.tree ? moves : undefined,
-        spec:approve&&d.tree?spec:undefined,
         branches: approve && d.tree ? [...branches] : undefined,
         preset: approve && d.tree ? preset?.id : undefined,
       });
       sessionStorage.removeItem("tactics." + d.id);
       sessionStorage.removeItem("moves." + d.id);
       sessionStorage.removeItem("tree." + d.id);
-      sessionStorage.removeItem("spec." + d.id);
       await refresh();
     } finally {
       setBusy(false);
@@ -1750,13 +1740,11 @@ function EditTactics({ item, done }) {
   const f = item.config;
   const [points, setPoints] = state(sixPoints(f.points));
   const [tab, setTab] = state("属性配点");
-  const [spec,setSpec] = state(f.spec);
   const [branches,setBranches] = state(f.skills.map(s=>s.effect));
   const [moves,setMoves] = state(f.skills.map(s=>s.delivery));
   const [visual,setVisual]=state({fxFlip:f.fxFlip??0,fxAuto:f.fxAuto??0});
-  const treeChanged = visual.fxFlip!==(f.fxFlip??0)||visual.fxAuto!==(f.fxAuto??0)|| spec!==f.spec || f.skills.some((s,i)=>s.effect!==branches[i] || s.delivery!==moves[i]);
-  const tree = {...f,...visual,atlasForms:originalForms(f),points,spec,skills:f.skills.map((s,i)=>({...s,delivery:moves[i]}))};
-  if(spec===undefined) delete tree.spec;
+  const treeChanged = visual.fxFlip!==(f.fxFlip??0)||visual.fxAuto!==(f.fxAuto??0)|| f.skills.some((s,i)=>s.effect!==branches[i] || s.delivery!==moves[i]);
+  const tree = {...f,...visual,atlasForms:originalForms(f),points,skills:f.skills.map((s,i)=>({...s,delivery:moves[i]}))};
   const [value, change] = state({
     guardStyle: f.guardStyle ?? "balanced",
     rules: f.rules,
@@ -1779,7 +1767,7 @@ function EditTactics({ item, done }) {
         <Allocation f={f} points={points} setPoints={setPoints} />
       ) : tab === "技能树" ? (
         <SkillTree setVisual={setVisual} f={tree} base={baseStats(tree)} original={f.skills}
-          spec={spec} setSpec={setSpec} selected={branches} setSelected={setBranches}
+          selected={branches} setSelected={setBranches}
           changeForm={(i,k)=>setMoves(moves.map((v,j)=>j===i?k:v))}/>
       ) : (
         <Tactics f={{ ...f, points }} value={value} onChange={change} />
@@ -1800,7 +1788,7 @@ function EditTactics({ item, done }) {
           try {
             const out = await api("fighters/" + item.id + "/tactics", {
               ...value,
-              ...(treeChanged ? {spec,branches,deliveries:moves,...visual} : {}),
+              ...(treeChanged ? {branches,deliveries:moves,...visual} : {}),
               points,
               v: item.v,
             });
@@ -1959,7 +1947,6 @@ function Detail({ lab, initialTab = "概览", f, item, refresh, edit, sync, wing
               {tab==="技能" && <div className="skillSamples">
                 {f.skills.map((skill,slot)=><SkillSample key={slot} f={f} skill={skill} slot={slot}/>)}
               </div>}
-              {tab==="技能"&&f.spec!=null&&<p>{tr("战斗专精")} · {specs[f.spec].map(v=>tr(v)).join(" · ")}</p>}
               {c.skills.map((s, i) => (
                 <div key={i} className="move">
                   <button

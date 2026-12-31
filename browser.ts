@@ -100,8 +100,10 @@ try {
   async function pickSkills(p) {
     const publish = p.getByRole("button", { name: "确认发布", exact: true });
     assert(await publish.isDisabled());
+    await p.locator(".skillPanels button").nth(1).click();
     await p.locator(".kitRow button").first().click();
-    assert.equal(await p.locator(".comboHints [data-ready=true]").count(),1);
+    assert.equal(await p.locator(".comboHints,.treeResult").count(),0);
+    assert.equal(await p.locator(".treeTabs button[aria-pressed=true]").count(),1);
     assert(await publish.isEnabled());
     assert.equal(await p.locator(".branches > div").count(), 5);
     assert.equal(await p.locator(".branches button").count(), 15);
@@ -113,7 +115,7 @@ try {
         .first()
         .click();
       await p
-        .locator(".treeResult")
+        .locator(".treeTabs button[aria-pressed=true]")
         .getByText(new RegExp(name))
         .first()
         .waitFor();
@@ -122,26 +124,24 @@ try {
     await p.locator(".guardModes button").nth(2).click();
     await p.locator(".treeTabs button").nth(1).click();
     const form = p.getByLabel("技能 2 攻击方式");
-    assert.equal(await form.locator("[data-move]").count(),11);
-    const seen=new Set();
+    assert.equal(await form.locator("[data-move]").count(),4);
+    const seen=new Set<string>();
     for(let slot=0;slot<3;slot++){
       await p.locator(".treeTabs button").nth(slot).click();
       const buttons=p.locator(".moveList button");
       const initial=await p.locator(".moveList [aria-pressed=true]").getAttribute("data-move");
       for(const btn of await buttons.all()){
-        seen.add(await btn.getAttribute("data-move"));
+        seen.add(slot+":"+await btn.getAttribute("data-move"));
         assert((await btn.locator("span").innerText()).length);
         await btn.click();
         assert.equal(await btn.getAttribute("aria-pressed"),"true");
       }
       await p.locator('[data-move="'+initial+'"]').click();
     }
-    assert.equal(seen.size,22);
+    assert.equal(seen.size,12);
     await p.locator(".treeTabs button").nth(1).click();
-    await form.locator('[data-move="pulse"]').click();
-    assert((await p.locator(".treeResult").innerText()).includes("150"));
-    await form.locator('[data-move="fan"]').click();
-    assert((await p.locator(".treeResult").innerText()).includes("定身"));
+    await form.locator('[data-move="mine"]').click();
+    assert((await p.locator(".treeTabs button").nth(1).innerText()).includes("定身"));
     assert(await publish.isEnabled());
     await p.locator(".branchTree").screenshot({ path: "tree-preview.png" });
     await publish.click();
@@ -222,7 +222,8 @@ try {
     assert.equal(await p.locator(".review input[type=checkbox]").count(), 0);
     assert.equal(await p.locator(".revision").count(),0)
     if(name==="one"){
-      await p.locator(".kitRow button").filter({hasText:"续航"}).click();
+      await p.locator(".skillPanels button").nth(1).click();
+    await p.locator(".kitRow button").filter({hasText:"续航"}).click();
       await p.route("**/decide",async route=>{
         const data=route.request().postDataJSON();
         assert.deepEqual(data.branches,["bleed","drain","finish"]);
@@ -400,7 +401,7 @@ try {
     } else {
       const id = new URL(p.url()).searchParams.get("match");
       const info = await (await fetch(base + "/api/v1/matches/" + id)).json();
-      assert.equal(info.input[1].skills[1].delivery, "fan");
+      assert.equal(info.input[1].skills[1].delivery, "mine");
       assert.equal(info.input[1].guardStyle, "counter");
       assert.equal(info.input[1].skills[1].effect, "root");
       assert.deepEqual(info.versions, [1, 2]);

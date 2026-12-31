@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import sharp from "sharp";
 import { packAtlas } from "./atlasPack";
 import { atlasService } from "./atlasService";
+import {formsFor,variantIndex,planVariants,supportedForms} from "./variantForms";
 import { presets } from "./engine";
 // Offline contract test. No network or paid provider calls.
 const sprite = async (background: string) =>
@@ -51,7 +52,7 @@ assert.equal(basicMode({basicMode:"close"}).reach,110);
 assert.equal(basicMode({basicMode:"cast"}).reach,260);
 const {shortWeapon}=await import("./playerAtlas");
 const {dashTravel,skillTile,effectSize}=await import("./atlasMotion");
-const {atlasPrompt}=await import("./atlasProvider");
+const {atlasPrompt,variantPrompt}=await import("./atlasProvider");
 assert.equal(shortWeapon("右手单手持一把及肩长的直剑，黄铜护手，橙红剑穗"),"直剑");
 assert.equal(shortWeapon("寒汐刃"),"寒汐刃");
 assert.equal(dashTravel(0),0);
@@ -80,6 +81,38 @@ for(const kind of Object.keys(baseDelivery)){
     assert.equal(validForms(forms),slotForms[slot].includes(kind),kind+" slot "+slot);
   }
 }
+let coverage=0;
+for(const [slot,options] of slotForms.entries()){
+  for(const delivery of options){
+    const originals=["dash","blast","fan"];
+    originals[slot]=delivery;
+    const skills=originals.map(delivery=>({delivery}));
+    const f={skills,atlasForms:originals,variantArt:true,variantPlan:planVariants(skills)};
+    const moves=formsFor(f,slot);
+    const prompt=variantPrompt(f);
+    assert.match(prompt,/TRUE ALPHA ZERO/);
+    assert.doesNotMatch(prompt,/undefined|null/);
+    const lines=prompt.split("\n").filter(s=>s.startsWith("ROW "));
+    assert.equal(lines.length,9);
+    for(let j=0;j<3;j++){
+      const row=slot*3+j;
+      const prefix="ROW "+(row+1)+" from reference strip "+(slot+1)+" ["+delivery+" -> "+moves[j+1]+"] ";
+      assert(lines[row].startsWith(prefix)&&lines[row].length>prefix.length+30);
+      coverage++;
+    }
+    assert.equal(moves.length,4);
+    assert.equal(new Set(moves).size,4);
+    for(const [index,k] of moves.entries()){
+      const equipped=originals.map((v,i)=>slot===i?k:v);
+      assert(validForms(equipped)&&supportedForms(f,equipped));
+      assert.equal(variantIndex({...f,skills:equipped.map(delivery=>({delivery}))},slot),index===0?-1:slot*3+index-1);
+    }
+  }
+}
+assert.equal(coverage,102);
+console.log("Verified",coverage,"variant prompt rows");
+assert.deepEqual(planVariants(["dash","blast","fan"].map(delivery=>({delivery}))),
+  ["bolt","combo","thrust","mine","pulse","homing","burst","returner","homing"]);
 assert(!validForms(["rain","pulse","dash"]));
 assert(validForms(["rain","pulse","dash"],[{delivery:"rain"}]));
 const {useSkillFx}=await import("./atlasMotion");
@@ -91,8 +124,18 @@ const orig = global.fetch;
 const key = process.env.TOKEN_LINK_API_KEY;
 try {
   process.env.TOKEN_LINK_API_KEY = "test-only";
+  const variant=await sharp({create:{width:4096,height:4096,channels:4,background:"#00000000"}}).composite(
+    Array.from({length:36},(_,i)=>({input:{create:{width:170,height:165,channels:4 as const,background:"#ff8040"}},left:400+i%4*1024,top:120+Math.floor(i/4)*455}))
+  ).png().toBuffer();
   let calls = 0;
   global.fetch = async (url, opts) => {
+    if(opts.body instanceof FormData){
+      assert(String(url).endsWith("/edits/async"));
+      assert.match(String(opts.body.get("prompt")),/NINE horizontal rows/);
+      assert.equal(opts.body.get("background"),"transparent");
+      calls++;
+      return Response.json({data:[{b64_json:variant.toString("base64")}]});
+    }
     assert.equal(
       String(url),
       "https://token-link.net/v1/images/generations/async",
@@ -103,14 +146,14 @@ try {
   };
   const state: any = {
     agents: [
-      { owner: "one", draft: { id: "d", config: { ...presets[0] } } },
+      { owner: "one", draft: { id: "d", config: { ...presets[0],skills:presets[0].skills.map((s,i)=>({...s,delivery:["dash","pulse","dash"][i]})) } } },
     ],
     fighters: [],
     imageAccounts: { one: { used: 9 } },
   };
-  let report:any;
+  let report:any,getVariant:any;
   const service = atlasService({
-    app: { get() {},post(_path,_opts,handler){report=handler} },
+    app: { get(path,handler) {if(path.includes("/variant/"))getVariant=handler},post(_path,_opts,handler){report=handler} },
     test: true,
     run: async (_, fn) => fn(state),
     check: (ok, msg) => {
@@ -118,7 +161,7 @@ try {
     },
   });
   state.agents[0].draft.tree=true;
-  const payload = { target: "all", weaponTitle:"玉笔", weapon: "右手握一支玉笔", description: "墨浪",deliveries:["dash","pulse","dash"] };
+  const payload = { target: "all", weaponTitle:"玉笔", weapon: "右手握一支玉笔", description: "墨浪",deliveries:["bolt","blast","fan"] };
   const send = (user = "one", body: any = payload) =>
     service.handle(user, "d", body, true);
   await assert.rejects(send("two"));
@@ -132,10 +175,24 @@ try {
     await new Promise((r) => setTimeout(r, 100));
   assert.ok(state.agents[0].draft.config.atlas);
   await assert.rejects(send(), /用完/);
-  assert.equal(calls, 1);
+  assert.equal(calls, 2);assert.equal(state.agents[0].draft.config.variantArt,true);
   const d=state.agents[0].draft;
   const atlas=d.config.atlas;
+  assert.deepEqual(d.config.atlasForms,["dash","pulse","dash"]);
   assert.equal(d.config.atlasDash,5);
+  for(let i=0;i<3;i++){
+    const forms=formsFor(d.config,i);
+    assert.equal(new Set(forms).size,4);
+    for(const [j,delivery] of forms.entries()){
+      const f={...d.config,skills:d.config.skills.map((s,k)=>k===i?{...s,delivery}:s)};
+      assert.equal(variantIndex(f,i),j?3*i+j-1:-1);
+      if(!j)continue;
+      const bytes=await getVariant({params:{id:atlas,index:String(variantIndex(f,i))}},
+        {header(){return this},type(){return this},send(b){return b}});
+      const m=await sharp(bytes).metadata();
+      assert.deepEqual([m.width,m.height,m.hasAlpha],[1280,320,true]);
+    }
+  }
   assert.equal(d.config.weaponTitle,"玉笔");
   assert.equal(d.config.weaponName,payload.weapon);
   const {code}=await service.authorize("one","d",{atlas});
@@ -147,7 +204,7 @@ try {
   await assert.rejects(report(req));
   assert.equal(state.imageAccounts.one.used,9);
   assert.equal((await service.handle("one","d",{},false)).failure.cell,12);
-  global.fetch=async()=>Response.json({data:[{b64_json:second.toString("base64")}]});
+  global.fetch=async(_,o)=>Response.json({data:[{b64_json:(o.body instanceof FormData && String(o.body.get("prompt")).includes("NINE horizontal")?variant:second).toString("base64")}]});
   d.config.atlas=atlas;
   await send("one",{...payload,target:"skills"});
   while(state.imageAccounts.one.job)await new Promise(r=>setTimeout(r,50));
@@ -160,10 +217,11 @@ try {
   await report(partial);
   assert.equal(d.config.atlas,atlas);
   assert.equal(state.imageAccounts.one.used,9);
-  global.fetch=async()=>Response.json({data:[{b64_json:Buffer.from("bad").toString("base64")}]});
+  global.fetch=async(_,o)=>Response.json({data:[{b64_json:(o.body instanceof FormData?Buffer.from("bad"):first).toString("base64")}]});
   await send();
   while(state.imageAccounts.one.job)await new Promise(r=>setTimeout(r,50));
   assert.equal(state.imageAccounts.one.used,9);
+  assert.equal(d.config.atlas,atlas);
   assert.ok((await service.handle("one","d",{},false)).failed);
   console.log("Atlas pack, ownership, quota and concurrent submission passed");
 } finally {

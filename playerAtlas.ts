@@ -1,10 +1,31 @@
+import {variantIndex} from "./variantForms";
 const images = new Map<string, HTMLImageElement>();
 const pending = new Map<string, Promise<void>>();
 export function playerImage(f: any) {
   const img=images.get(f?.atlas);
   return img?.naturalWidth===3072 ? img : undefined;
 }
+export function variantImage(f:any,i:number){
+  return images.get(f.atlas+":"+variantIndex(f,i));
+}
+const retryAfter=new Map<string,number>();
+export async function loadVariant(f:any,i:number){
+  const n=variantIndex(f,i);
+  if(n<0||!f.atlas)return;
+  const key=f.atlas+":"+n;
+  if((retryAfter.get(key)??0)>Date.now())return;
+  if(images.has(key)||pending.has(key))return pending.get(key);
+  const img=new Image();
+  img.src="/api/v1/atlas/"+f.atlas+"/variant/"+n;
+  const ready=img.decode().then(()=>{
+    if(img.naturalWidth!==1280||img.naturalHeight!==320)throw Error("variant");
+    images.set(key,img);retryAfter.delete(key);
+  }).catch(()=>{retryAfter.set(key,Date.now()+30000)}).finally(()=>pending.delete(key));
+  pending.set(key,ready);
+  return ready;
+}
 export async function preloadAtlases(data: any) {
+  const variants:Promise<void>[]=[];
   const ids = new Set<string>();
   function visit(f: any) {
     if (!f || typeof f !== "object") return;
@@ -14,6 +35,7 @@ export async function preloadAtlases(data: any) {
     }
     if (typeof f.atlas === "string" && /^[a-f0-9-]{36}$/.test(f.atlas))
       ids.add(f.atlas);
+    if(f.variantArt&&f.skills)for(let i=0;i<3;i++)variants.push(loadVariant(f,i));
     for (const key of [
       "config",
       "input",
@@ -42,6 +64,7 @@ export async function preloadAtlases(data: any) {
       return ready;
     }),
   );
+  await Promise.all(variants);
 }
 export function playerTile(
   c: CanvasRenderingContext2D,

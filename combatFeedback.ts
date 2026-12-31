@@ -54,6 +54,10 @@ function sheet(name: string) {
   }
   return image;
 }
+export function readyCombat(){
+  warmCombat();
+  return Promise.allSettled([...cache.values()].map(img=>img.decode()));
+}
 export function warmCombat() {
   for (const [name] of Object.values(combatClips)) sheet(name);
 }

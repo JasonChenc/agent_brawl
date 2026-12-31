@@ -1,10 +1,15 @@
-import {baseDelivery,validForms} from "./engine";
+import {planVariants} from "./variantForms";
+import {baseDelivery} from "./engine";
 import {access} from "./atlasAccess";
 import { originals } from "./atlasOriginals";
 import { randomUUID } from "node:crypto";
-import { atlasPrompt, requestAtlas, reference } from "./atlasProvider";
-import { packAtlas } from "./atlasPack";
+import { variantPrompt,variantReference,atlasPrompt, requestAtlas, reference } from "./atlasProvider";
+import { packVariants,packAtlas } from "./atlasPack";
 import sharp from "sharp";
+export function atlasKeys(id:string){
+  const key="atlas:"+id;
+  return [key,...Array.from({length:9},(_,n)=>key+":"+n)];
+}
 export function atlasService({
   app,
   run,
@@ -35,16 +40,18 @@ export function atlasService({
     });
   }
   const cache = new Map();
-  const load = async (id: string) =>
-    Buffer.from(
-      (db
-        ? (await db.recordKV.findUnique({ where: { id: "atlas:" + id } }))?.data
-        : test
-          ? cache.get(id)
-          : read("atlas:" + id)
-      )?.image || "",
-      "base64",
-    );
+  async function load(id:string,index=-1){
+    const key=atlasKeys(id)[index+1];
+    const row=db?await db.recordKV.findUnique({where:{id:key}}):test?cache.get(key):read(key);
+    return row?.image instanceof Uint8Array?Buffer.from(row.image):Buffer.from(row?.data?.image??row?.image??"","base64");
+  }
+  app.get("/api/v1/atlas/:id/variant/:index",async(req:any,res:any)=>{
+    const {id,index}=req.params;
+    check(/^[a-f0-9-]{36}$/.test(id)&&/^[0-8]$/.test(index),"图集不存在",404);
+    const bytes=await load(id,Number(index));
+    check(bytes.length,"图集不存在",404);
+    return res.header("Cache-Control","public,max-age=31536000,immutable").type("image/webp").send(bytes);
+  });
   app.get("/api/v1/atlas/:id", async (req: any, res: any) => {
     const id = req.params.id;
     check(/^[a-f0-9-]{36}$/.test(id), "图集不存在", 404);
@@ -60,7 +67,7 @@ export function atlasService({
       (a) => a.owner === user && a.draft?.id === id,
     )?.draft;
   }
-  const pending = (a: any) => a?.job && Date.now() - a.start < 660000;
+  const pending = (a: any) => a?.job && Date.now() - a.start < 1260000;
   function status(s: any, user: string, id: string) {
     const a = s.imageAccounts?.[user];
     return {
@@ -123,10 +130,10 @@ export function atlasService({
         Object.assign(a, { job, start: Date.now(), failed: null, task: null });
         delete d.artGrant;
         delete d.artFailure;
-        if(d.tree && b.deliveries)check(validForms(b.deliveries,d.config.skills),"技能与槽位不匹配",400);
-        const skills = d.tree && b.deliveries
-          ? d.config.skills.map((skill,i)=>({...skill,delivery:b.deliveries[i]}))
-          : d.config.skills;
+        // Equipped moves and old clients' preview selections cannot redefine the original art.
+        const skills=d.config.skills.map((skill,i)=>({
+          ...skill,delivery:d.config.atlasForms?.[i]??skill.delivery
+        }));
         return {...d.config,skills,redraw:!!d.redraw,basicMode:d.config.basicMode||"cast"};
       });
       async function work() {
@@ -155,13 +162,25 @@ export function atlasService({
               });
             },
           );
-          const image = (await packAtlas(raw, target, old)).toString("base64");
-          if (db)
-            await db.recordKV.create({
-              data: { id: "atlas:" + job, data: { image } },
-            });
-          else if (test) cache.set(job, { image });
-          else write("atlas:" + job, { image });
+          const packed=await packAtlas(raw,target,old);
+          const art={...config,variantPlan:planVariants(config.skills),atlasForms:config.skills.map(s=>s.delivery)};
+          const variants=target==="body"
+            ? config.variantArt?await Promise.all(Array.from({length:9},(_,i)=>load(config.atlas,i))):[]
+            : await packVariants(await requestAtlas(variantPrompt(art),
+                [await variantReference(packed,["shot","cast"].includes(config.basicMode))],
+                async task=>{await run(true,s=>{
+                  const a=s.imageAccounts[user];
+                  if(a.job!==job)throw Error("expired");
+                  a.task=task;return {};
+                })}));
+          if(variants.some(v=>!v.length))throw Error("tile");
+          const keys=atlasKeys(job);
+          const data=[packed,...variants].map((image,i)=>({id:keys[i],image,data:{}}));
+          if(db)await db.recordKV.createMany({data});
+          else for(const {id,image} of data){
+            if(test)cache.set(id,{image});
+            else write(id,{image:image.toString("base64")});
+          }
           original = raw;
           success = true;
         } catch (e) {
@@ -177,13 +196,15 @@ export function atlasService({
           if (success && d) {
             a.used++;
             {
-              const {atlas,appearance,weaponName,weaponTitle,basicMode,atlasProjectile,atlasDash,atlasForms,fxFlip,fxAuto}=d.config;
-              d.artReceipt={atlas:job,target,previous:JSON.parse(JSON.stringify({atlas,appearance,weaponName,weaponTitle,basicMode,atlasProjectile,atlasDash,atlasForms,fxFlip,fxAuto}))};
+              const {atlas,appearance,weaponName,weaponTitle,basicMode,atlasProjectile,atlasDash,atlasForms,variantArt,variantPlan,fxFlip,fxAuto}=d.config;
+              d.artReceipt={atlas:job,target,previous:JSON.parse(JSON.stringify({atlas,appearance,weaponName,weaponTitle,basicMode,atlasProjectile,atlasDash,atlasForms,variantArt,variantPlan,fxFlip,fxAuto}))};
               if(target!=="skills"){
                 d.config.basicMode=config.basicMode;
                 d.config.atlasProjectile=["shot","cast"].includes(config.basicMode);
               }
               if (target !== "body") {
+                d.config.variantArt=true;
+                d.config.variantPlan=planVariants(config.skills);
                 d.config.atlasForms=config.skills.map(s=>s.delivery);
                 d.config.fxFlip=0;d.config.fxAuto=0;
                 d.config.atlasDash = config.skills.reduce((mask,s,i) =>

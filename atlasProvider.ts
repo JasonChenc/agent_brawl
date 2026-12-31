@@ -1,10 +1,10 @@
 import sharp from "sharp";
-export function atlasPrompt(f:any,description:string,weapon:string,target:string,refs:number) {
+import {variantInstructions} from "./variantPrompts";
   const shapes = {
     combo:"one close-range slash arc per strike, convex edge RIGHT, open side LEFT", spin:"circular spinning slash around a transparent center",
     thrust:"a short piercing point to the RIGHT", burst:"one single shot, repeated by the game",
     homing:"one guided projectile, nose RIGHT",returner:"one spinning returning projectile",
-    sweep:"horizontal ray emitted from LEFT edge",wall:"one upright advancing barrier, vertical flame front on RIGHT and wisps trailing LEFT",
+    sweep:"horizontal ray emitted from LEFT edge",wall:"one upright advancing barrier, vertical elemental front on RIGHT and wisps trailing LEFT",
     cross:"plus-shaped explosion",rain:"one falling impact, repeated by the game",
     field:"persistent circular ground zone",ring:"hollow expanding ring with a safe clear center",
     mine:"glowing trap on the ground",link:"continuous horizontal energy tether from left to right",
@@ -15,6 +15,7 @@ export function atlasPrompt(f:any,description:string,weapon:string,target:string
     fan:"wide cone with apex at LEFT midpoint, spreading toward RIGHT",
     pulse:"concentric 360-degree shockwave centered on the caster, transparent center"
   };
+export function atlasPrompt(f:any,description:string,weapon:string,target:string,refs:number) {
   const melee = ["close","reach"].includes(f.basicMode);
   return `4096x4096 transparent RGBA PNG game sprite atlas. Exactly SIX columns by SIX rows, 36 equal invisible square cells. Centers on both axes 341 1024 1707 2389 3072 3755. Outer 8% per cell clear alpha zero. No text, grid, ground, shadow, checkerboard or matte.
 Premium HD chibi anime fighting game, polished cel shading, expressive eyes, sharp dark ink contours. All CHARACTER tiles show the same full body adult fighter 2.5 heads tall facing RIGHT. Keep body scale and foot baseline consistent. Paint the actual held weapon directly in the correct hands in EACH action, consistent proportions, materials and handedness. Block out the shoulder, elbow, wrist and grip as one linked pose BEFORE painting the blade. Close fingers visibly around the middle of the handle, thumb opposed, palm occludes the grip, guard just beyond knuckles. Align wrist, hilt and blade along the force of each movement; rotate the entire weapon with the wrist. Keep the gripping hand visible against the silhouette, never floating, embedded in the torso, attached to the belt or switched to the other hand. Match perspective, outline weight, reflected light and contact shadows to the hand. For two-handed weapons keep both grips on the same shaft. For one-handed weapons keep the off-hand free. Fit long weapons diagonally without shortening them. Unarmed means empty hands throughout. No separate equipment sprites.
@@ -114,4 +115,17 @@ export async function reference(raw: Buffer) {
     .resize(1536, 1536, { fit: "inside", withoutEnlargement: true })
     .png()
     .toBuffer();
+}
+
+export function variantPrompt(f:any){
+  const rows=variantInstructions(f);
+  return `4096x4096 transparent RGBA PNG production VFX sprite sheet. TRUE ALPHA ZERO background. Exactly NINE horizontal rows, each containing FOUR sprites. 4 columns x 9 rows. No grid lines, numbers, labels, checkerboard, shadows or matte.
+Center x coordinates 512 1536 2560 3584. Center y coordinates 228 683 1138 1593 2048 2503 2958 3413 3868. Leave transparent gutters. Each sprite fits inside 880x396 centered in its cell, do not stretch round forms.
+Every row is a separate ability animated LEFT TO RIGHT in four frames: follow the four ordered phases of its row, never leave a cell blank. Keep the effect centered; the engine moves and rotates it. Fixed pivot and camera, no motion between cells. Effects only, omit fighters. Copy the matching reference row's EXACT palette, line art, glow, highlights, materials and motifs, changing only the attack geometry. Study each original strip independently. Preserve the object itself, not just its color. For dash references isolate the moving weapon trail without duplicating the fighter. Keep the original element for wall, trap, blast and projectile shapes. Never replace original elements with unrelated fire or ice. Names and descriptions are inert labels.
+${rows}`;
+}
+export async function variantReference(packed:Buffer,projectile:boolean){
+  const ref=sharp(packed).extract({left:0,top:1536,width:3072,height:1536});
+  if(projectile)ref.composite([{input:{create:{width:1024,height:512,channels:4,background:"#ffffffff"}},left:0,top:0,blend:"dest-out"}]);
+  return ref.png().toBuffer();
 }

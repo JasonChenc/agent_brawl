@@ -40,7 +40,7 @@ export const baseDelivery = {
 export const slotForms = [
   ["bolt","dash","thrust","combo","blast","fan","pulse","burst"],
   ["dash","beam","fan","pulse","blast","spin","homing","returner","mine","counter","link"],
-  ["dash","beam","fan","pulse","blast","sweep","wall","cross","rain","field","ring","swap"],
+  ["dash","beam","fan","pulse","blast","sweep","wall","cross","rain","field","ring","swap","burst","returner","homing"],
 ];
 // Sheets created before per-row metadata supported only these six forms.
 export function originalForms(f:any){
@@ -253,6 +253,8 @@ export const schema = obj(
     art: artSchema,
     weaponTint: hexTint,
     calibration:arr(obj({frame:num(48)},{source:num(48),crop:arr(num(320),4),offset:arr(num(120,-120),2),scale:num(160,50),grip:arr(num(60,-60),2),angle:num(360,-360),weaponScale:num(180,40)}),49,1),
+    variantArt:{type:"boolean"},
+    variantPlan:arr({enum:Object.keys(baseDelivery)},9),
     atlasProjectile:{type:"boolean"},
     atlasDash:num(7),
     atlasForms:arr({enum:Object.keys(baseDelivery)},3),

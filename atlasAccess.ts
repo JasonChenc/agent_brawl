@@ -36,7 +36,7 @@ export function access({ app, run, draft, pending, raw, check }: any) {
         Number.isInteger(cell) && cell>=1 && cell<=36 &&
         (receipt.target==="all" || (cell<=18?"body":"skills")===receipt.target),"请注明本次生成的错误格",400);
       check(account.used>0 && s.unpublished?.includes(atlas),"该图已结算",409);
-      for(const k of ["atlas","appearance","weaponName","weaponTitle","basicMode","atlasProjectile","atlasDash","atlasForms","fxFlip","fxAuto"]){
+      for(const k of ["atlas","appearance","weaponName","weaponTitle","basicMode","atlasProjectile","atlasDash","atlasForms","variantArt","variantPlan","fxFlip","fxAuto"]){
         if(receipt.previous[k]===undefined)delete d.config[k];
         else d.config[k]=receipt.previous[k];
       }

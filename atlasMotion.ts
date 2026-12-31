@@ -1,5 +1,7 @@
-import {skillFx} from "./skillFx";
+import {variantImage,loadVariant} from "./playerAtlas";
+import {variantIndex} from "./variantForms";
 import {skillColor} from "./engine";
+import type {CombatClip} from "./combatFeedback";
 import {feedback} from "./combatFeedback";
 import { playerImage, playerTile, playerPose } from "./playerAtlas";
 export { preloadAtlases } from "./playerAtlas";
@@ -71,6 +73,7 @@ export function skillTile(f:any,slot:number,t:number){
   return first+Math.min(count-1,Math.floor(Math.max(0,t)*count));
 }
 export function useSkillFx(f:any,slot:number){
+  if(variantIndex(f,slot)>=0)return false;
   const k=f.skills[slot].delivery;
   return !!(f.fxAuto & (1<<slot)) || (f.atlasForms ? f.atlasForms[slot]!==k :
     !["bolt","dash","blast","fan","beam","pulse"].includes(k));
@@ -133,6 +136,12 @@ export function atlasPose(
             : 0);
   return render(n, true, s.outro ? "body" : "full", 0, f);
 }
+const variants: Record<string,CombatClip> = {
+  bolt:"arrow", burst:"bullet", thrust:"spark", combo:"slash", blast:"blast",
+  pulse:"vortex", spin:"slash", homing:"orb", returner:"returner", mine:"mine",
+  counter:"counter", link:"spark", beam:"beam", sweep:"beam", wall:"wall",
+  cross:"beam", rain:"rain", field:"burn", ring:"halo", swap:"vortex"
+};
 export function atlasEffect(
   c: CanvasRenderingContext2D,
   slot: number,
@@ -161,12 +170,53 @@ export function atlasEffect(
   c.globalAlpha *= Math.min(1, (1 - t) * 5);
   const img=playerImage(f);
   c.translate(x,y);
-  if(img && !useSkillFx(f,slot) && !(f.atlasDash & (1<<slot))){
+  if(variantIndex(f,slot)>=0){
+    const strip=variantImage(f,slot);
+    if(strip){
+      if(f.fxFlip & (1<<slot))c.scale(-1,1);
+      c.drawImage(strip,Math.min(3,Math.floor(t*4))*320,0,320,320,-size/2,-size/2,size,size);
+    }else{
+      void loadVariant(f,slot);
+      if(img&&!(f.atlasDash & (1<<slot)))playerTile(c,img,tile,0,0,size,f);
+    }
+  }else if(img && !useSkillFx(f,slot) && !(f.atlasDash & (1<<slot))){
     if(f.fxFlip & (1<<slot))c.scale(-1,1);
     playerTile(c,img,tile,0,0,size,f);
   }else{
     c.scale(size/100,size/100);
-    skillFx(c,f.skills[slot].delivery,t,skillColor(f.skills[slot],f.color));
+    const kind=f.skills[slot].delivery;
+    // Dash rows contain the fighter. Never duplicate the body on a target.
+    const source=img && !(f.atlasDash & (1<<slot)) && !(f.fxAuto & (1<<slot))
+      && f.atlasForms?.[slot]!=="dash" ? img : undefined;
+    const original=(width:number)=>{
+      if(!source)return;
+      c.save();
+      if(f.fxFlip & (1<<slot))c.scale(-1,1);
+      playerTile(c,source,tile,0,0,width,f);
+      c.restore();
+    };
+    if(kind==="fan"){
+      for(const angle of [-.48,-.24,0,.24,.48]){
+        c.save();
+        c.translate(-46,0);
+        c.rotate(angle);
+        c.translate(25+49*t,0);
+        if(source)original(38);
+        else feedback(c,"arrow",t,0,0,42,26);
+        c.restore();
+      }
+    }else if(kind==="blast"){
+      original(36+64*Math.sin(Math.PI*t));
+      if(t>.16)feedback(c,"blast",(t-.16)/.84,0,0,112);
+    }else{
+      if(kind==="spin")c.rotate(t*Math.PI*2);
+      if(kind==="ring"){
+        if(source)for(let n=0;n<8;n++){
+          c.save();c.rotate((n/4+t)*Math.PI);c.translate(39,0);original(21);c.restore();
+        }
+      }else original(kind==="cross"?38:62);
+      feedback(c,variants[kind]??"orb",t,0,0,100,kind==="cross"?36:100);
+    }
   }
   c.restore();
 }
@@ -202,6 +252,8 @@ export function drawSkill(c:CanvasRenderingContext2D,f:any,slot:number,t:number,
     }else if(kind==="rain"){
       const n=Math.floor(t*4);
       fx(t*4%1,tx+[0,-1,1,0][n]*size*.27,ty+[-1,1,1,0][n]*size*.14);
+    }else if(kind==="field" && !f.variantArt){
+      for(const offset of [-.32,0,.32])fx(t,tx+size*offset,ty,size*.8);
     }else fx(t,tx,ty,ground?size*1.2:size);
   }else if(kind==="swap"){
     fx(t,sx,sy,size*.7);fx(t,tx,ty,size*.7);

@@ -117,7 +117,7 @@ export function AtlasStudio({ preview, original, d, api, refresh, lock, download
     say("");
     set({ ...status, busy: true });
     try {
-      await api(path, { target, description, weaponTitle:title.trim(), deliveries:d.tree ? preview.skills.map(s=>s.delivery) : undefined, weapon:d.redraw || target==="skills" ? "" : weapon, ref: ref.split(",")[1] || "" });
+      await api(path, { target, description, weaponTitle:title.trim(), weapon:d.redraw || target==="skills" ? "" : weapon, ref: ref.split(",")[1] || "" });
       set({ ...status, busy: true, submitted: Date.now() });
     } catch (e) {
       lock(false);
