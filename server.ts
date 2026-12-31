@@ -1399,6 +1399,8 @@ post(
       const current=fighter.versions.at(-1);
       current.atlas=config.atlas;
       current.atlasProjectile=config.atlasProjectile;
+      if(config.atlasDash !== undefined) current.atlasDash=config.atlasDash;
+      else delete current.atlasDash;
       current.appearance=config.appearance||current.appearance||current.bio;
       delete current.calibration;
       delete a.draft;
@@ -1559,7 +1561,7 @@ post("fighters", schema, ({ s, agent, b }) => {
     "已有角色，请提交新版本",
     409,
   );
-  check(!b.atlas&&!b.calibration&&b.atlasProjectile===undefined);
+  check(!b.atlas&&!b.calibration&&b.atlasProjectile===undefined&&b.atlasDash===undefined);
   if(!b.basicMode && shortBlade([b.weaponName,b.appearance].join(" ")))b.basicMode="close";
   checkNew(b);
   return stage(agent, b, randomUUID());
@@ -1579,6 +1581,8 @@ for (const rollback of [false, true])
           b.atlas=old.atlas;
           if(old.basicMode)b.basicMode=old.basicMode;
         }
+        delete b.atlasDash
+        if(old.atlasDash!==undefined)b.atlasDash=old.atlasDash
         delete b.atlasProjectile
         if(old.atlasProjectile!==undefined)b.atlasProjectile=old.atlasProjectile
         delete b.calibration

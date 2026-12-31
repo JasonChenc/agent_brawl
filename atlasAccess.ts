@@ -30,13 +30,13 @@ export function access({ app, run, draft, pending, raw, check }: any) {
       check(g && g.expires>Date.now() && receipt?.atlas===g.atlas &&
         d.config.atlas===g.atlas && account && !pending(account),"授权已失效",403);
       if(!write)return {user:owner.owner,atlas:g.atlas,projectile:!!d.config.atlasProjectile,
-        target:receipt.target,weapon:d.config.weaponName,skills:d.config.skills.map(s=>s.name)};
+        target:receipt.target,dashRows:[0,1,2].filter(i=>d.config.atlasDash & (1<<i)).map(i=>i+4),weapon:d.config.weaponName,skills:d.config.skills.map(s=>s.name)};
       const {atlas,reason,cell}=req.body??{};
       check(atlas===g.atlas && ["grid","crop","missing","wrong"].includes(reason) &&
         Number.isInteger(cell) && cell>=1 && cell<=36 &&
         (receipt.target==="all" || (cell<=18?"body":"skills")===receipt.target),"请注明本次生成的错误格",400);
       check(account.used>0 && s.unpublished?.includes(atlas),"该图已结算",409);
-      for(const k of ["atlas","appearance","weaponName","basicMode","atlasProjectile"]){
+      for(const k of ["atlas","appearance","weaponName","weaponTitle","basicMode","atlasProjectile","atlasDash"]){
         if(receipt.previous[k]===undefined)delete d.config[k];
         else d.config[k]=receipt.previous[k];
       }
@@ -52,7 +52,7 @@ export function access({ app, run, draft, pending, raw, check }: any) {
     const {user,...info}=await verify(req);
     return {...info,packed:"/api/v1/atlas/"+info.atlas,
       original:raw.expires(user,info.atlas)?"/api/v1/art-review/original":null,
-      instructions:"核对 6×6 透明图集，按行从 1 到 36。前 18 格人物，projectile 为真时第 7–12 格为跑动，第 19、20 格需兼作普攻弹体。第 19–36 格三招各六帧。只检查本次 target 范围，body 前18，skills 后18，all 全部。确认客观错误才 POST 当前地址 JSON {atlas,cell,reason}，reason 取 grid 格数错、crop 切断、missing 缺图、wrong 内容错位。提交会撤销本次生成并退一次。正常或无法判断请勿提交。"};
+      instructions:"核对 6×6 透明图集，按行从 1 到 36。前 18 格人物，projectile 为真时第 19、20 格需兼作普攻弹体。第 19–36 格三招各六帧，dashRows 中的行应是完整人物突进动作，远程普攻的两格除外。只检查本次 target 范围，body 前18，skills 后18，all 全部。确认客观错误才 POST 当前地址 JSON {atlas,cell,reason}，reason 取 grid 格数错、crop 切断、missing 缺图、wrong 内容错位。提交会撤销本次生成并退一次。正常或无法判断请勿提交。"};
   });
   app.get("/api/v1/art-review/original", async (req, res) => {
     const { user, atlas } = await verify(req);

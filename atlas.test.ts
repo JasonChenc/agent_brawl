@@ -49,6 +49,19 @@ assert.ok(weaponFit(true)[0].grip[0]>0);
 assert.ok(weaponFit(true)[0].weaponScale<weaponFit(false)[0].weaponScale);
 assert.equal(basicMode({basicMode:"close"}).reach,110);
 assert.equal(basicMode({basicMode:"cast"}).reach,260);
+const {shortWeapon}=await import("./playerAtlas");
+const {dashTravel,skillTile}=await import("./atlasMotion");
+const {atlasPrompt}=await import("./atlasProvider");
+assert.equal(shortWeapon("右手单手持一把及肩长的直剑，黄铜护手，橙红剑穗"),"直剑");
+assert.equal(shortWeapon("寒汐刃"),"寒汐刃");
+assert.equal(dashTravel(0),0);
+assert.equal(dashTravel(1),1);
+for(let slot=0;slot<3;slot++){
+  const f={basicMode:"shot",atlasProjectile:true,skills:[0,1,2].map(j=>({delivery:j===slot?"dash":"bolt"}))};
+  assert.equal(skillTile(f,slot,0),[20,24,30][slot]);
+  assert.equal(skillTile(f,slot,1),[23,29,35][slot]);
+  assert.match(atlasPrompt(f,"","","all",0),new RegExp("Row "+(slot+4)+".*BODY DASH"));
+}
 const orig = global.fetch;
 const key = process.env.TOKEN_LINK_API_KEY;
 try {
@@ -79,10 +92,13 @@ try {
       if (!ok) throw Error(msg);
     },
   });
-  const payload = { target: "all", weapon: "玉笔", description: "墨浪" };
+  state.agents[0].draft.tree=true;
+  const payload = { target: "all", weaponTitle:"玉笔", weapon: "右手握一支玉笔", description: "墨浪",deliveries:["dash","pulse","dash"] };
   const send = (user = "one", body: any = payload) =>
     service.handle(user, "d", body, true);
   await assert.rejects(send("two"));
+  await assert.rejects(send("one",{...payload,deliveries:["dash","unknown","pulse"]}));
+  await assert.rejects(send("one",{...payload,weaponTitle:"a".repeat(11)}));
   await assert.rejects(send("one",{...payload,basicMode:"reach"}));
   await assert.rejects(send("one", { ...payload, prompt: "raw" }));
   await send();
@@ -94,10 +110,15 @@ try {
   assert.equal(calls, 1);
   const d=state.agents[0].draft;
   const atlas=d.config.atlas;
+  assert.equal(d.config.atlasDash,5);
+  assert.equal(d.config.weaponTitle,"玉笔");
+  assert.equal(d.config.weaponName,payload.weapon);
   const {code}=await service.authorize("one","d",{atlas});
   const req={headers:{authorization:"Bearer "+code},body:{atlas,cell:12,reason:"wrong"}};
   assert.equal((await report(req)).remaining,1);
   assert.equal(d.config.atlas,undefined);
+  assert.equal(d.config.weaponTitle,undefined);
+  assert.equal(d.config.atlasDash,undefined);
   await assert.rejects(report(req));
   assert.equal(state.imageAccounts.one.used,9);
   assert.equal((await service.handle("one","d",{},false)).failure.cell,12);

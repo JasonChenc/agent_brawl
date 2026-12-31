@@ -1,3 +1,4 @@
+import {baseDelivery} from "./engine";
 import {access} from "./atlasAccess";
 import { originals } from "./atlasOriginals";
 import { randomUUID } from "node:crypto";
@@ -83,16 +84,19 @@ export function atlasService({
       });
     check(enabled, "暂未启用角色生图", 503);
     check(running < 3, "画室繁忙，请稍后再试", 429);
-    const { description, weapon, target, ref } = b;
+    const { description, weapon, weaponTitle, target, ref } = b;
     check(
       Object.keys(b).every((k) =>
-        ["description", "weapon", "target", "ref"].includes(k),
+        ["description", "weapon", "weaponTitle", "deliveries", "target", "ref"].includes(k),
       ) &&
         ["all", "body", "skills"].includes(target) &&
+        (b.deliveries === undefined || (Array.isArray(b.deliveries) && b.deliveries.length === 3 &&
+          b.deliveries.every(k => typeof k === "string" && Object.hasOwn(baseDelivery,k)))) &&
         typeof description === "string" &&
         description.length <= 380 &&
         typeof weapon === "string" &&
         weapon.length <= 80 &&
+        (weaponTitle === undefined || (typeof weaponTitle === "string" && weaponTitle.length <= 10)) &&
         (!ref || (typeof ref === "string" && ref.length <= 2800000)),
       "请检查描述或参考图",
       400,
@@ -119,7 +123,10 @@ export function atlasService({
         Object.assign(a, { job, start: Date.now(), failed: null, task: null });
         delete d.artGrant;
         delete d.artFailure;
-        return {...d.config,redraw:!!d.redraw,basicMode:d.config.basicMode||"cast"};
+        const skills = d.tree && b.deliveries
+          ? d.config.skills.map((skill,i)=>({...skill,delivery:b.deliveries[i]}))
+          : d.config.skills;
+        return {...d.config,skills,redraw:!!d.redraw,basicMode:d.config.basicMode||"cast"};
       });
       async function work() {
         let failure="provider", success = false,
@@ -169,18 +176,27 @@ export function atlasService({
           if (success && d) {
             a.used++;
             {
-              const {atlas,appearance,weaponName,basicMode,atlasProjectile}=d.config;
-              d.artReceipt={atlas:job,target,previous:JSON.parse(JSON.stringify({atlas,appearance,weaponName,basicMode,atlasProjectile}))};
+              const {atlas,appearance,weaponName,weaponTitle,basicMode,atlasProjectile,atlasDash}=d.config;
+              d.artReceipt={atlas:job,target,previous:JSON.parse(JSON.stringify({atlas,appearance,weaponName,weaponTitle,basicMode,atlasProjectile,atlasDash}))};
               if(target!=="skills"){
                 d.config.basicMode=config.basicMode;
                 d.config.atlasProjectile=["shot","cast"].includes(config.basicMode);
+              }
+              if (target !== "body") {
+                d.config.atlasDash = config.skills.reduce((mask,s,i) =>
+                  s.delivery === "dash" ? mask | (1 << i) : mask, 0);
               }
               d.config.atlas = job;
               delete d.config.calibration;
               if (description && target !== "skills")
                 d.config.appearance = description;
-              if (!d.redraw && weapon && ["all", "body"].includes(target))
-                d.config.weaponName = weapon;
+              if (!d.redraw && target !== "skills") {
+                if (weapon) d.config.weaponName = weapon;
+                if (b.weaponTitle !== undefined) {
+                  if (b.weaponTitle.trim()) d.config.weaponTitle = b.weaponTitle.trim();
+                  else delete d.config.weaponTitle;
+                }
+              }
             }
           } else {a.failed=id;if(d)d.artFailure={reason:failure,target}}
           return { ok: success && !!d };

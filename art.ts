@@ -1,5 +1,5 @@
 import {standingBounds} from "./playerAtlas";
-import {hasAtlas,atlasPose,atlasEffect} from "./atlasMotion";
+import {hasAtlas,atlasPose,atlasEffect,drawSkill,dashTravel} from "./atlasMotion";
 import {knockoutIndex,paintKnockout} from "./knockout";
 import {feedback,warmCombat} from "./combatFeedback";
 
@@ -403,7 +403,7 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
           time - e.t < 8 &&
           (e.type === "dodge" || (e.type === "cast" && e.kind === "dash")),
       );
-      if (!move || !hp || calm || outro) return;
+      if (!move || !hp || calm || outro || ((atlasSides[i] || museOf(m.input[i])) && move.kind==="dash")) return;
       const dx = (move.fromX ?? move.x) - px;
       const dy = Y(move.fromY ?? move.y) - Y(py);
       const distance = Math.hypot(dx, dy);
@@ -458,7 +458,8 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
       const smooth =
         Math.hypot(movingFrame[0] - px, movingFrame[1] - py) < 34 &&
         movingFrame[2] === hp;
-      const mix = smooth ? (time % 3) / 3 : time - t;
+      const jumpNext=!smooth && Math.hypot(next[i][0]-px,next[i][1]-py)>55;
+      const mix = smooth ? (time % 3) / 3 : jumpNext ? 0 : time - t;
       const target = smooth ? movingFrame : next[i];
       // Use the displayed segment, including the first step after a reversal.
       const dxStep=target[0]-px, dyStep=target[1]-py;
@@ -472,6 +473,16 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
         x: px + (target[0] - px) * mix,
         y: py + (target[1] - py) * mix,
       };
+      // The simulation records the landing on the cast tick. Animate only the
+      // actual displacement (after roots, collision and arena bounds), never the target.
+      const dash=(atlasSides[i] || museOf(m.input[i])) && !outro && hp && fx.findLast(e=>
+        e.i===i && e.type==="cast" && e.kind==="dash" && time<e.end);
+      if(dash && !calm){
+        const landing=m.frames[dash.t][i];
+        const u=dashTravel((time-dash.t)/Math.max(1,dash.end-dash.t));
+        foot.x-=(landing[0]-dash.fromX)*(1-u);
+        foot.y-=(landing[1]-dash.fromY)*(1-u);
+      }
       // Interpolation must not cut a chord through a solid corner.
       for (const w of walls)
         if (w.hp) {
@@ -492,7 +503,8 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
           const col = sides[i];
           const facing=frame[1-i][0]>px?1:-1;
           const horizontal=Math.abs(dxStep)>=Math.max(1,Math.abs(dyStep)*.18);
-          const dir=moving && horizontal ? Math.sign(dxStep) : facing;
+          const dir=dash && dash.x!==dash.fromX ? Math.sign(dash.x-dash.fromX)
+            : moving && horizontal ? Math.sign(dxStep) : facing;
           c.save();
           c.fillStyle = "#09091cb0";
           c.beginPath();
@@ -543,6 +555,17 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
             if(hp && !outro && m.secretGear?.[i]>=0)drawGear(c,m.secretGear[i],-1,calm?0:time,body,true,{moving:!calm&&moving,attack:!calm&&!!action});
             c.imageSmoothingEnabled=true;
             c.imageSmoothingQuality="high";
+            if(!calm && ((muse.index===8 && action?.j===1) ||
+                (muse.index===5 && action?.j===0 && dash))){
+              c.save();c.globalAlpha=.32;
+              c.drawImage(body,(action.fromX-x)*dir-62,Y(action.fromY)-y-116,124,124);
+              c.restore();
+            }
+            if(muse.index===0 && dash && !calm){
+              const progress=(time-dash.t)/(dash.end-dash.t);
+              c.globalAlpha=1-.86*Math.sin(progress*Math.PI);
+              c.translate(0,32*Math.sin(progress*Math.PI));
+            }
             c.drawImage(body,-62,-116,124,124);
             attached(i,true);
             c.restore();
@@ -814,14 +837,41 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
             c.save();c.translate(e.fromX+(x-e.fromX)*f,Y(e.fromY)+(y-Y(e.fromY))*f-34);
             c.rotate(Math.atan2(y-Y(e.fromY),x-e.fromX));atlasEffect(c,3,f,0,0,102,m.input[e.i]);c.restore()
           }
-        }else if(phase<1.35){
-          const f=e.j===0?Math.min(1,phase*1.35):1
-          const u=(e.j===0?phase:Math.max(0,phase-.25))/.99
-          if(u<=1){
-            c.save();c.translate(e.fromX+(x-e.fromX)*f,Y(e.fromY)+(y-Y(e.fromY))*f-40);
-            c.scale(x>=e.fromX?1:-1,1)
-            atlasEffect(c,e.j,u,0,0,e.j===2?144:102,m.input[e.i]);c.restore()
+          continue;
+        }
+        if(e.kind==="dash")continue; // The actor itself plays this row.
+        if(!e.segments && !["mine","counter","link","swap"].includes(e.kind)){
+          const u=e.kind==="blast" ? (phase-.55)/.9 : phase;
+          const reach=["beam","fan","pulse"].includes(e.kind)?e.reach:undefined;
+          drawSkill(c,m.input[e.i],e.j,u,e.fromX,Y(e.fromY)-38,x,y-38,
+            e.kind==="blast"?190:e.j===2?144:102,reach);
+          continue;
+        }
+      }
+      if(ownFx && e.type==="bullet"){
+        if(a<5)drawSkill(c,m.input[e.i],e.j,a/5,e.fromX,Y(e.fromY)-28,x,y-28,110);
+        continue;
+      }
+      if(ownFx && e.type==="shape"){
+        if(a>=(e.flight?1:5))continue;
+        const u=e.flight?(time%6)/6:a/5;
+        for(const z of e.zones){
+          c.save();
+          c.translate(z.x,Y(z.y));
+          if(z.ex!=null){
+            const dx=z.ex-z.x,dy=(z.ey-z.y)*.72,length=Math.hypot(dx,dy);
+            c.rotate(Math.atan2(dy,dx));
+            if(e.kind==="wall")c.rotate(-Math.PI/2);
+            if(e.kind==="wall")atlasEffect(c,e.j,u,0,length/2,length,m.input[e.i]);
+            else{
+              c.scale(1,Math.min(1,z.r*2/Math.max(1,length)));
+              atlasEffect(c,e.j,u,length/2,0,length,m.input[e.i]);
+            }
+          }else{
+            if(!e.flight)c.scale(1,.72);
+            atlasEffect(c,e.j,u,0,e.flight?-32:0,z.r*2,m.input[e.i]);
           }
+          c.restore();
         }
         continue;
       }
@@ -1008,9 +1058,11 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
             c.strokeStyle = col;
             c.lineWidth = 2;
             c.stroke();
-            feedback(c,"mine",calm?.4:a%24/24,x,y,64,50);
+            if(ownFx)atlasEffect(c,e.j,q,x,y,98,m.input[e.i]);
+            else feedback(c,"mine",calm?.4:a%24/24,x,y,64,50);
           } else if(e.kind==="counter"){
-            feedback(c,"ward",calm?.4:a%20/20,u,sy,110,87);
+            if(ownFx)atlasEffect(c,e.j,q,u,sy,115,m.input[e.i]);
+            else feedback(c,"ward",calm?.4:a%20/20,u,sy,110,87);
           } else {
             const swap = e.kind === "swap",
               ex = swap ? x : target.x,
@@ -1019,7 +1071,8 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
             c.translate(u,sy);
             c.rotate(Math.atan2(ey-sy,ex-u));
             const length=Math.hypot(ex-u,ey-sy);
-            feedback(c,"beam",calm?.4:a%16/16,length/2,0,length,40);
+            if(ownFx) drawSkill(c,m.input[e.i],e.j,q,0,0,length,0,95);
+            else feedback(c,"beam",calm?.4:a%16/16,length/2,0,length,40);
             c.restore();
             if (swap) {
               ring(u, sy + 38, 42, col);

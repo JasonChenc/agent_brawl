@@ -34,6 +34,8 @@ export const baseDelivery = {
   beam: 7,
   fan: 6,
   pulse: 5,
+  ...Object.fromEntries(Object.entries(attacks).map(([key,v])=>[key,v.cost])),
+  mine: 6, link: 8, counter: 7, swap: 9,
 };
 // A basic attack describes how the player fights. Weapon IDs select art only.
 export const basicModes = {
@@ -68,14 +70,7 @@ export const catalog = {
   basicWindup: 6,
   basicRecovery: 9,
   basicModes,
-  delivery: {
-    ...Object.fromEntries(Object.entries(attacks).map(([k, v]) => [k, v.cost])),
-    ...baseDelivery,
-    mine: 6,
-    link: 8,
-    counter: 7,
-    swap: 9,
-  },
+  delivery: baseDelivery,
   effect: {
     pierce:6,burn:7,bleed:7,poison:7,drain:6,shield:7,cleanse:4,
     silence: 6,
@@ -246,7 +241,9 @@ export const schema = obj(
     weaponTint: hexTint,
     calibration:arr(obj({frame:num(48)},{source:num(48),crop:arr(num(320),4),offset:arr(num(120,-120),2),scale:num(160,50),grip:arr(num(60,-60),2),angle:num(360,-360),weaponScale:num(180,40)}),49,1),
     atlasProjectile:{type:"boolean"},
+    atlasDash:num(7),
     atlas:{type:"string",pattern:"^[a-f0-9-]{36}$"},
+    weaponTitle:{type:"string",maxLength:10},
     weaponName:{type:"string",maxLength:80},
     appearance:{type:"string",maxLength:380},
     basicMode: {enum:Object.keys(basicModes)},
@@ -650,6 +647,11 @@ export function equip(f: any, id = 0, mix?: string[]) {
 }
 
 function covers(s: any, p: any) {
+  if (s.crossing) {
+    // A pass-through slash hits along the segment actually travelled, even
+    // when the opponent ends up behind the caster.
+    return inside({x:s.fromX,y:s.fromY,ex:s.crossing.x,ey:s.crossing.y,r:66},p);
+  }
   if (s.contact) {
     const dx = s.x - s.fromX,
       dy = (s.y - s.fromY) * 0.72,
@@ -697,7 +699,7 @@ export const posture = {
 
 export const museBots=museRoster();
 export const museConfigs=museBots.map(b=>b.config);
-export const tuning=[0.75, 0.726, 0.885, 0.856, 1.018, 0.895, 0.721, 0.762, 0.701, 0.96, 0.88];
+export const tuning=[0.75, 0.726, 0.885, 0.856, 1.018, 0.59, 0.721, 0.762, 0.701, 0.96, 0.88];
 export function combatStats(f:any) {
  const m=museOf(f);
  if(!m)return compile(f);
@@ -930,7 +932,21 @@ export function simulate(
             if(gap<0)continue;
             const dist=Math.hypot(dx-u,(dy-v)*.72);
             const forward=(a*u+b*v)/length;
-            const score=forward*(dodge?.35:1)
+            // At the boundary a nominal sidestep can land inside the very
+            // blast being dodged, then get pushed back against the wall.
+            let risk=0;
+            if(dodge)for(const s of shots){
+              if(s.i===i || s.end-t>6 || !covers(s,{x:p.x+u,y:p.y+v}))continue;
+              risk=120;
+              if(s.effect==="push"){
+                const angle=Math.atan2(p.y+v-s.fromY,p.x+u-s.fromX);
+                const landedX=clamp(p.x+u+64*Math.cos(angle),left,1080-left);
+                const landedY=clamp(p.y+v+64*Math.sin(angle),top,520-top);
+                risk+=Math.max(0,length-Math.hypot(landedX-p.x,landedY-p.y));
+              }
+              break;
+            }
+            const score=forward*(dodge?.35:1)-risk
               +Math.min(64,gap)*(dodge?1.5:1.7)
               -Math.max(0,96-dist)*3
               +(dodge?Math.abs(x*v-y*u)*.65:0);
@@ -1051,8 +1067,8 @@ export function simulate(
               : {...p.skills[j]};
           const contact =
             j !== 3 &&
-            museProfiles[p.muse]?.melee &&
-            Object.hasOwn(meleeForms, s.delivery);
+            ((p.muse < 0 && s.delivery === "dash") ||
+             (museProfiles[p.muse]?.melee && Object.hasOwn(meleeForms, s.delivery)));
           if (
             contact &&
             s.delivery === "dash" &&
@@ -1093,14 +1109,20 @@ export function simulate(
               move(dx+x*45,dy+y*45);
               emit("dodge",i,{x:p.x,y:p.y});
             }
-            if(k===2 && j<3)s.damage*=1+Math.min(3,Math.floor((t-p.lastHurt)/30))*.055;
+            if(k===2 && j<3){
+              const chapters=Math.min(3,Math.floor((t-p.lastHurt)/30));
+              if(chapters)emit("resonance",i,{j,x:p.x,y:p.y,chapters});
+              s.damage*=1+chapters*.055;
+              p.lastHurt=t;
+            }
             if(k===2 && j===2 && r>370)s.damage*=1.12;
             if(k===4&&players[1-i].lastMove>0&&t-players[1-i].lastMove<6)s.damage*=1.1;
-            if(k===6 && j<3)p.charge=p.prevSkill===j?0:p.charge+1;
-            if((k===6&&p.charge>=3)||(k===0&&j<3&&p.charge>=3)||(k===8&&p.charge>=4)||(k===9&&p.charge)||(k===10&&j===2&&p.charge)){
+            const empowerSeal=k===6 && j<3 && p.charge>=3;
+            if(k===6 && j<3 && !empowerSeal)p.charge=p.prevSkill===j?1:p.charge+1;
+            if(empowerSeal||(k===0&&j<3&&p.charge>=3)||(k===8&&p.charge>=4)||(k===9&&p.charge)||(k===10&&j===2&&p.charge)){
               s.damage*=1.32;p.charge=0;emit("resonance",i,{j,x:p.x,y:p.y});
             }
-            if(j<3){p.prevSkill=j;p.lastForm=s.delivery;}
+            if(j<3){p.prevSkill=j;if(k!==8 || j!==1)p.lastForm=s.delivery;}
             p.castCount++;
             s.damage*=tuning[k]*1.018;
           }
@@ -1160,6 +1182,18 @@ export function simulate(
             damage: s.damage,
           };
           if(k===5&&j===2)Object.assign(shot,{shadows:p.shadows.slice()});
+          if(k===5&&j===0&&p.root<=t)Object.assign(shot,{crossing:{...moves[i]}});
+          if (dash && p.root<=t && k!==0 && k!==5) {
+            // If already toe to toe, carry the actor through instead of
+            // starting and ending the dash on the same spot.
+            const through=k<0 && r<145 && clearance(o.x+x*101,o.y+y*101)>=48;
+            const length=through?r+101:Math.min(contact?280:240,Math.max(0,r-101));
+            move(x*length,y*length);
+            if(through)Object.assign(shot,{crossing:{...moves[i]}});
+          }
+          if(k===3&&j===0)Object.assign(shot,{mirror:{
+            x:clamp(o.x+x*108,left,1080-left),y:clamp(o.y+y*108,top,520-top)
+          }});
           if(k===3)Object.assign(shot,{star:p.castCount%2});
           if (pattern)
             Object.assign(shot, {
@@ -1174,10 +1208,6 @@ export function simulate(
           queued.push(contact ? { ...shot, actor: p } : shot);
           emit("cast", i, shot);
           counts[i][j].casts++;
-          if (dash && p.root <= t && k!==0 && k!==5) {
-            const length = Math.min(contact ? 280 : 240, Math.max(0, r - 101));
-            move(x * length, y * length);
-          }
           p.ready[j] =
             t +
             Math.ceil(s.cd * 30 * (j !== 3 && signal === "surge" ? 0.8 : 1));
@@ -1366,7 +1396,12 @@ export function simulate(
         emit("mark", s.i, { until: t + 60 });
       }
       if (!blocked && s.kind === "swap") {
-        swap = true;
+        if(s.mirror){
+          if(source.root<=t){
+            source.x=s.mirror.x;source.y=s.mirror.y;
+            emit("mirror",s.i,{x:source.x,y:source.y,fromX:s.fromX,fromY:s.fromY});
+          }
+        }else swap = true;
       }
       const stat = counts[s.i][s.j];
       if (!repeat) stat.hits++;
@@ -1502,7 +1537,7 @@ export function simulate(
     seed,
     map,
     ...(signal ? { signal } : {}),
-    version: 25,
+    version: 26,
     input,
     frames,
     events,

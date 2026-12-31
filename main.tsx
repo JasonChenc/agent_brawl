@@ -2,9 +2,9 @@ import {shortBlade} from "./calibration";
 import {playerTile,playerImage,shortWeapon, standingBounds} from "./playerAtlas";
 import {drawGear} from "./secretFx";
 import {AtlasStudio} from "./AtlasStudio";
-import {preloadAtlases,hasAtlas,atlasEffect} from "./atlasMotion";
+import {preloadAtlases,hasAtlas,skillPreview} from "./atlasMotion";
 import {artReady} from "./sharedArt";
-import {atlas,museFrame} from "./museArt";
+import {atlas,museFrame,musePreview} from "./museArt";
 import {museBots,combatStats} from "./engine";
 import {muses,isMuse,museOf,wingProgress} from "./muses";
 import { secrets } from "./secrets";
@@ -618,7 +618,7 @@ function Avatar({ f, size = 70, owner = null }) {
     />
   );
 }
-function weaponLabel(f){if(f.weaponName||f.atlas)return shortWeapon(f.weaponName)||tr("专属武器");return museOf(f)?.weapon??weapons[f.weapon]}
+function weaponLabel(f){if(f.weaponTitle)return f.weaponTitle;if(f.weaponName||f.atlas)return shortWeapon(f.weaponName)||tr("专属武器");return museOf(f)?.weapon??weapons[f.weapon]}
 function fighterName(f, id?: string) {
   const muse=museOf(f);
   if(muse)return tr(muse.name);
@@ -1120,13 +1120,19 @@ function SkillSample({f, skill, slot}) {
       c.clearRect(-96,-96,192,192);
       const impact=t>=.35;
       const progress=impact?(t-.35)/.65:t/.35;
-      if(hasAtlas(f))atlasEffect(c,slot,t,0,0,156,f);
+      if(museOf(f)){
+        c.scale(.58,.58);
+        musePreview(c,f,slot,t);
+      }else if(hasAtlas(f)){
+        c.translate(-96,-96);
+        skillPreview(c,f,slot,t,192,192);
+      }
       else contactFlash(c,skillColor(skill,f.color),progress,impact,false,skill.accent);
       id=requestAnimationFrame(draw);
     }
     draw(start);
     return ()=>cancelAnimationFrame(id);
-  },[playback,f.atlas,f.name,f.weapon,f.color,skill.tint,skill.accent,slot]);
+  },[playback,f.atlas,f.name,f.weapon,f.color,skill.tint,skill.accent,skill.delivery,slot]);
   return <button type="button" style={{flexDirection:"column",minWidth:0,padding:3}} onClick={()=>replay(n=>n+1)}>
     <canvas ref={ref} width={192} height={192} style={{width:"100%",maxWidth:96,imageRendering:"pixelated"}}/>
     <span style={{overflowWrap:"anywhere"}}>{presets.includes(f)||museOf(f) ? tr(skill.name) : skill.name}</span>
@@ -1174,9 +1180,14 @@ function Look({ f, original = null }) {
 }
 
 const rangedForms = {
+  ...Object.fromEntries(Object.entries(catalog.attacks).map(([key,v])=>[key,[v.name,v.description]])),
+  mine: ["埋设陷阱","在目标位置埋雷，0.3 秒后触发，最多等待 2 秒"],
+  link: ["持续连线","连线 1 秒造成伤害，离开射程可躲开"],
+  counter: ["受击反击","0.6 秒内受到攻击时反击射程内的敌人"],
+  swap: ["命中换位","命中且未被格挡时与对手交换位置"],
   bolt: ["弹道", "向目标位置发射一枚弹体"],
   blast: ["爆炸", "短暂延迟后炸开目标区域"],
-  dash: ["突进", "向前冲刺，攻击目标位置"],
+  dash: ["突进", "本体冲向对手，近身攻击。被定身时无法冲刺"],
   beam: ["穿透光束", "沿瞄准方向直线贯穿"],
   fan: ["扇形散射", "覆盖前方扇形区域"],
   pulse: ["环形震荡", "攻击自身周围的敌人"],
@@ -1232,7 +1243,7 @@ function SkillTree({ spec,setSpec,f, base, selected, setSelected, original, chan
             ))}
           </select>
         </b>
-        <span>{forms[s.delivery][1]}</span>
+        <span>{tr(forms[s.delivery][1])}</span>
         <span>
           {tr("基础伤害 ")}
           {s.damage}
@@ -1555,7 +1566,7 @@ function Review({ d, refresh, copy, original }) {
         </div>
       )}
       <p>{f.bio}</p>
-      {!d.optimization&&<AtlasStudio preview={preview} original={original} download={downloadOriginal} key={d.id} d={d} api={api} refresh={refresh} lock={lockAtlas}/>}
+      {!d.optimization&&<AtlasStudio preview={f} original={original} download={downloadOriginal} key={d.id} d={d} api={api} refresh={refresh} lock={lockAtlas}/>}
       {!d.optimization && <p>{tr("普攻")} · {tr(basicMode(preview).name)} · {tr("射程")} {basicMode(preview).reach}</p>}
       <p>
         {tr(

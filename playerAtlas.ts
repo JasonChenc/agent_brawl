@@ -88,7 +88,14 @@ export function playerPose(
 
 export function shortWeapon(value?: string) {
   const name = value?.trim().split(/[，,。；;、\n]/)[0].trim() ?? "";
-  return Array.from(name).length <= 10 ? name : Array.from(name).slice(0,9).join("")+"…";
+  if (!name) return "";
+  if (/^(徒手|空手|赤手空拳|无武器)/.test(name)) return "徒手";
+  const quoted = value?.match(/[「《“]([^」》”]{1,10})[」》”]/);
+  if (quoted) return quoted[1];
+  if (Array.from(name).length <= 10 && !/^(左手|右手|双手|单手|手持|手握|握着|持有|一把|一柄)/.test(name)) return name;
+  const noun = name.match(/双手剑|单手剑|直剑|长剑|短剑|重剑|细剑|双剑|太刀|长刀|短刀|弯刀|匕首|短刃|飞轮|圆盾|长枪|长矛|长戟|长弓|短弓|手弩|法杖|魔杖|重锤|战锤|大锤|战斧|拳套|长鞭|手枪|步枪|火炮|剑|刀|枪|矛|杖|锤|弓|弩|鞭|斧|盾|刃|炮|扇|棍/);
+  if (noun) return noun[0];
+  return name.match(/\b(?:longsword|sword|dagger|staff|spear|bow|hammer|axe|rifle|pistol)\b/i)?.[0] ?? "";
 }
 
 // Measure the standing body once, excluding the weapon and transparent padding.

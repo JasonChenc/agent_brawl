@@ -81,6 +81,10 @@ export function areas(s: any, n: number, source: any) {
     );
   switch (s.kind) {
     case "combo":
+      if(s.shadows?.length){
+        const point=s.shadows[n%s.shadows.length];
+        return [disc(point.x,point.y,102)];
+      }
       return [line(source.x, source.y, a + (n - 1) * 0.26, r - 57, 69)];
     case "spin":
       return [disc(source.x, source.y, r)];

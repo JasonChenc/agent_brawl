@@ -4,8 +4,8 @@ import { tr, language } from "./i18n";
 import { useEffect, useState, useRef } from "react";
 import { basicMode } from "./engine";
 import { sprite } from "./pixel";
-import { playerImage } from "./playerAtlas";
-import { atlasPose, atlasEffect } from "./atlasMotion";
+import { playerImage, shortWeapon } from "./playerAtlas";
+import { atlasPose, atlasEffect, skillPreview } from "./atlasMotion";
 function Animation({ f }: any) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [mode, select] = useState(0);
@@ -18,6 +18,12 @@ function Animation({ f }: any) {
         slot = mode === 1 ? 3 : mode - 2;
       const action =
         mode >= 1 && mode <= 4 && time < 30 ? { j: slot, t: 0, end: 30 } : null;
+      if(slot>=0 && slot<3){
+        c.clearRect(0,0,640,300);
+        skillPreview(c,f,slot,time/36,640,300);
+        id=requestAnimationFrame(draw);
+        return;
+      }
       const body = atlasPose(
         {
           action,
@@ -39,7 +45,7 @@ function Animation({ f }: any) {
     }
     draw(start);
     return () => cancelAnimationFrame(id);
-  }, [mode, f.atlas, f.calibration, f.basicMode]);
+  }, [mode, f.atlas, f.calibration, f.basicMode, f.skills.map(s=>s.delivery).join(",")]);
   return (
     <div>
       <canvas
@@ -72,6 +78,7 @@ export function AtlasStudio({ preview, original, d, api, refresh, lock, download
   const [status, set] = useState<any>({}),
     [error, say] = useState(""),
     [description, describe] = useState(d.redraw && !d.artReceipt ? "" : d.config.appearance || d.config.bio),
+    [title, setTitle] = useState(d.config.weaponTitle || ""),
     [weapon, equip] = useState(d.config.weaponName || ""),
     [target, choose] = useState("all"),
     [ref, upload] = useState(""),
@@ -110,7 +117,7 @@ export function AtlasStudio({ preview, original, d, api, refresh, lock, download
     say("");
     set({ ...status, busy: true });
     try {
-      await api(path, { target, description, weapon:d.redraw || target==="skills" ? "" : weapon, ref: ref.split(",")[1] || "" });
+      await api(path, { target, description, weaponTitle:title.trim(), deliveries:d.tree ? preview.skills.map(s=>s.delivery) : undefined, weapon:d.redraw || target==="skills" ? "" : weapon, ref: ref.split(",")[1] || "" });
       set({ ...status, busy: true, submitted: Date.now() });
     } catch (e) {
       lock(false);
@@ -209,7 +216,11 @@ export function AtlasStudio({ preview, original, d, api, refresh, lock, download
             value={description}
             onChange={(e) => describe(e.target.value)}
           />
-          {!d.redraw && target!=="skills" && <><strong>{tr("手持装备或徒手")}</strong>
+          {!d.redraw && target!=="skills" && <>
+          <strong>{tr("武器简称")}</strong>
+          <input aria-label={tr("武器简称")} maxLength={10} value={title}
+            placeholder={shortWeapon(weapon) || tr("专属武器")} onChange={e=>setTitle(e.target.value)}/>
+          <strong>{tr("手持装备或徒手")}</strong>
           <input
             aria-label={tr("手持装备或徒手")}
             maxLength={80}

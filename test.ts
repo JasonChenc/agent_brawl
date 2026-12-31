@@ -24,7 +24,30 @@ for (const purpose of ["创建账号", "绑定邮箱", "重置密码"]) {
   assert.match(codeMail("zh-TW", purpose, "012345").text, /驗證碼 012345/);
   assert.match(codeMail("zh-CN", purpose, "012345").text, /验证码 012345/);
 }
-import { basicConfig, basicModes, compile, develop, equip, presets, simulate, validNew } from "./engine";
+import { museConfigs, basicConfig, basicModes, compile, develop, equip, presets, simulate, validNew } from "./engine";
+// Exercise every preset slot, including the pass-through slash and the remembered
+// positions used for both collision checks and the replay.
+for(const [i,actor] of museConfigs.entries()){
+  const landed=new Set<number>();
+  for(let seed=0;seed<12;seed++){
+    const other=museConfigs[(i+1+seed%10)%museConfigs.length];
+    const match=simulate([actor,other],seed);
+    for(const e of match.events){
+      if(e.i!==0)continue;
+      if(e.type==="hit" && e.j<3)landed.add(e.j);
+      if(i===5 && e.type==="cast" && e.j===2 && e.shadows.length){
+        const strikes=match.events.filter(x=>x.i===0 && x.type==="shape" &&
+          x.j===2 && x.t>e.t && x.t<=e.end);
+        strikes.forEach((strike,n)=>{
+          const pos=e.shadows[n%e.shadows.length];
+          assert.equal(strike.zones[0].x,pos.x);
+          assert.equal(strike.zones[0].y,pos.y);
+        });
+      }
+    }
+  }
+  assert.equal(landed.size,3,actor.name);
+}
 // A skin change must not alter combat.
 for (const [basicMode, profile] of Object.entries(basicModes)) {
   for (const spec of [0,1,2]) {
@@ -110,7 +133,7 @@ for (const key of Object.keys((await call("catalog")).delivery)) {
   const casts = m.events.filter(
     (e) => e.type === "cast" && e.i === 0 && e.j !== 3,
   );
-  assert(casts.length && casts.every((e) => !e.contact && e.reach===compile(m.input[0]).skills[e.j].reach));
+  assert(casts.length && casts.every((e) => (e.kind==="dash" ? e.contact===135 : !e.contact) && e.reach===compile(m.input[0]).skills[e.j].reach));
   for (const e of casts) {
     assert(!("actor" in e));
     const sound = cue(e, 0);
@@ -157,7 +180,13 @@ for (let i = 0; i < 72; i++) {
 assert.equal(triggers.size, 4);
 const text = (await app.inject("/skill.md")).body;
 const catalog = await call("catalog");
-assert.equal(Object.keys(catalog.delivery).length, 6);
+assert.equal(Object.keys(catalog.delivery).length, 22);
+for(const delivery of Object.keys(catalog.delivery)){
+  const f=basicConfig(presets[0]);
+  f.skills=f.skills.map(s=>({...s,delivery}));
+  assert(validNew(f),delivery);
+  compile(develop(f,["heavy","root","push"]));
+}
 assert.equal(Object.keys(catalog.effect).length, 15);
 for (let i = 0; i < 6; i++)
   for (const trialEffect of Object.keys(catalog.effect)) {
@@ -174,7 +203,7 @@ const sample = JSON.parse(text.split("```json")[1].split("```")[0]);
 await call(
   "fighters/validate",
   "",
-  { ...sample, skills: sample.skills.map((x) => ({ ...x, delivery: "rain" })) },
+  { ...sample, skills: sample.skills.map((x) => ({ ...x, delivery: "unknown" })) },
   400,
 );
 for (const effect of ["root", "disarm", "silence", "weaken"]) {

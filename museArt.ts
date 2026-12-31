@@ -1,4 +1,5 @@
 import {museOf,type MuseDefinition} from "./muses";
+import {areas,shapes,flying} from "./attacks";
 const sources=new Map<number,HTMLImageElement>();
 const cache=new Map<string,HTMLCanvasElement>();
 export function atlas(m:MuseDefinition){
@@ -55,7 +56,9 @@ export function museFx(c:CanvasRenderingContext2D,m:MuseDefinition,e:any,age:num
  c.save();c.globalAlpha=Math.max(0,1-Math.max(0,age-life)/6);
  if(e.j===3){
    const u=Math.min(1,v*1.25);
-   if(k===1||k===4||k===9||k===10){
+   if(e.kind==="homing"){
+     // The tracked flight is painted by the shape event.
+   }else if(k===1||k===4||k===9||k===10){
      c.translate(cx,cy);c.scale(side,1);mark(47,-3,94,88,(u-.5)*1.1);
    }else if(v<1){
      mark(ox+(tx-ox)*u,oy+(ty-oy)*u,57,54,angle);
@@ -97,26 +100,68 @@ export function museFx(c:CanvasRenderingContext2D,m:MuseDefinition,e:any,age:num
  }else if(k===2&&e.j===0){
    mark(ox+(tx-ox)*v,oy+(ty-oy)*v,53);
  }else if(k===3&&e.j===0){
+   const mirror=e.mirror;
    mark(cx,cy,92);mark(tx,ty,92);
+   if(mirror && v<1){
+     c.globalAlpha*=.5;
+     c.drawImage(museFrame({muse:m.id},0,age),mirror.x-62,Y(mirror.y)-116,124,124);
+   }
  }else if(k===3&&e.j===1){
-   c.translate(cx,cy);c.rotate(Math.atan2(ty-cy,tx-cx));const w=Math.hypot(tx-cx,ty-cy)*v;
-   if(w>1)mark(w/2,0,w,100);
+   mark(tx,ty,46+v*32);
+ }else if(k===3&&e.j===2){
+   const gap=(1-v)*108;
+   mark(tx-gap,ty-gap*.5,82);
+   mark(tx+gap,ty+gap*.5,82);
+   if(v>.72)mark(tx,ty,156*v);
  }else if(k===6&&e.j===0){
-   mark(ox+(tx-ox)*v,oy+(ty-oy)*v,94,92,angle);
+   c.translate(ox,oy);c.rotate(angle);
+   for(const spread of [-.36,0,.36]){
+     c.save();c.rotate(spread);mark(e.reach*v,0,74,58);c.restore();
+   }
  }else if(k===5&&e.j===2){
-   const points=e.shadows?.length?e.shadows:[e];
-   const pos=points[Math.min(points.length-1,Math.floor(v*points.length))];
-   mark(pos.x,Y(pos.y)-30,108,108,v*Math.PI);
+   // The three slashes use the exact recorded hit zones in museEvent.
  }else if(e.kind==="mine"){
    mark(tx,ty+26,146,80);
  }else if(k===4&&e.j===2){
-   mark(tx,ty+16,125*v,98*v);
+   c.translate(cx,cy);c.scale(side,1);mark(72,12,125*v,98*v);
+ }else if(e.kind==="field"){
+   mark(tx,ty+20,200,144);
  }else if(k===8&&e.j===1){
    mark(ox+(tx-ox)*v,oy+(ty-oy)*v,86,86);
  }else{
    mark(tx,ty,80+66*v,80+66*v);
  }
  c.restore();
+}
+// Isolated skill previews use the same source/target geometry, texture
+// and impact schedule as the match. No opponent or damage is simulated.
+export function musePreview(c:CanvasRenderingContext2D,f:any,j:number,phase:number) {
+  const m=museOf(f)!;
+  const kind=m.skills[j].delivery;
+  const plan=shapes[kind];
+  const end=plan?.times.at(-1)??18;
+  const u=Math.min(1,phase*1.22), age=u*end;
+  const centered=["pulse","counter","spin"].includes(kind);
+  const sx=centered?0:-86,tx=78;
+  const progress=kind==="dash"?Math.max(0,Math.min(1,(u-.1)/.72)):0;
+  const x=kind==="swap"&&u===1?tx:sx+(tx-sx)*progress;
+  const cast={j,kind,t:0,end,fromX:sx,fromY:42,x:tx,y:42,reach:174,
+    px:sx+(tx-sx)*(kind==="returner"?1-Math.abs(2*u-1):u),py:42};
+  c.save();
+  c.imageSmoothingEnabled=true;
+  c.drawImage(museFrame(f,u<1?3+j:0,u*15),x-56,-58,112,112);
+  if(u<1){
+    const y=(v:number)=>v;
+    museFx(c,m,cast,age,y,new DOMPoint(x,0));
+    if(kind==="burst"){
+      museEvent(c,m,{...cast,type:"bullet"},u*3%1*5,y);
+    }else if(plan){
+      const n=Math.min(plan.times.length-1,Math.floor(u*plan.times.length));
+      const zones=areas(cast,n,{x:sx,y:42});
+      museEvent(c,m,{...cast,type:"shape",flight:flying(kind),zones},flying(kind)?0:u*plan.times.length%1*4,y);
+    }
+  }
+  c.restore();
 }
 export function museEvent(c:CanvasRenderingContext2D,m:MuseDefinition,e:any,age:number,Y:(n:number)=>number){
  const k=m.index;
@@ -137,15 +182,22 @@ export function museEvent(c:CanvasRenderingContext2D,m:MuseDefinition,e:any,age:
    const x=(z.x+(z.ex??z.x))/2,y=Y((z.y+(z.ey??z.y))/2);
    c.save();c.translate(x,y-28);
    if(!e.flight)c.globalAlpha=1-age/5;
-   if(e.kind==="wall"){
+   if(e.kind==="combo" && k===5){
+     stamp(c,m,7,0,0,168,154,age*.35);
+   }else if(e.kind==="cross"){
+     c.rotate(Math.atan2(Y(z.ey)-Y(z.y),z.ex-z.x));
+     stamp(c,m,6,0,0,Math.hypot(z.ex-z.x,Y(z.ey)-Y(z.y)),68);
+   }else if(e.kind==="field" || e.kind==="spin"){
+     stamp(c,m,5+e.j,0,18,z.r*2,z.r*1.44);
+   }else if(e.kind==="wall"){
      c.rotate(Math.atan2(Y(z.ey)-Y(z.y),z.ex-z.x)-Math.PI/2);
      stamp(c,m,5+e.j,0,0,142,159);
    }else if(e.kind==="homing"){
-     stamp(c,m,0,0,0,56,56,e.t*.25);
+     stamp(c,m,e.j===3?4:5+e.j,0,0,56,56,e.t*.25);
    }else if(e.kind==="returner"){
      stamp(c,m,5+e.j,0,k===9?-16*Math.abs(Math.sin(e.t*.45)):0,74);
    }else if(e.kind==="rain"){
-     stamp(c,m,7,0,-90+age*19,85,132);
+     stamp(c,m,7,0,-12+age*3,85,132);
    }
    c.restore();
  }
