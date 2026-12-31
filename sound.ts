@@ -58,7 +58,7 @@ async function loadBank() {
   if (bank || loading) return;
   loading = true;
   try {
-    const response = await fetch("/sfx/combat.wav?v=10");
+    const response = await fetch("/sfx/combat.wav?v=11");
     if (!response.ok) throw Error(String(response.status));
     bank = await ctx.decodeAudioData(await response.arrayBuffer());
   } catch (error) {
@@ -157,7 +157,86 @@ function play(key: string, x: number, pitch: number, level: number) {
   source.onended = () => voices.delete(source);
   source.start(0, start / sampleRate, length / sampleRate);
 }
+const families: [RegExp, number, number, string?][] = [
+  [/空手|徒手|无武器|拳|掌套|格斗|unarmed|fist/i,5,1,"fist"],
+  [/飞轮|环刃|轮刃|回旋|飞盘|月轮|chakram/i,5,1,"disc"],
+  [/匕首|短刃|短剑|短刀|双刃|飞刀|苦无|dagger|knife/i,5,1.04],
+  [/弓|弩|bow|crossbow/i,4,1],
+  [/炮|火枪|手枪|步枪|狙击|铳|gun|rifle|cannon/i,3,1],
+  [/矛|戟|长枪|枪矛|spear|lance/i,0,.92,"pole"],
+  [/斧|锤|重剑|大剑|狼牙棒|axe|hammer/i,2,.94],
+  [/杖|法书|魔典|水晶|法球|符咒|琴|玉笔|staff|wand/i,1,1],
+  [/刀|剑|刃|sword|blade/i,0,1],
+];
+const elements: [RegExp,string][] = [
+  [/冰|霜|冻|寒|雪|ice|frost/i,"ice"],
+  [/火|炎|焰|灼|熔|烬|烈阳|fire|flame/i,"fire"],
+  [/潮|水|浪|海|汐|涌|water|wave/i,"water"],
+  [/雷|电|闪击|lightning|thunder/i,"staff.beam"],
+  [/星|光|圣|辉|治愈|祝福|light/i,"aura"],
+  [/暗|影|魂|虚空|魔|咒|void|shadow/i,"arcane"],
+  [/风|旋风|wind/i,"dash"],
+];
+const elementOf = (name:string) => elements.find(([re]) => re.test(name))?.[1];
+// Q, W, R, basic. Each entry pairs the release with its impact family.
+type Voice = {pitch:number, moves:[string,string,string,string], finish?:string};
+const voicesByMuse:Record<string,Voice> = {
+  "muse-deepseek": {pitch:.88,moves:["water staff","water staff","staff.pulse staff","water staff"],finish:"water"},
+  "muse-gpt": {pitch:1.06,moves:["knife.dash knife","disc knife","fire staff","knife knife"]},
+  "muse-claude": {pitch:1.04,moves:["staff.bolt staff","arcane staff","aura staff","staff staff"],finish:"staff.burstEnd"},
+  "muse-gemini": {pitch:1.14,moves:["dash staff","staff.beam staff","aura staff","staff.bolt staff"],finish:"staff.burstEnd"},
+  "muse-grok": {pitch:.9,moves:["axe.dash axe","axe.pulse axe","axe.blast axe","axe axe"]},
+  "muse-kimi": {pitch:1.08,moves:["knife.dash knife","disc knife","knife.fan knife","knife knife"]},
+  "muse-qwen": {pitch:1.12,moves:["bow.fan bow","arcane staff","staff.fan staff","fist bow"],finish:"staff.burstEnd"},
+  "muse-glm": {pitch:1.12,moves:["staff.pulse staff","block staff","staff.bolt staff","staff staff"]},
+  "muse-minimax": {pitch:.87,moves:["staff.bolt staff","staff.beam staff","staff.pulse staff","staff staff"]},
+  "muse-doubao": {pitch:.82,moves:["fist fist","block fist","axe.pulse fist","fist fist"]},
+  "muse-doubao-frog": {pitch:1.12,moves:["water fist","block fist","axe.dash fist","fist fist"]},
+};
+function museCue(id:string,voice:Voice,e:any) {
+  let move=voice.moves[e.j];
+  if (!move) return;
+  if (id==="muse-gpt") {
+    if (e.j===1 && e.kind==="pulse") move="staff.pulse staff";
+    if (e.j===3 && e.kind==="homing") move="disc knife";
+  }
+  if (id==="muse-minimax" && e.j===1 && e.kind==="field") move=voice.moves[2];
+  const [release,impact]=move.split(" ");
+  if (e.type==="hit") return impact+(e.crit?"Crit":"Hit");
+  if (e.type==="cast" || e.type==="bullet") return release;
+  if (e.type==="shape" || e.type==="resolve") return voice.finish;
+}
+export function soundProfile(f:any) {
+  const muse = museOf(f);
+  const voice = muse && voicesByMuse[muse.id];
+  const name = f.weaponName?.trim() || "";
+  const family = families.find(([re]) => re.test(name));
+  const fallback = name && !f.weapon ? f.basicMode==="shot" ? 4 : f.basicMode==="cast" ? 1 : 0 : f.weapon;
+  const w = (family?.[1]===0 && !family[3] && f.weapon===5 ? 5 : family?.[1]) ?? (weapons[fallback] ? fallback : 0);
+  return {w, museId:muse?.id, voice, pitch:voice?.pitch ?? family?.[2] ?? 1, special:voice ? undefined : family?.[3],
+    basic:!voice && w===1 ? elementOf(name) : undefined,
+    skills:(f.skills ?? []).map((s:any)=>elementOf(s.name))};
+}
+
+export function combatCue(e:any,p:ReturnType<typeof soundProfile>) {
+  const base = cue(e,p.w);
+  if (!base) return base;
+  if (p.voice) return museCue(p.museId!,p.voice,e) ?? base;
+  if (e.type==="bullet" && p.skills[e.j]) return p.skills[e.j];
+  if (e.type==="hit" && p.special==="fist" && (e.j===3 || e.contact || !p.skills[e.j]))
+    return e.crit ? "fistCrit" : "fistHit";
+  if (e.type==="cast" && e.j===3)
+    return p.special==="pole" ? "sword.beam" : p.special ?? p.basic ?? base;
+  if (e.type==="cast" && !["counter","swap","dash"].includes(e.kind)) {
+    if (p.skills[e.j]) return p.skills[e.j];
+    if (p.special==="fist" && e.contact) return "fist";
+    if (p.special==="disc" && ["returner","spin","fan"].includes(e.kind)) return "disc";
+  }
+  return base;
+}
+
 export function battleAudio(m: any) {
+  const profiles = m.input.map(soundProfile);
   const recent = new Map<string, number>();
   return (events: any[], last: number, t: number) => {
     if (last < 0) recent.clear();
@@ -167,22 +246,24 @@ export function battleAudio(m: any) {
       const x = (cast ? e.fromX : e.x) ?? m.frames[t][e.i][0];
       if (cast && e.j !== 3 && !e.contact && e.kind === "blast" &&
           last >= 0 && last < e.end && e.end <= t) {
-        play(skill(m.input[e.i].weapon, "burstEnd"), e.x, 1, 0.69);
+        const p = profiles[e.i];
+        play(p.voice?.finish ?? skill(p.w, "burstEnd"), e.aimX ?? e.x, p.pitch, 0.69);
       }
       if (e.t <= last || e.t > t) continue;
-      const muse=museOf(m.input[e.i]);
-      const voice=muse && [[1,.84],[0,1.07],[1,1.08],[4,1.22],[2,.87],[5,.89],[4,.96],[0,.82],[3,1.18],[2,1.23]][muse.index];
-      const key = cue(e,voice?.[0]??m.input[e.i].weapon);
+      const profile = profiles[e.i];
+      const key = combatCue(e, profile);
       if (!key) continue;
       const id = key + e.i;
       const gap = t - (recent.get(id) ?? -99);
-      if (gap < 2) continue;
+      if (gap < (elements.some(([,sound])=>sound===key) ? 6 : 2)) continue;
       recent.set(id, t);
       const pitch = 1 + (((e.t * 7 + e.i * 3) % 11) - 5) * 0.003;
       const gain = key === "block" ? 0.68 : key === "perfect" ? 0.88 : key === "break" ? 0.95
         : key.endsWith("Crit") ? 1.13 : key.endsWith("Hit") ? 1 : cast ? (e.j === 3 ? 0.54 : 0.61) : 0.88;
-      play(key, x, pitch*(cast&&voice?voice[1]:1), gap < 6 && cast ? gain * .64 : gap < 6 && key.endsWith("Hit") ? gain * .76 : gain);
+      play(key, x, pitch*(cast || e.type==="bullet" ? profile.pitch : 1), gap < 6 && cast ? gain * .64 : gap < 6 && key.endsWith("Hit") ? gain * .76 : gain);
     }
     if (last < m.t && t === m.t) play("end", 540, 1, 0.88);
   };
 }
+
+

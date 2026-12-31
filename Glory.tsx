@@ -33,6 +33,13 @@ export function Glory({ item, api, refresh, tab, c, set }) {
     (b) => !b.tier && (!only || earned.some((g) => g.stat === b.stat)),
   );
   const pages = Math.ceil(groups.length / 3);
+  async function selectFrame(frame:number){
+    wait(true);
+    try{
+      set(await api(base+"/frame",{frame}));
+      await refresh();
+    }finally{wait(false)}
+  }
   async function wear(pins) {
     wait(true);
     try {
@@ -94,15 +101,20 @@ export function Glory({ item, api, refresh, tab, c, set }) {
               </div>
               <div className="dayHead">
                 <b>{tr("永久头像框")}</b>
-                <span>{tr("累计完成")} {c.stats.days || 0} {tr("天")} · {tr("自动升级")}</span>
+                <span>{tr("累计完成")} {c.stats.days || 0} {tr("天")}</span>
               </div>
               <div className="daySteps">
                 {frameDays.map((n,i) => (
-                  <div key={n} data-unlocked={c.stats.days >= n}>
+                  <button key={n} data-unlocked={c.stats.days >= n} disabled={!item.mine||busy||!(c.stats.days>=n)}
+                    aria-pressed={c.frame===i+1} onClick={()=>selectFrame(i+1)}>
                     <i data-frame={i+1}>{c.stats.days >= n ? "✓" : "✦"}</i>
                     {n} {tr("天")}
-                  </div>
+                  </button>
                 ))}
+                {item.mine && <div className="frameModes">
+                  <button disabled={busy} aria-pressed={(c.frame??-1)===-1} onClick={()=>selectFrame(-1)}>{tr("自动升级")}</button>
+                  <button disabled={busy} aria-pressed={c.frame===0} onClick={()=>selectFrame(0)}>{tr("不佩戴")}</button>
+                </div>}
               </div>
             </div>
           )}

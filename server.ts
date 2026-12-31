@@ -1,3 +1,4 @@
+import {shortBlade} from "./calibration";
 import {muses,isMuse,wingProgress} from "./muses";
 import {museBots,museConfigs} from "./engine";
 import {discover} from "./secretRules";
@@ -9,7 +10,7 @@ import { readableRules, readableInput, labeledCounts } from "./analysis-data";
 import { skillLabels, skillActions } from "./controls";
 import { equippedPet,hasPartner,pets,seasonAt,weatherFor } from "./world";
 import { arenas } from "./maps";
-import { badges,honors, syncRankGear, recordRank, award, career, candidates, ranks, rank } from "./career";
+import { frameLevel, badges,honors, syncRankGear, recordRank, award, career, candidates, ranks, rank } from "./career";
 import { weekly, signals, omens, plans, strategy } from "./arena";
 import { ronin, gilded } from "./costume";
 import { parts, artSchema, artLimits } from "./engine";
@@ -87,7 +88,7 @@ import {unlinkSync} from "node:fs"
 // Track only newly generated, unpublished assets. Published versions can be referenced by archived replays.
 function unusedDrafts(s:any){
  if(!s.unpublished)return []
- const ids=new Set([...s.agents,...s.fighters].map(a=>a.draft?.config.atlas))
+ const ids=new Set([...s.agents,...s.fighters].flatMap(a=>[a.draft?.config.atlas,a.draft?.artReceipt?.previous?.atlas]))
  const published=new Set(s.fighters.flatMap(f=>f.versions.map(v=>v.atlas)))
  const unused=s.unpublished.filter(id=>!ids.has(id)&&!published.has(id))
  s.unpublished=s.unpublished.filter(id=>ids.has(id)&&!published.has(id))
@@ -225,9 +226,9 @@ function route(method: "GET" | "POST", path: string, handler: any, body?: any) {
         check(file,"原图已过期或不可用",404)
         return res.header("Content-Disposition","attachment; filename=atlas-4096.png").type("image/png").send(file)
       }
-      if(path==="drafts/:id/calibration"){
-        check(user)
-        return studio.authorize(user,args.id,args.b)
+      if(path==="drafts/:id/art-review"){
+        check(user);
+        return studio.authorize(user,args.id,args.b);
       }
       if(path==="drafts/:id/atlas"){
         check(user && (method==="GET" || req.headers["content-type"]?.split(";")[0]==="application/json"))
@@ -310,6 +311,7 @@ function route(method: "GET" | "POST", path: string, handler: any, body?: any) {
           botWins: f.botWins, museWins:f.museWins??[], musePartners:f.museWins??[],
           pins: f.career?.pins ?? [],
           pet: equippedPet(f),
+          frame: f.career?.frame ?? -1,
           frameDays: f.career?.stats?.days ?? 0,
           glowDay: f.career?.daily?.done ? f.career.daily.day : undefined,
           ...(owns(f) ? { daily: career(f).daily } : {}),
@@ -763,7 +765,10 @@ function appearanceTarget(s, fid, user) {
 post("fighters/:id/illustrate",{},({s,user,id})=>{
  const {holder,current,v}=appearanceTarget(s,id,user)
  check(v&&!holder.draft,"请先处理工作室已有草稿",409)
- return stage(holder,structuredClone(current.config),id)
+ const result=stage(holder,structuredClone(current.config),id)
+ holder.draft.redraw=v
+ holder.draft.tree=false
+ return result
 })
 post("fighters/:id/polish", {v:{type:"integer",minimum:1}}, ({s,user,id,b})=>{
   const {holder,current,v}=appearanceTarget(s,id,user);
@@ -986,6 +991,14 @@ post(
     return career(f);
   },
 );
+post("fighters/:id/frame",{frame:{type:"integer",minimum:-1,maximum:5}},({id,user,fighter,b})=>{
+  const f=fighter(id);
+  check(user && f?.owner===user);
+  check(Number.isInteger(b.frame) && b.frame>=-1 && b.frame<=frameLevel(f.career?.stats?.days),"头像框未解锁",400);
+  const c=f.career??={stats:{},earned:{},pins:[],rivals:{},recent:[]};
+  c.frame=b.frame;
+  return career(f);
+});
 post("fighters/:id/read", {}, ({ id, user, fighter }) => {
   const f = fighter(id);
   check(user && f?.owner === user);
@@ -1332,7 +1345,8 @@ function checkNew(b: any) {
 }
 post("fighters/validate", schema, ({ b }) => checkNew(b));
 get("originals/:id",()=>({}))
-post("drafts/:id/calibration",{},()=>({}))
+
+post("drafts/:id/art-review",{atlas:schema.properties.atlas},()=>({}));
 get("drafts/:id/atlas",()=>({}));
 post("drafts/:id/atlas",{},()=>({}));
 get("drafts", ({ user, s }) => {
@@ -1345,6 +1359,9 @@ post(
   "drafts/:id/decide",
   {
     approve: { type: "boolean" },
+    basicMode:schema.properties.basicMode,
+
+    previewAtlas:schema.properties.atlas,
     preset: { enum: builds.map(b=>b.id) },
     guardStyle: { enum: Object.keys(guardStyles) },
     rules: schema.properties.rules,
@@ -1369,6 +1386,24 @@ post(
     check(user && a && typeof b.approve === "boolean");
     check(!studio.pending(s.imageAccounts?.[user]),"请等待生图完成",409)
     let { config, fid } = a.draft;
+    if(b.approve && !a.draft.optimization){
+      check(b.previewAtlas===config.atlas,"图集已变化，请刷新",409);
+      check(b.basicMode===undefined || b.basicMode===config.basicMode,"画室无法更改普攻方式与射程",409);
+    }
+    if(b.approve && !a.draft.optimization && config.atlas && !config.basicMode)
+      check(false,"请确认普攻方式与射程",400);
+    if(b.approve && a.draft.redraw){
+      const fighter=s.fighters.find(f=>f.id===fid && f.owner===user);
+      check(fighter && fighter.versions.length===a.draft.redraw,"角色版本已变化，请重新绘制",409);
+      check(config.atlas && a.draft.artReceipt?.atlas===config.atlas && a.draft.artReceipt.target==="all","请先生成完整图集",409);
+      const current=fighter.versions.at(-1);
+      current.atlas=config.atlas;
+      current.atlasProjectile=config.atlasProjectile;
+      current.appearance=config.appearance||current.appearance||current.bio;
+      delete current.calibration;
+      delete a.draft;
+      return {id:fid};
+    }
     if (b.approve && a.draft.optimization)
       check(
         s.fighters.find((x) => x.id === fid)?.versions.length ===
@@ -1524,7 +1559,8 @@ post("fighters", schema, ({ s, agent, b }) => {
     "已有角色，请提交新版本",
     409,
   );
-  check(!b.atlas&&!b.calibration);
+  check(!b.atlas&&!b.calibration&&b.atlasProjectile===undefined);
+  if(!b.basicMode && shortBlade([b.weaponName,b.appearance].join(" ")))b.basicMode="close";
   checkNew(b);
   return stage(agent, b, randomUUID());
 });
@@ -1538,7 +1574,13 @@ for (const rollback of [false, true])
       if (!rollback) {
         const old=f.versions.at(-1)
         check(!b.atlas||b.atlas===old.atlas)
-        if(old.atlas)b.atlas=old.atlas
+        if(old.atlas){
+          check(!b.basicMode || b.basicMode===old.basicMode,"已有图集的普攻方式不可更改",409);
+          b.atlas=old.atlas;
+          if(old.basicMode)b.basicMode=old.basicMode;
+        }
+        delete b.atlasProjectile
+        if(old.atlasProjectile!==undefined)b.atlasProjectile=old.atlasProjectile
         delete b.calibration
         if(old.calibration)b.calibration=old.calibration
         checkNew(b);

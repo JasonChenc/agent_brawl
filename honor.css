@@ -30,11 +30,15 @@
 @media(max-width:760px){
  .hud:has(.honorPlate) .namedFighter:not(:has(.honorPlate))::after {content:"";flex-basis:100%;height:12.5px}
 }
-.regalia .titlePicker {position:relative;display:flex;align-items:center;justify-content:center;gap:6px;min-height:32px;border:1px solid #615679;color:#ffdb87;background:#211e35;margin:0 auto 4px;padding:3px 9px;width:fit-content}
-.titlePicker:after {content:"▾"}
-.titlePicker:focus-within {outline:2px solid #ffd667}
-.titlePicker select {position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
-.titlePicker:has(select:disabled) {opacity:.65}
-.titlePicker:has(select:disabled):after {content:"◇"}
 
 .hud .namedFighter b.museName{max-width:100%;white-space:nowrap;font-size:clamp(10px,1.55vw,16px)}
+
+.regalia .titlePicker{position:relative;width:min(100%,204px);height:36px;margin:0 auto 6px}
+.regalia .titlePicker button{display:flex;align-items:center;gap:8px;width:100%;margin:0;padding:0 10px;height:36px;min-height:36px;color:#f7e8c5;font-size:14px;font-weight:600;line-height:1.3;background:#201e33;border:1px solid #756044;border-radius:6px;box-shadow:none}
+.regalia .titlePicker .titleTrigger{justify-content:center}
+.regalia .titlePicker .titleOptions{position:absolute;z-index:12;bottom:calc(100% + 5px);inset-inline:0;padding:4px;border:1px solid #78664d;background:#141526;border-radius:8px;box-shadow:0 8px 24px #05061999;max-height:min(210px,32dvh);overflow:auto;overscroll-behavior:contain}
+.regalia .titleOptions button{justify-content:space-between;background:transparent;border-color:transparent;color:#f0f1ff}
+.regalia .titleOptions button[aria-pressed=true]{background:#403343;border-color:#ac8750;color:#ffdb82}
+.regalia .titlePicker button:is(:hover,:focus-visible){background:#363553;outline:1px solid #ffdb82}
+.regalia .titlePicker .honorPlate{animation:none;text-shadow:0 1px 2px #070916}
+.honorName{min-height:1.6em}

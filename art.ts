@@ -1,3 +1,4 @@
+import {standingBounds} from "./playerAtlas";
 import {hasAtlas,atlasPose,atlasEffect} from "./atlasMotion";
 import {knockoutIndex,paintKnockout} from "./knockout";
 import {feedback,warmCombat} from "./combatFeedback";
@@ -20,10 +21,19 @@ export { sprite };
 import { battlePet, partnerLayer, petHighlights } from "./battlePet";
 import { livingScene } from "./atmosphere";
 import { ground } from "./grounds";
-export function battlePainter(m: any, control: any, onTick: any, layered = false, legacy = false) {
+export function battlePainter(m: any, control: any, onTick: any, layered = false, legacy = false, density = 1) {
   const koStyle=knockoutIndex(m.seed);
   warmCombat();
   const atlasSides=m.input.map(hasAtlas);
+  const stances=m.input.map((f,i)=>{
+    if(!atlasSides[i])return;
+    const b=standingBounds(sprite(f,0,"body"));
+    const scale=512/4.4;
+    return {x:b.axis*scale,feet:(b.top+b.height)*scale-108,height:b.height*scale};
+  });
+  // Match the visible height of a standing muse. Keep one scale throughout
+  // the match so crouches, recoil and jumps retain their original motion.
+  const actorScale=stances.map(b=>b?.height ? Math.min(1.55,Math.max(1,105/b.height)) : 1);
   const customPose=atlasSides.some(Boolean)?(i:number,state:any)=>atlasSides[i]?atlasPose(state,m.input[i]):undefined:undefined;
   const walls = replayObstacles(m.map ?? 0, m.version);
   const audio = battleAudio(m);
@@ -72,8 +82,9 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
   let time = 0,
     last = -1,
     stop = 0;
-  const { c: ctx, rect: r } = sheet(1080, 520),
+  const { c: ctx, rect: r } = sheet(1080*density, 520*density),
     c = ctx;
+  c.scale(density,density);
   // Cache pixel silhouettes once. All offsets are in simulation time, including seeks.
   const spectrum = [
     "#36ffae",
@@ -187,7 +198,7 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
       const force=(hit.crit?5:2)*(1-(time-hit.t)/4)*(narrow.matches ? .52 : 1);
       c.translate(Math.round(force*Math.cos((time-hit.t)*1.6)),Math.round(force*Math.sin((time-hit.t)*1.8)));
     }
-    if (layered) { c.save(); c.resetTransform(); c.clearRect(0,0,1080,520); c.restore(); }
+    if (layered) { c.save(); c.resetTransform(); c.clearRect(0,0,c.canvas.width,c.canvas.height); c.restore(); }
     else c.drawImage(scene ? scene(calm ? 0 : time) : bg, 0, 0, 1080, 520);
     if(focus) r("rgba(12,6,29,"+focus*.55+")",0,0,1080,520);
     if(!calm && !outro && frame.every((v,i)=>v[2]<m.frames[0][i][2]*.2)){
@@ -200,7 +211,7 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
       if(id<0)return;
       const [x,y]=frame[i];
       battlePet(c,id,i,m.seed,m.winner,time,outro,highlights,calm,
-        540+(x-540)*zoom,342+(Y(y)-342)*zoom,zoom,m.discoveries?.[i],m.pets[1-i]===id,partners[i]);
+        540+(x-540)*zoom,342+(Y(y)-342)*zoom,zoom,m.discoveries?.[i],m.pets[1-i]===id,partners[i],density);
     });
     if (!scene && !calm) for (let z = 0; z < 38; z++) {
       const u = (z * 143 + time * 0.61 + Math.sin(time * 0.05 + z) * 14) % 1080,
@@ -223,7 +234,7 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
       else r("#ffadc4aa", u, v, 4 + 2 * Math.cos(z + time * 0.08), 3);
     }
     // Screen-space camera, before map scaling. Both the fight and KO use it.
-    const camera = layered ? c.getTransform() : null;
+    const camera = layered ? new DOMMatrix().scale(1/density).multiply(c.getTransform()) : null;
     const visualTime = time + outro;
     c.translate(540, 342);
     c.scale(zoom, zoom);
@@ -429,7 +440,10 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
             }
             const ghost=customPose?.(i,{time,moving:true,action:null,reaction:dodge?22:0,outro:0,won:false});
             const trail=echo(ghost??sprites[i][4],dodge?k+2:k-1);
-            if(ghost)c.drawImage(trail,-80,-130,160,160);
+            if(ghost){
+              c.scale(actorScale[i],actorScale[i]);
+              c.drawImage(trail,-80,-130,160,160);
+            }
             else c.drawImage(trail,-48,-85,96,96);
             c.restore();
           },
@@ -489,17 +503,23 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
           if(customPose){
             const action=fx.findLast(e=>e.i===i && e.type==="cast" && time<Math.max(e.t+9,e.end+3));
             const reaction=frame[i][6]?21:fx.some(e=>e.i===i&&e.type==="dodge"&&time-e.t<5)?22:
-              fx.some(e=>e.i!==i&&["stun","stagger"].includes(e.type)&&e.until>time)?23:
-              fx.some(e=>e.i!==i&&e.type==="hit"&&time-e.t<4)?20:0;
+              fx.some(e=>e.i!==i&&["stun","stagger"].includes(e.type)&&e.until>time)?20:
+              fx.some(e=>e.i!==i&&e.type==="hit"&&!e.blocked&&time-e.t<5)?20:0;
             const won=m.winner===i;
             const body=customPose(i,{time,moving,action,reaction,outro,won});
             if(body){
               capturePose(i);
-              if(hp)drawGear(c,m.secretGear?.[i]??-1,m.outfits?.[i]??-1,time+outro,body,true,
-                {moving,attack:!!action,victory:won&&outro?outro:undefined});
+              c.save();
+              c.scale(actorScale[i],actorScale[i]);
+              if(hp)drawGear(c,m.secretGear?.[i]??-1,m.outfits?.[i]??-1,time+outro,body,false,
+                {moving,attack:!!action,victory:won&&outro?outro:undefined},stances[i]);
+              c.imageSmoothingEnabled=true;
+              c.imageSmoothingQuality="high";
               c.drawImage(body,-80,-130,160,160);
+              c.restore();
               attached(i,true);
               c.restore();
+              markers.push(()=>r(col,x-5,y-115,10,3));
               return;
             }
           }
@@ -521,6 +541,8 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
             if(outro && !calm && m.winner===i && m.secretGear?.[i]===3)
               drawGear(c,3,-1,time+outro,body,true,{victory:outro});
             if(hp && !outro && m.secretGear?.[i]>=0)drawGear(c,m.secretGear[i],-1,calm?0:time,body,true,{moving:!calm&&moving,attack:!calm&&!!action});
+            c.imageSmoothingEnabled=true;
+            c.imageSmoothingQuality="high";
             c.drawImage(body,-62,-116,124,124);
             attached(i,true);
             c.restore();
@@ -788,8 +810,9 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
         if(e.j===3){
           if(phase>.3&&phase<=1){
             const f=(phase-.3)/.7;
+            if(basicMode(m.input[e.i]).contact)continue;
             c.save();c.translate(e.fromX+(x-e.fromX)*f,Y(e.fromY)+(y-Y(e.fromY))*f-34);
-            c.scale(x>=e.fromX?1:-1,1);atlasEffect(c,3,f,0,0,78,m.input[e.i]);c.restore()
+            c.rotate(Math.atan2(y-Y(e.fromY),x-e.fromX));atlasEffect(c,3,f,0,0,102,m.input[e.i]);c.restore()
           }
         }else if(phase<1.35){
           const f=e.j===0?Math.min(1,phase*1.35):1
@@ -1389,13 +1412,15 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
   return {draw,ctx};
 }
 export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
-  const {draw,ctx}=battlePainter(m,control,onTick,true);
+  // Keep arena coordinates logical while allowing fullscreen and high-DPI displays.
+  const density=Math.min(2,Math.max(1,Math.ceil(Math.max(screen.width,el.clientWidth)*devicePixelRatio/1080)));
+  const {draw,ctx}=battlePainter(m,control,onTick,true,false,density);
   const id=m.map??0, grove=id===0&&m.season==null?moonGrove():undefined;
   const still=m.season==null&&!grove?ground(id):null;
   const scene=m.season==null ? grove??(()=>still!) : livingScene(id,m.season,m.seed);
   const calm=matchMedia("(prefers-reduced-motion: reduce)");
   const canvas=document.createElement("canvas");
-  canvas.width=1080;canvas.height=520;
+  canvas.width=ctx.canvas.width;canvas.height=ctx.canvas.height;
   const fallback=canvas.getContext("2d")!;
   fallback.imageSmoothingEnabled=false;
   canvas.dataset.renderer="canvas";
@@ -1443,7 +1468,7 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
       }catch{restore()}
     }
     if(!gpu){
-      fallback.save();fallback.setTransform(camera!);fallback.drawImage(bg,0,0,1080,520);fallback.restore();
+      fallback.save();fallback.setTransform(new DOMMatrix().scale(density).multiply(camera!));fallback.drawImage(bg,0,0,1080,520);fallback.restore();
       fallback.drawImage(ctx.canvas,0,0);
     }
     rendered=true;

@@ -1,10 +1,12 @@
 import {hasAtlas,atlasEffect,drawAtlasWeapon} from "./atlasMotion";
+import {museFrame,museFx,museEvent,stamp} from "./museArt";
 import {museOf} from "./muses";
 import {HonorPlate} from "./HonorPlate";
 import React, {useEffect,useRef,useState} from "react";
 import {RotateCcw} from "lucide-react";
 import {tr} from "./i18n";
 import {weaponPortrait} from "./weaponPortrait";
+import { standingBounds,shortWeapon } from "./playerAtlas";
 import {honors,badges, ranks, weaponNames} from "./career";
 import {Medal} from "./Glory";
 import {presets,colors,skillColor} from "./engine";
@@ -27,12 +29,14 @@ export function Showcase({active,scene,initial}) {
   const skill=fighter.skills[choice[3]];
   const canvas=useRef<HTMLCanvasElement>(null);
   const groups=[badges.map(b=>tr(b.name)),regalia.map((v,i)=>tr(ranks[i]??"擂台挑战")+" · "+tr(v)),
-    [active.weaponName??(active.atlas?tr("专属武器"):tr(museOf(active)?.weapon??weaponNames[active.weapon]))],active.skills.map(s=>presets.includes(active)||museOf(active)?tr(s.name):s.name),pets.map(p=>tr(p.name)),honors.map(h=>tr(h))];
+    [shortWeapon(active.weaponName)||(active.atlas?tr("专属武器"):tr(museOf(active)?.weapon??weaponNames[active.weapon]))],active.skills.map(s=>presets.includes(active)||museOf(active)?tr(s.name):s.name),pets.map(p=>tr(p.name)),honors.map(h=>tr(h))];
   const medal=badges[id];
   useEffect(()=>{
     const c=canvas.current!.getContext("2d")!;
     const reduce=matchMedia("(prefers-reduced-motion: reduce)");
     const cycle=fighterCycle(fighter);
+    const muse=museOf(fighter);
+    const stance=hasAtlas(fighter)?standingBounds(sprite(fighter,0,"body")):null;
     const strike=sprite(fighter,4);
     const windup=sprite(fighter,3);
     const start=performance.now();
@@ -94,7 +98,27 @@ export function Showcase({active,scene,initial}) {
           c.globalAlpha=Math.sin(t*Math.PI)**4*.85;
           c.fillRect(x-.5,y-1.8,1,3.6);c.fillRect(x-1.8,y-.5,3.6,1);
         }
+      } else if(muse?.index===0 && (tab===2 || tab===3)){
+        c.imageSmoothingEnabled=true;
+        if(tab===2) stamp(c,muse,Math.floor(phase*4),0,0,128);
+        else {
+          const t=phase*48, progress=Math.min(1,t/34);
+          const x=id===0?-88+150*progress:-80;
+          const y=(v:number)=>v;
+          c.drawImage(museFrame(fighter,t<34?3+id:0,progress*15),x-56,-58,112,112);
+          const cast={j:id,kind:skill.delivery,t:0,end:34,fromX:-80,fromY:54,x:70,y:58};
+          if(id===1 && t<34){
+            const edge=-42+136*progress;
+            museEvent(c,muse,{...cast,type:"shape",flight:true,zones:[{x:edge,ex:edge,y:0,ey:84}]},0,y);
+          }else{
+            c.save();
+            c.translate(0,10);c.scale(.82,.82);
+            museFx(c,muse,cast,t,y,new DOMPoint(x/.82,-16));
+            c.restore();
+          }
+        }
       } else if(tab===2){
+        c.imageSmoothingEnabled=true;
         if(hasAtlas(active))drawAtlasWeapon(c,phase,active);else weaponPortrait(c,active.weapon,tick,false,active.weaponTint??colors[active.color]);
       } else if(tab===5){
         c.translate(0,15);
@@ -123,7 +147,7 @@ export function Showcase({active,scene,initial}) {
         if(tab===1){
           c.translate(0,9);
           c.scale(1.12,1.12);
-          rankArt(c,id,tick/30,Math.min(1,tick/18),hd);
+          rankArt(c,id,tick/30,Math.min(1,tick/18),hd,stance&&{x:72*stance.axis,feet:72*(stance.top+stance.height)-34,height:72*stance.height});
         }
         if(attack)c.translate(-56+(action?12:0),0);
         c.scale(attack?1.2:1,attack?1.2:1);

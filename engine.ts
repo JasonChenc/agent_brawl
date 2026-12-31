@@ -245,6 +245,7 @@ export const schema = obj(
     art: artSchema,
     weaponTint: hexTint,
     calibration:arr(obj({frame:num(48)},{source:num(48),crop:arr(num(320),4),offset:arr(num(120,-120),2),scale:num(160,50),grip:arr(num(60,-60),2),angle:num(360,-360),weaponScale:num(180,40)}),49,1),
+    atlasProjectile:{type:"boolean"},
     atlas:{type:"string",pattern:"^[a-f0-9-]{36}$"},
     weaponName:{type:"string",maxLength:80},
     appearance:{type:"string",maxLength:380},

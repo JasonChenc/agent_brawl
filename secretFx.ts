@@ -35,7 +35,7 @@ const designs = [
   ["复仇准星", "ff475e", "ffbc68"],
   ["超越之阶", "b381ff", "72faff"],
   ["原初棱核", "69ffd2", "fff3a6"],
-  ["星轨王冠", "ffba4a", "fff3b9"],
+  ["群星幻影", "ffba4a", "fff3b9"],
 ] as const;
 
 export const secretRewardNames = designs.map((d) => d[0]);
@@ -53,66 +53,68 @@ export function relicImage(id: number) {
 }
 const damageThemes = new Set([0, 1, 2, 3, 6, 8, 16, 22, 24, 25, 26]);
 export const hasSecretDamage = (id: number) => damageThemes.has(id);
-const digits: Record<string, number[]> = {
-  "−": [0, 0, 0, 15, 15, 0, 0],
-  0: [14, 27, 27, 27, 27, 27, 14],
-  1: [6, 14, 6, 6, 6, 6, 15],
-  2: [30, 3, 3, 14, 24, 24, 31],
-  3: [30, 3, 3, 14, 3, 3, 30],
-  4: [3, 7, 15, 27, 31, 3, 3],
-  5: [31, 24, 24, 30, 3, 3, 30],
-  6: [14, 24, 24, 30, 27, 27, 14],
-  7: [31, 3, 3, 6, 6, 12, 12],
-  8: [14, 27, 27, 14, 27, 27, 14],
-  9: [14, 27, 27, 15, 3, 3, 14],
-};
 const ink = "#160e29";
 const { round, sin, cos, PI } = Math;
 const tau = 2 * PI;
 
-// A stepped incline, two-tone bevel and hard extrusion stay crisp at small sizes.
-export function secretDigits(
-  id: number,
-  value: string,
-  crit: boolean,
-  label: string,
-) {
-  const [, base, accent] = designs[id];
-  const el = document.createElement("canvas");
-  const c = el.getContext("2d")!;
-  c.font = "bold 8px sans-serif";
-  const pad = crit ? Math.ceil(c.measureText(label).width) + 3 : 0;
-  el.width = pad + 6 * value.length + 5;
-  el.height = 12;
-  if (crit) {
-    c.font = "bold 8px sans-serif";
-    c.lineWidth = 2;
-    c.strokeStyle = ink;
-    c.strokeText(label, 1, 9);
-    c.fillStyle = "#ffdb5c";
-    c.fillText(label, 1, 9);
+const popupThemes=new WeakMap<HTMLCanvasElement,number>();
+// Rasterize at the same resolution as ordinary combat text.
+export function secretDigits(id:number,value:string,crit:boolean,label:string){
+  const [,base,accent]=designs[id];
+  const el=document.createElement("canvas");
+  const c=el.getContext("2d")!;
+  const caption="900 42px sans-serif", number="italic 900 64px Arial, sans-serif";
+  c.font=caption;
+  const pad=crit?Math.ceil(c.measureText(label).width)+10:0;
+  c.font=number;
+  const emblem=56;
+  el.width=pad+Math.ceil(c.measureText(value).width)+24+emblem;
+  el.height=80;
+  // Reward silhouettes remain separate from the text, even on narrow hit labels.
+  c.save();
+  c.translate(28,40);
+  c.fillStyle="#"+accent;
+  c.strokeStyle="#"+base;
+  c.lineWidth=4;
+  c.lineJoin="round";
+  const marks:Record<number,string>={
+    0:"M-22 18L-8 -13L-2 -13L-15 18Z M-10 18L4 -18H12L-3 18Z M4 18L17 -13H23L10 18Z",
+    1:"M-16 -21H16L13 -11L3 0L13 11L16 21H-16L-13 11L-3 0L-13 -11Z",
+    2:"M0 -25L19 0L0 25L-19 0Z M0 -25V25M-19 0H19",
+    3:"M0 22L-6 10Q-19 8 -23 -16L-6 -4L0 -22L6 -4L23 -16Q19 8 6 10Z",
+    6:"M-15 18L-6 4L-13 -2L-10 -5L-4 -2L18 -23L13 -6L1 4L6 11L3 13L-3 9Z",
+    8:"M-19 -16L0 -22L19 -16V4L0 23L-19 4Z M-12 -9L10 10M12 -9L-10 10",
+    16:"M2 -24L-17 5H-2L-8 25L18 -5H3L13 -24Z",
+    22:"M-23 0Q0 -28 23 0Q0 28 -23 0Z M-6 0A6 6 0 1 0 6 0A6 6 0 1 0 -6 0",
+    24:"M-9 -12L-22 0L-9 12M9 -12L22 0L9 12M5 -19L-5 19",
+    25:"M-18 0A18 18 0 1 0 18 0A18 18 0 1 0 -18 0M-24 0H-8M8 0H24M0 -24V-8M0 8V24",
+    26:"M-18 18L0 4L18 18V8L0 -6L-18 8Z M-18 0L0 -14L18 0V-10L0 -24L-18 -10Z"
+  };
+  const shape=new Path2D(marks[id]);
+  c.lineWidth=9;c.strokeStyle=ink;c.stroke(shape);
+  if(id!==24&&id!==25)c.fill(shape,"evenodd");
+  c.strokeStyle="#"+base;c.lineWidth=4;c.stroke(shape);
+  c.restore();
+  c.translate(emblem,0);
+  c.lineJoin="round";
+  c.strokeStyle=ink;
+  c.lineWidth=9;
+  if(crit){
+    c.font=caption;
+    c.strokeText(label,6,55);
+    c.fillStyle="#ffdf75";
+    c.fillText(label,6,55);
   }
-  for (const layer of [0, 1, 2]) {
-    [...value].forEach((d, i) =>
-      digits[d]?.forEach((bits, y) => {
-        for (let x = 0; x < 5; x++)
-          if (bits & (16 >> x)) {
-            const u = pad + 1 + 6 * i + x + Math.floor((7 - y) / 3);
-            if (!layer) {
-              c.fillStyle = ink;
-              c.fillRect(u - 1, y + 1, 3, 5);
-            } else if (layer === 1) {
-              c.fillStyle = crit ? "#ae3315" : "#482753";
-              c.fillRect(u, y + 3, 1, 2);
-            } else {
-              c.fillStyle =
-                y < 2 ? "#fffef4" : y < 4 ? "#" + accent : "#" + base;
-              c.fillRect(u, y + 2, 1, 1);
-            }
-          }
-      }),
-    );
-  }
+  c.font=number;
+  const fill=c.createLinearGradient(0,16,0,64);
+  fill.addColorStop(0,"#fff");
+  fill.addColorStop(.55,"#"+accent);
+  fill.addColorStop(1,"#"+base);
+  c.strokeText(value,pad+6,65);
+  c.strokeText(value,pad+6,61);
+  c.fillStyle=fill;
+  c.fillText(value,pad+6,61);
+  popupThemes.set(el,id);
   return el;
 }
 
@@ -124,8 +126,33 @@ export function paintPopup(
 ) {
   const kick = age < 4 ? sin((PI * age) / 4) : 0;
   const w = (h * tile.width) / tile.height;
-  c.imageSmoothingEnabled = false;
-  c.scale(1 + kick * 0.22, 1 + kick * 0.35);
+  c.imageSmoothingEnabled = true;
+  c.imageSmoothingQuality = "high";
+  const id=popupThemes.get(tile);
+  const t=Math.min(1,age/14);
+  c.scale(1+kick*.14,1+kick*.19);
+  if(id===0||id===25||id===26){
+    c.save();
+    c.globalAlpha*=.35*(1-t);
+    for(let j=1;j<=2;j++){
+      c.drawImage(tile,-w/2-h*.23*j,-h/2+h*.12*j,w,h);
+      c.globalAlpha*=.5;
+    }
+    c.restore();
+  }
+  if(id===16)c.translate(Math.sin(age*3)*h*.09*(1-t),0);
+  if(id===3)c.translate(0,-h*.35*t);
+  if(id===6)c.rotate(-.16*(1-t));
+  if(id===1||id===2||id===8||id===22||id===24||id===26){
+    c.save();
+    c.beginPath();c.rect(-w/2,-h/2,w,h);c.clip();
+    c.globalAlpha*=.8;
+    c.fillStyle=id===8?"#ff7258":"#adfaff";
+    if(id===1)c.fillRect(-w/2,h*.44,w*(1-t),h*.05);
+    else if(id===2||id===8)c.fillRect(w*(t-.5),-h/2,h*.08,h);
+    else for(let j=0;j<9;j++)c.fillRect(w*((j*7%9)/9-.46),h*((j*.33+1-t)%1-.5),h*.08,h*.055);
+    c.restore();
+  }
   c.drawImage(tile, -w / 2, -h / 2, w, h);
 }
 
@@ -141,6 +168,7 @@ export function drawGear(
   body: HTMLCanvasElement,
   muse = false,
   motion: GearMotion = {},
+  stance?:{x:number;feet:number;height:number},
 ) {
   const wings = !muse && outfit >= 0;
   // Background silhouettes and skies sit behind rank art. Side effects stay above it.
@@ -150,7 +178,9 @@ export function drawGear(
     c.save();
     c.translate(0, -42);
     c.scale(4 / 3, 4 / 3);
-    rankArt(c, outfit, tick / 30);
+    rankArt(c,outfit,tick/30,1,undefined,stance&&{
+      x:stance.x*.75,feet:(stance.feet+42)*.75,height:stance.height*.75
+    });
     c.restore();
   }
   if (!trail && id >= 0)
@@ -229,7 +259,7 @@ function drawSecret(
       box("#ffb7d3", x + tilt, y - 2, width, 4);
       box("#fff0f6", x + tilt, y - 2, 2, 2);
     }
-  } else if (id === 9 || id === 28 || id === 19) {
+  } else if (id === 9 || id === 19) {
     const y = (muse ? -117 : -104) + 2 * sin(a);
     item(muse ? -23 : 0, y, muse ? 25 : 30);
     for (const side of [-1, 1])

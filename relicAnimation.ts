@@ -35,11 +35,15 @@ const sequences: Record<number,string> = {
   22:"data",23:"helix",24:"core",26:"holo",
 };
 export function preloadRelic(id:number) {
-  const names=id===3 ? ["wing","embers","phoenix"] : sequences[id] ? [sequences[id]] : [];
+  const names=id===28?["reunion"]:id===3 ? ["wing","embers","phoenix"] : sequences[id] ? [sequences[id]] : [];
   return Promise.allSettled(names.map(name=>strip(name).decode()));
 }
 export function animateRelic(c:CanvasRenderingContext2D,id:number,outfit:number,tick:number,
   muse:boolean, motion:GearMotion) {
+  if(id===28){
+    starReunion(c,tick);
+    return true;
+  }
   const ranked = outfit >= 0;
   const name = id===3 && ranked ? "embers" : sequences[id];
   if (!name) return false;
@@ -123,4 +127,19 @@ export function animateRelic(c:CanvasRenderingContext2D,id:number,outfit:number,
   }
   c.restore();
   return id!==0 && id!==26;
+}
+
+// One apparition at a time, synchronized to the replay clock.
+function starReunion(c:CanvasRenderingContext2D,tick:number){
+  const sheet=strip("reunion");
+  if(!sheet.naturalWidth)return;
+  const phase=tick/90;
+  const index=Math.floor(phase)%11;
+  const u=phase-Math.floor(phase);
+  const fade=Math.min(1,u*5,(1-u)*4);
+  c.save();
+  c.imageSmoothingEnabled=true;
+  c.globalAlpha*=.91*fade*fade*(3-2*fade);
+  c.drawImage(sheet,index*320,0,320,320,-91,-125-10*u,121,121);
+  c.restore();
 }

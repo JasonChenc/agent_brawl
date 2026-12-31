@@ -234,5 +234,5 @@ export const secrets = [
     rarity: legendary,
   },
   {name:local("群星赴约","群星赴約","Star Reunion"),hint:local("最后一颗星也亮了。","最後一顆星也亮了。","Every star answers."),
-   condition:local("击败全部 AI 娘。","擊敗全部 AI 娘。","Defeat every Muse."),reward:local("星轨王冠","星軌王冠","Orbit Crown"),rarity:legendary},
+   condition:local("击败全部 AI 娘。","擊敗全部 AI 娘。","Defeat every Muse."),reward:local("群星幻影","群星幻影","Stellar Apparitions"),rarity:legendary},
 ];

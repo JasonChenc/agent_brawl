@@ -1,6 +1,5 @@
-import { access } from "./atlasAccess";
+import {access} from "./atlasAccess";
 import { originals } from "./atlasOriginals";
-import { group } from "./calibration";
 import { randomUUID } from "node:crypto";
 import { atlasPrompt, requestAtlas, reference } from "./atlasProvider";
 import { packAtlas } from "./atlasPack";
@@ -65,12 +64,12 @@ export function atlasService({
     const a = s.imageAccounts?.[user];
     return {
       enabled,
-      calibration: draft(s, user, id)?.config.calibration,
       expires: raw.expires(user, draft(s, user, id)?.config.atlas),
-      canCalibrate: true,
       remaining: 10 - (a?.used || 0),
       busy: !!pending(a),
       failed: a?.failed === id,
+      reviewable: !!draft(s,user,id)?.artReceipt,
+      failure: draft(s,user,id)?.artFailure,
       atlas: draft(s, user, id)?.config.atlas,
     };
   }
@@ -89,7 +88,7 @@ export function atlasService({
       Object.keys(b).every((k) =>
         ["description", "weapon", "target", "ref"].includes(k),
       ) &&
-        ["all", "body", "weapon", "skills"].includes(target) &&
+        ["all", "body", "skills"].includes(target) &&
         typeof description === "string" &&
         description.length <= 380 &&
         typeof weapon === "string" &&
@@ -108,6 +107,7 @@ export function atlasService({
           "草稿不可用",
           409,
         );
+        if(d.redraw)check(target==="all" && (!weapon || weapon===d.config.weaponName),"重新绘制仅支持整套素材，武器类型已锁定",400);
         const a = ((s.imageAccounts ??= {})[user] ??= { used: 0 });
         check(!pending(a), "已有生成任务", 409);
         check(a.used < 10, "本账号的 10 次机会已用完", 429);
@@ -117,15 +117,17 @@ export function atlasService({
         check(a.attempts.length < 15, "生成请求过多，请稍后再试", 429);
         a.attempts.push(Date.now());
         Object.assign(a, { job, start: Date.now(), failed: null, task: null });
-        delete d.calibrationGrant;
-        return d.config;
+        delete d.artGrant;
+        delete d.artFailure;
+        return {...d.config,redraw:!!d.redraw,basicMode:d.config.basicMode||"cast"};
       });
       async function work() {
-        let success = false,
+        let failure="provider", success = false,
           original: Buffer;
         try {
           const old = target === "all" ? undefined : await load(config.atlas);
           const refs = [];
+          if (old && (await sharp(old).metadata()).width!==3072) throw Error("format");
           if (old) refs.push(await sharp(old).png().toBuffer());
           if (ref) refs.push(await reference(Buffer.from(ref, "base64")));
           const raw = await requestAtlas(
@@ -155,6 +157,7 @@ export function atlasService({
           original = raw;
           success = true;
         } catch (e) {
+          if(["tile","format"].includes((e as Error).message))failure="grid";
           console.warn("atlas generation failed", job, (e as Error).name);
         }
         const saved = await run(true, (s) => {
@@ -166,26 +169,20 @@ export function atlasService({
           if (success && d) {
             a.used++;
             {
-              d.config.atlas = job;
-              if (d.config.calibration) {
-                const keep = d.config.calibration.filter((v) =>
-                  target === "body"
-                    ? group(v.frame) !== 0
-                    : target === "weapon"
-                      ? group(v.frame) === 0 || group(v.frame) > 2
-                      : target === "skills"
-                        ? group(v.frame) < 3
-                        : false,
-                );
-                if (keep.length) d.config.calibration = keep;
-                else delete d.config.calibration;
+              const {atlas,appearance,weaponName,basicMode,atlasProjectile}=d.config;
+              d.artReceipt={atlas:job,target,previous:JSON.parse(JSON.stringify({atlas,appearance,weaponName,basicMode,atlasProjectile}))};
+              if(target!=="skills"){
+                d.config.basicMode=config.basicMode;
+                d.config.atlasProjectile=["shot","cast"].includes(config.basicMode);
               }
-              if (description && target === "all")
+              d.config.atlas = job;
+              delete d.config.calibration;
+              if (description && target !== "skills")
                 d.config.appearance = description;
-              if (weapon && ["all", "weapon"].includes(target))
+              if (!d.redraw && weapon && ["all", "body"].includes(target))
                 d.config.weaponName = weapon;
             }
-          } else a.failed = id;
+          } else {a.failed=id;if(d)d.artFailure={reason:failure,target}}
           return { ok: success && !!d };
         });
         if (saved.ok)
@@ -205,9 +202,9 @@ export function atlasService({
     }
   }
   return {
+    authorize:access({app,run,draft,pending,raw,check}),
     handle,
     pending,
     raw,
-    authorize: access({ app, run, draft, pending, raw, check }),
   };
 }

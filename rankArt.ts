@@ -26,7 +26,7 @@ export const tones = [
 export const rankSpan = [33,36,39,42,46,49,52,56,49];
 export const hasRankCircle = (tier: number) => tier >= 4 && tier <= 7;
 
-export function rankArt(c: CanvasRenderingContext2D,t:number,time:number,reveal=1,hd?:Record<string,HTMLImageElement>){
+export function rankArt(c: CanvasRenderingContext2D,t:number,time:number,reveal=1,hd?:Record<string,HTMLImageElement>,align?:{x:number;feet:number;height:number}){
   if(!regalia[t])return;
   const span=rankSpan[t];
   const large = span * 2 * Math.abs(c.getTransform().a) > 192;
@@ -43,7 +43,7 @@ export function rankArt(c: CanvasRenderingContext2D,t:number,time:number,reveal=
   if(hasRankCircle(t) && circles.naturalWidth){
     const n=t-4,r=34+n*4;
     c.save();
-    c.translate(0,30);
+    c.translate(align?.x??0,align?.feet??30);
     c.scale(1,.32);
     c.rotate(time*.36);
     c.globalAlpha*=.87+.12*wave;
@@ -51,7 +51,7 @@ export function rankArt(c: CanvasRenderingContext2D,t:number,time:number,reveal=
     c.restore();
   }
   const spread=1-(1-reveal)**3;
-  c.translate(0,3);
+  c.translate(align?.x??0,align ? align.feet-align.height*.43 : 3);
   c.scale(.24+.76*spread,.55+.45*spread);
   if(rankset.naturalWidth)for(const side of [-1,1]){
     c.save();

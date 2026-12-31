@@ -63,7 +63,7 @@ export function battlePet(
   ownerX: number,
   ownerY: number,
   zoom: number,
-  finds:number[]=[], same=false, layer?:ReturnType<typeof partnerLayer>,
+  finds:number[]=[], same=false, layer?:ReturnType<typeof partnerLayer>, density=1,
 ) {
   const variant = ((seed + id * 17 + i * 31) >>> 0) % 3;
   const won = outro > 0 && winner === i;
@@ -127,7 +127,7 @@ export function battlePet(
   const size=id>=basePets.length?76:64;
   c.imageSmoothingEnabled=true;
   c.imageSmoothingQuality="high";
-  if(!layer?.paint(c.getTransform(),calm?0:time+outro,mood))
+  if(!layer?.paint(new DOMMatrix().scale(1/density).multiply(c.getTransform()),calm?0:time+outro,mood))
     c.drawImage(companion(id, calm ? 0 : time + outro, mood), -size/2, 32-size, size, size);
   const surprise=finds.find(k=>k>=10 && k<=15 && k!==14);
   if(!calm && ((same && time<65) || (outro>0 && surprise!==undefined))){

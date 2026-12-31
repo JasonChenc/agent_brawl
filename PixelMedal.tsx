@@ -73,9 +73,13 @@ const frames = [BronzeShield, SilverWings, GoldCrown];
 const highlights = ["#ffe2b5", "#efffff", "#fff5a6"];
 
 export function PixelMedal({stat,tier}:{stat:string,tier:number}) {
-  const idx=stat==="museVictories"?-1:Object.keys(symbols).filter(k=>k!=="museVictories").indexOf(stat);
+  const idx=stat==="museVictories"?6:Object.keys(symbols).filter(k=>k!=="museVictories").indexOf(stat);
   if(idx>=0 && tier>=0 && tier<=2)return <svg className="pixel-medal" width="26" height="26" viewBox={`${idx%5*64} ${Math.floor(idx/5)*64} 64 64`} aria-hidden="true">
     <image className="pm-rim" href={`/shared/hd/badge${tier+1}.png`} width="320" height="320"/>
+    {stat==="museVictories" && <g transform="translate(96 96)" stroke="#281b43" strokeWidth="2" fill={highlights[tier]}>
+      <path d="M0 -19 5 -6 19 -5 8 4 12 18 0 10 -12 18 -8 4 -19 -5 -5 -6Z"/>
+      <path fill="#fff8d4" stroke="none" d="M0 -12 3 -2 10 0 3 2 0 10 -3 2 -10 0 -3 -2Z"/>
+    </g>}
   </svg>;
   const Frame = frames[tier];
   return <svg className="pixel-medal" width="26" height="26" viewBox="0 0 25 25"

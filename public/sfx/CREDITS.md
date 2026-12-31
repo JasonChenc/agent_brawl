@@ -52,3 +52,11 @@ impactSoft_medium_000
 impactSoft_medium_001
 impactSoft_medium_002
 knifeSlice
+
+## Combat Foley v11 additions (CC0 1.0)
+Trimmed, downmixed, gain adjusted, faded and resampled to 24 kHz.
+- https://opengameart.org/content/rpg-sound-pack — battle/swing 1–3, sword-unsheathe 1–3, magic1, spell
+- https://opengameart.org/content/37-hitspunches — Independent.nu hit01,02,03,07,09,12
+- https://opengameart.org/content/freeze-spell-0 — freeze.wav
+- https://opengameart.org/content/fireball-1 — Julien Matthey JM FX Fireball 01
+- https://opengameart.org/content/40-cc0-water-splash-slime-sfx — splash_01,04,07

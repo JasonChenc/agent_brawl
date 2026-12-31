@@ -4,10 +4,13 @@ import {arenas} from "./maps";
 
 export async function createBattleRenderer(actorCanvas: HTMLCanvasElement,m:any){
   const app=new Application();
-  await app.init({width:1080,height:520,autoStart:false,preference:"webgl",antialias:false,background:0x101725});
+  await app.init({width:1080,height:520,resolution:actorCanvas.width/1080,autoStart:false,preference:"webgl",antialias:false,background:0x101725});
   app.canvas.dataset.renderer="pixi";
   const zoom=arenas[m.map??0].zoom;
   const actors=new Sprite(Texture.from(actorCanvas,true));
+  actors.width=1080;
+  actors.height=520;
+  actors.texture.source.scaleMode="linear";
   const background=new Sprite();
   const fx=installEffects(app,background,actors,m,zoom);
   fx.sparks.pivot.set(540,342);

@@ -30,3 +30,33 @@ export function HonorPlate({id}:{id:number}){
  return <span className="honorPlate" data-motion={id%4} data-rare={id>=8} style={{color}}>
  {crest}<span>{tr(honors[id])}</span>{crest}</span>
 }
+
+export function TitlePicker({career,saving,error,wear}) {
+  const titles:number[]=career.titles??[];
+  const current=career.title??-1;
+  const [open,setOpen]=React.useState(false);
+  const trigger=React.useRef<HTMLButtonElement>(null);
+  return <div className="titlePicker"
+    onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setOpen(false)}}
+    onKeyDown={e=>{
+      if(open && e.key==="Escape"){e.preventDefault();setOpen(false);trigger.current?.focus()}
+    }}>
+    <button type="button" ref={trigger} className="titleTrigger" aria-expanded={open}
+      disabled={saving||!titles.length} onClick={()=>setOpen(!open)}>
+      {honors[current]?<HonorPlate id={current}/>:tr(titles.length?"不佩戴称号":"称号未解锁")}
+      {!!titles.length && <span aria-hidden="true">▾</span>}
+    </button>
+    {open && <div className="titleOptions" role="group" aria-label={tr("称号")}>
+      {[-1,...titles].map(id=><button key={id} type="button" data-title={id}
+        aria-pressed={current===id} onClick={()=>{
+          setOpen(false);
+          trigger.current?.focus({preventScroll:true});
+          if(id!==current)wear(id);
+        }}>
+        {id<0?tr("不佩戴称号"):<HonorPlate id={id}/>}
+        {current===id && <span aria-hidden="true">✓</span>}
+      </button>)}
+    </div>}
+    {error && <span role="alert">{error}</span>}
+  </div>
+}

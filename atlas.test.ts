@@ -9,12 +9,12 @@ const sprite = async (background: string) =>
     create: { width: 4096, height: 4096, channels: 4, background: "#00000000" },
   })
     .composite(
-      Array.from({ length: 49 }, (_, i) => ({
+      Array.from({ length: 36 }, (_, i) => ({
         input: {
           create: { width: 180, height: 230, channels: 4 as const, background },
         },
-        left: 200 + (i % 7) * 585,
-        top: 160 + Math.floor(i / 7) * 585,
+        left: 200 + (i % 6) * 682,
+        top: 160 + Math.floor(i / 6) * 682,
       })),
     )
     .png()
@@ -22,20 +22,33 @@ const sprite = async (background: string) =>
 const first = await sprite("#ff0000"),
   second = await sprite("#00ff00");
 const base = await packAtlas(first);
-for (const part of ["weapon", "skills", "body"]) {
+for (const part of ["skills", "body"]) {
   const result = await packAtlas(second, part, base);
   const data = await sharp(result).raw().toBuffer();
-  for (let i = 0; i < 49; i++) {
-    const group = i < 21 ? "body" : i < 25 ? "weapon" : "skills";
+  for (let i = 0; i < 36; i++) {
+    const group = i < 18 ? "body" : "skills";
     const offset =
-      ((Math.floor(i / 7) * 320 + (i < 21 ? 260 : 160)) * 2240 +
-        (i % 7) * 320 +
-        160) *
+      ((Math.floor(i / 6) * 512 + (i < 18 ? 420 : 256)) * 3072 +
+        (i % 6) * 512 +
+        256) *
       4;
     assert.equal(data[offset + 1], part === group ? 255 : 0);
     assert.equal(data[offset], part === group ? 0 : 255);
   }
 }
+// A partial redraw on a legacy sheet must preserve untouched groups.
+const legacy = await sharp(base).resize(2240).webp({lossless:true}).toBuffer();
+await assert.rejects(packAtlas(second,"body",legacy));
+await assert.rejects(packAtlas(second,"weapon",base));
+const {weaponFit,shortBlade,validFrames}=await import("./calibration");
+const {basicMode}=await import("./engine");
+assert.ok(shortBlade("寒汐刃 · 左手匕首"));
+assert.ok(!shortBlade("长剑"));
+assert.ok(validFrames(weaponFit(true)));
+assert.ok(weaponFit(true)[0].grip[0]>0);
+assert.ok(weaponFit(true)[0].weaponScale<weaponFit(false)[0].weaponScale);
+assert.equal(basicMode({basicMode:"close"}).reach,110);
+assert.equal(basicMode({basicMode:"cast"}).reach,260);
 const orig = global.fetch;
 const key = process.env.TOKEN_LINK_API_KEY;
 try {
@@ -57,8 +70,9 @@ try {
     fighters: [],
     imageAccounts: { one: { used: 9 } },
   };
+  let report:any;
   const service = atlasService({
-    app: { get() {} },
+    app: { get() {},post(_path,_opts,handler){report=handler} },
     test: true,
     run: async (_, fn) => fn(state),
     check: (ok, msg) => {
@@ -69,6 +83,7 @@ try {
   const send = (user = "one", body: any = payload) =>
     service.handle(user, "d", body, true);
   await assert.rejects(send("two"));
+  await assert.rejects(send("one",{...payload,basicMode:"reach"}));
   await assert.rejects(send("one", { ...payload, prompt: "raw" }));
   await send();
   await assert.rejects(send(), /已有/);
@@ -77,6 +92,33 @@ try {
   assert.ok(state.agents[0].draft.config.atlas);
   await assert.rejects(send(), /用完/);
   assert.equal(calls, 1);
+  const d=state.agents[0].draft;
+  const atlas=d.config.atlas;
+  const {code}=await service.authorize("one","d",{atlas});
+  const req={headers:{authorization:"Bearer "+code},body:{atlas,cell:12,reason:"wrong"}};
+  assert.equal((await report(req)).remaining,1);
+  assert.equal(d.config.atlas,undefined);
+  await assert.rejects(report(req));
+  assert.equal(state.imageAccounts.one.used,9);
+  assert.equal((await service.handle("one","d",{},false)).failure.cell,12);
+  global.fetch=async()=>Response.json({data:[{b64_json:second.toString("base64")}]});
+  d.config.atlas=atlas;
+  await send("one",{...payload,target:"skills"});
+  while(state.imageAccounts.one.job)await new Promise(r=>setTimeout(r,50));
+  const replacement=d.config.atlas;
+  assert.notEqual(replacement,atlas);
+  const grant=await service.authorize("one","d",{atlas:replacement});
+  const partial={headers:{authorization:"Bearer "+grant.code},body:{atlas:replacement,cell:1,reason:"crop"}};
+  await assert.rejects(report(partial));
+  partial.body.cell=19;
+  await report(partial);
+  assert.equal(d.config.atlas,atlas);
+  assert.equal(state.imageAccounts.one.used,9);
+  global.fetch=async()=>Response.json({data:[{b64_json:Buffer.from("bad").toString("base64")}]});
+  await send();
+  while(state.imageAccounts.one.job)await new Promise(r=>setTimeout(r,50));
+  assert.equal(state.imageAccounts.one.used,9);
+  assert.ok((await service.handle("one","d",{},false)).failed);
   console.log("Atlas pack, ownership, quota and concurrent submission passed");
 } finally {
   global.fetch = orig;
@@ -108,3 +150,4 @@ rmdirSync(dir);
 console.log(
   "Original owner isolation, replacement, capacity and expiry passed",
 );
+

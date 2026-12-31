@@ -1,11 +1,14 @@
-import { tr, language } from "./i18n";
 import AgentLaunch from "./AgentLaunch";
+import { tr, language } from "./i18n";
+
 import { useEffect, useState, useRef } from "react";
+import { basicMode } from "./engine";
+import { sprite } from "./pixel";
 import { playerImage } from "./playerAtlas";
 import { atlasPose, atlasEffect } from "./atlasMotion";
 function Animation({ f }: any) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const [mode, select] = useState(1);
+  const [mode, select] = useState(0);
   useEffect(() => {
     const c = ref.current!.getContext("2d")!;
     let id = 0;
@@ -22,25 +25,28 @@ function Animation({ f }: any) {
           moving: false,
           reaction: 0,
           won: mode === 5,
-          outro: mode >= 5 ? time : 0,
+          outro: mode >= 5 ? Math.max(.01,time) : 0,
         },
         f,
       );
       c.clearRect(0, 0, 640, 300);
-      c.drawImage(body, action ? -30 : 120, -60, 400, 400);
-      if (action) atlasEffect(c, slot, time / 30, 365 + time * 4, 145, 238, f);
+      c.drawImage(body, action && !(slot===3 && basicMode(f).contact) ? -30 : 120, -60, 400, 400);
+      if (action) {
+        const melee=slot===3 && basicMode(f).contact;
+        atlasEffect(c,slot,time/30,melee?265:365+time*4,145,melee?170:238,f);
+      }
       id = requestAnimationFrame(draw);
     }
     draw(start);
     return () => cancelAnimationFrame(id);
-  }, [mode, f.atlas, f.calibration]);
+  }, [mode, f.atlas, f.calibration, f.basicMode]);
   return (
     <div>
       <canvas
         width={640}
         height={300}
         ref={ref}
-        style={{ width: "100%", maxWidth: 410, margin: "auto" }}
+        style={{ width: "100%", imageRendering:"auto", maxWidth: 640, margin: "auto" }}
       />
       <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
         {[
@@ -52,7 +58,7 @@ function Animation({ f }: any) {
         ].map((label, i) => (
           <button
             key={i}
-            className={mode === i ? "on" : ""}
+            aria-pressed={mode === i}
             onClick={() => select(i)}
           >
             {label}
@@ -62,15 +68,16 @@ function Animation({ f }: any) {
     </div>
   );
 }
-export function AtlasStudio({ d, api, refresh, lock, download }: any) {
+export function AtlasStudio({ preview, original, d, api, refresh, lock, download }: any) {
   const [status, set] = useState<any>({}),
     [error, say] = useState(""),
-    [description, describe] = useState(d.config.appearance || d.config.bio),
+    [description, describe] = useState(d.redraw && !d.artReceipt ? "" : d.config.appearance || d.config.bio),
     [weapon, equip] = useState(d.config.weaponName || ""),
     [target, choose] = useState("all"),
-    [ref, upload] = useState("");
-  const [waiting, wait] = useState(0);
-  const adjust = "drafts/" + d.id + "/calibration";
+    [ref, upload] = useState(""),
+    [reading, setReading] = useState(false);
+  const [before, compare] = useState(false);
+  const [reviewUntil,watch]=useState(0);
   const atlas = d.config.atlas;
   const path = "drafts/" + d.id + "/atlas";
   useEffect(() => {
@@ -82,15 +89,8 @@ export function AtlasStudio({ d, api, refresh, lock, download }: any) {
         if (closed) return;
         set(next);
         lock(next.busy);
-        if (
-          !next.busy &&
-          (next.atlas !== atlas ||
-            JSON.stringify(next.calibration) !==
-              JSON.stringify(d.config.calibration))
-        ) {
-          wait(0);
-          await refresh();
-        } else if (next.busy || waiting > Date.now())
+        if (!next.busy && next.atlas !== atlas) await refresh();
+        else if(next.busy || (next.reviewable && reviewUntil>Date.now()))
           timer = setTimeout(poll, 2500);
       } catch (e) {
         if (!closed) {
@@ -104,13 +104,13 @@ export function AtlasStudio({ d, api, refresh, lock, download }: any) {
       closed = true;
       clearTimeout(timer);
     };
-  }, [d.id, status.submitted, atlas, d.config.calibration, waiting]);
+  }, [d.id, status.submitted, atlas,reviewUntil]);
   async function generate() {
     lock(true);
     say("");
     set({ ...status, busy: true });
     try {
-      await api(path, { target, description, weapon, ref });
+      await api(path, { target, description, weapon:d.redraw || target==="skills" ? "" : weapon, ref: ref.split(",")[1] || "" });
       set({ ...status, busy: true, submitted: Date.now() });
     } catch (e) {
       lock(false);
@@ -118,23 +118,44 @@ export function AtlasStudio({ d, api, refresh, lock, download }: any) {
       set({ ...status, busy: false });
     }
   }
-  if (!status.enabled && !(atlas && status.canCalibrate)) return null;
+
   return (
     <section
-      className="reviewGroup"
-      style={{ display: "grid", gap: 10, minWidth: 0 }}
+      className="reviewGroup atelier"
     >
       <h3>
         {tr("角色画室 · 剩余")} {status.remaining} / 10
       </h3>
       <small>
-        {tr(
-          "人物、武器和三招特效一起生成，成功消耗 1 次。单独修改一项也消耗 1 次。发布前可预览。",
+        {d.redraw ? "重新绘制人物动作、普攻和三招特效。配点、武器类型、射程和技能设定保持不变。每次成功消耗 1 次。" : tr(
+          "人物直接持武器。远程普攻使用一技能前两帧，缩小至 50%，近战只播放动作。每次重绘成功消耗 1 次。",
         )}
       </small>
-      {playerImage(d.config) && <Animation f={d.config} />}
-      {atlas && status.canCalibrate && (
-        <div style={{ display: "grid", gap: 8 }}>
+      {status.failure && !status.busy && <p role="alert">{status.failure.cell
+        ? "Agent 已报告第 "+status.failure.cell+" 格素材错误，已撤销本次生成并退回 1 次。"
+        : status.failure.reason==="grid" ? "图集排版或透明背景有误，未扣次数。" : "生成失败，未扣次数。"}请重新生成一次。</p>}
+      <div className="atelierGrid">
+        {playerImage(d.config) && (
+          <div className="atelierStage">
+            {original && <div className="atelierModes">
+              <button aria-pressed={before} onClick={()=>compare(true)}>{tr("当前外观")}</button>
+              <button aria-pressed={!before} onClick={()=>compare(false)}>{tr("草稿外观")}</button>
+            </div>}
+            {before && original && !playerImage(original) ? <img width="220" src={sprite(original).toDataURL()} alt={tr("当前外观")}/> :
+              <Animation f={before && original ? original : preview}/>}
+          </div>
+        )}
+        <div className="atelierTools">
+      {status.reviewable && atlas && <div>
+        <small>若发现错格、缺图或动作被切断，可交给 Agent 检查。确认错误后将撤销本次生成并退回次数。</small>
+        <AgentLaunch key={atlas} label="检查图集" copyLabel="复制检查指令" disabled={status.busy} prompt={async()=>{
+          const {code}=await api("drafts/"+d.id+"/art-review",{atlas});
+          watch(Date.now()+900000);
+          return "请在 15 分钟内 GET "+location.origin+"/api/v1/art-review，使用 Authorization: Bearer "+code+"。仅访问同源素材，按返回说明检查实际图像。仅确定客观错误时 POST 错格退回本次生成，提醒玩家重新生成。正常或不能读图请勿提交。不得发布、生成或分享授权码。";
+        }}/>
+      </div>}
+      {atlas && (
+        <details><summary>{tr("下载 4K 原图")}</summary><div style={{ display: "grid", gap: 8 }}>
           {status.expires > Date.now() ? (
             <>
               <button
@@ -144,7 +165,7 @@ export function AtlasStudio({ d, api, refresh, lock, download }: any) {
               </button>
               <small>
                 {tr(
-                  "仅保留最新原图，空间不足可能提前清理。局部修改仅提供该次输出。到期时间",
+                  "每账号暂存最新一张 4K 原图，最长 24 小时，空间不足可能提前清理。到期时间",
                 )}{" "}
                 {new Date(status.expires).toLocaleString(language)}
               </small>
@@ -152,59 +173,8 @@ export function AtlasStudio({ d, api, refresh, lock, download }: any) {
           ) : (
             <small>{tr("原图已清理或未保存，仍可使用切好的图集。")}</small>
           )}
-          <small>
-            {tr(
-              "校准不消耗次数。授权后 Agent 可读取本草稿图集及可用原图，15 分钟内可提交一次。发布由你确认。",
-            )}
-          </small>
-          <AgentLaunch
-            key={atlas + JSON.stringify(d.config.calibration)}
-            disabled={status.busy}
-            label={tr("Agent 校准")}
-            copyLabel={tr("复制校准指令")}
-            prompt={async () => {
-              const { code } = await api(adjust, { atlas });
-              wait(Date.now() + 900000);
-              if (language === "en")
-                return (
-                  "Use Authorization: Bearer " +
-                  code +
-                  " only at " +
-                  location.origin +
-                  "/api/v1/calibration. GET instructions and same-origin assets. Check alignment, grip, skills and duplicate frames. POST one adjustment within 15 minutes. Draft only. Never publish, generate or share the code. Stop if images are inaccessible."
-                );
-              if (language === "zh-TW")
-                return (
-                  "僅在 " +
-                  location.origin +
-                  "/api/v1/calibration 使用 Authorization: Bearer " +
-                  code +
-                  "。GET 說明與同源素材，檢查對齊、握持、技能和重複影格。15 分鐘內 POST 一次校準，只修改草稿，不得發布、生成或分享授權碼。無法讀取圖片時請停止。"
-                );
-              return (
-                "仅在 " +
-                location.origin +
-                "/api/v1/calibration 使用 Authorization: Bearer " +
-                code +
-                " 。15 分钟内 GET 获取说明、帧参数和图片路径，仅访问同源素材。检查人物对齐、握持点、技能和重复帧。按说明 POST 一次校准参数，仅修改草稿，不要生成、发布或转发授权码。无法读取图片时停止。"
-              );
-            }}
-          />
-          {d.config.calibration && (
-            <button
-              disabled={status.busy}
-              onClick={async () => {
-                await api(adjust, { atlas, reset: true });
-                wait(0);
-                await refresh();
-              }}
-            >
-              {tr("恢复默认校准")}
-            </button>
-          )}
-        </div>
+        </div></details>
       )}
-      {status.enabled && (
         <fieldset
           disabled={status.busy}
           style={{
@@ -215,73 +185,85 @@ export function AtlasStudio({ d, api, refresh, lock, download }: any) {
             padding: 0,
           }}
         >
-          {d.config.atlas && (
+          {d.redraw && <small>{[d.config.weaponName,...d.config.skills.map(s=>s.name)].filter(Boolean).join(" · ")}</small>}
+          {d.config.atlas && !playerImage(d.config) && <small>旧版角色请全部重绘后再发布。</small>}
+          {!d.redraw && playerImage(d.config) && (
             <select value={target} onChange={(e) => choose(e.target.value)}>
               {[
                 tr("全部重绘"),
-                tr("只改人物"),
-                tr("只改武器和普攻"),
+                tr("重绘人物（含装备）"),
                 tr("只改三招特效"),
               ].map((v, i) => (
-                <option key={i} value={["all", "body", "weapon", "skills"][i]}>
+                <option key={i} value={["all", "body", "skills"][i]}>
                   {v}
                 </option>
               ))}
             </select>
           )}
+          <strong>{tr(d.redraw?"重绘提示词":"造型与技能描述")}</strong>
           <textarea
-            aria-label={tr("造型与技能描述")}
+            aria-label={tr(d.redraw?"重绘提示词":"造型与技能描述")}
             style={{ width: "100%", minHeight: 80 }}
             maxLength={380}
-            placeholder={tr("造型、服饰、技能颜色与动态，留空自由设计")}
+            placeholder={tr("描述造型、服饰、动作和技能特效的视觉风格")}
             value={description}
             onChange={(e) => describe(e.target.value)}
           />
+          {!d.redraw && target!=="skills" && <><strong>{tr("手持装备或徒手")}</strong>
           <input
-            aria-label={tr("武器描述")}
+            aria-label={tr("手持装备或徒手")}
             maxLength={80}
             placeholder={tr("武器外形与配色，留空自由设计")}
             value={weapon}
             onChange={(e) => equip(e.target.value)}
-          />
+          /></>}
+          <strong>上传参考图（可选）</strong>
           <small>
             {tr(
-              "可选参考图 · 推荐正侧背三视图，生成时发送给 Token Link。请勿上传敏感信息。",
+              "PNG、JPEG 或 WebP，最大 2 MB · 推荐正侧背三视图，生成时发送给 Token Link。请勿上传敏感信息。",
             )}
           </small>
           <input
-            type="file"
+            type="file" aria-label="上传参考图" disabled={reading}
             style={{ maxWidth: "100%" }}
             accept="image/png,image/jpeg,image/webp"
             onChange={(e) => {
               const file = e.target.files?.[0];
-              upload("");
+
               say("");
               if (!file) return;
+              e.target.value = "";
+              if (!["image/png","image/jpeg","image/webp"].includes(file.type) || !file.size) return say("请选择有效的 PNG、JPEG 或 WebP 图片");
               if (file.size > 2097152) {
                 say(tr("请上传 2 MB 以内的图片"));
-                e.target.value = "";
                 return;
               }
               const reader = new FileReader();
-              reader.onload = () => upload(String(reader.result).split(",")[1]);
+              setReading(true);
+              reader.onload = () => upload(String(reader.result));
+              reader.onerror = () => say("读取参考图失败，请重新选择");
+              reader.onloadend = () => setReading(false);
               reader.readAsDataURL(file);
             }}
           />
-          <button disabled={!status.remaining} onClick={generate}>
+          {ref && <div style={{display:"flex",alignItems:"center",gap:12}}>
+            <img src={ref} alt="参考图预览" width={88} height={88} style={{objectFit:"contain"}} onError={()=>{upload("");say("参考图无法显示，请重新选择")}}/>
+            <button type="button" onClick={()=>{upload("");say("")}}>移除参考图</button>
+          </div>}
+          {status.enabled === false && <small role="status">生图服务暂未启用，可编辑提示词和选择参考图，暂时无法生成。离开页面后输入不会保存。</small>}
+          <button disabled={reading || !status.enabled || !status.remaining} onClick={generate}>
             {status.busy
               ? tr("正在生成，可稍后返回工作室…")
               : tr("生成预览 · 1 次")}
           </button>
         </fieldset>
-      )}
       {d.config.atlas && playerImage(d.config) && (
         <a
           href={"/api/v1/atlas/" + d.config.atlas}
           target="_blank"
           rel="noreferrer"
         >
-          {tr("查看完整 7 × 7 图集")}
+          {tr("查看完整 6 × 6 图集")}
         </a>
       )}
       {d.config.atlas && !playerImage(d.config) && (
@@ -289,10 +271,14 @@ export function AtlasStudio({ d, api, refresh, lock, download }: any) {
       )}
       <small role="status">
         {error ||
-          (!status.busy && status.failed
+          (!status.busy && !status.failure && status.failed
             ? tr("生成失败，未扣次数。请检查描述或参考图。")
             : "")}
       </small>
+        </div>
+      </div>
     </section>
   );
 }
+
+

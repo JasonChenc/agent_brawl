@@ -81,3 +81,16 @@ export function validFrames(frames: any) {
     })
   );
 }
+
+// Screen-right fist of a right-facing fighter. Coordinates are relative to pose center.
+export const forwardHand = [
+ [26,15,-32],[26,15,-32],[28,5,-15],[25,8,-15],[27,10,-20],[19,14,-35],[20,8,-40],
+ [18,8,-56],[2,-27,-72],[37,-4,-18],[36,2,0],[23,24,29],[22,14,-18],[22,12,-30],
+ [15,21,-24],[0,-24,-60],[31,5,-15],[20,13,-32],[28,-15,-45]
+];
+export function shortBlade(name=""){
+ return /匕首|短刃|短刀|短剑|短劍|dagger|knife|stiletto/i.test(name);
+}
+export function weaponFit(short:boolean){
+ return forwardHand.map(([x,y,angle],frame)=>({frame,grip:[x,y],angle,weaponScale:short?46:88}));
+}

@@ -1,13 +1,11 @@
+import {feedback} from "./combatFeedback";
 import { playerImage, playerTile, playerPose } from "./playerAtlas";
 export { preloadAtlases } from "./playerAtlas";
 export function hasAtlas(f: any) {
   return !!playerImage(f);
 }
-// Shared timeline to 21 body keys. Reuse the raised pose for anticipation.
-const poses = [
-  0, 1, 2, 3, 4, 3, 5, 6, 0, 7, 8, 9, 10, 11, 12, 0, 14, 15, 16, 17, 13, 6, 5,
-  0, 0, 8, 18, 18, 13, 19, 19, 20,
-];
+// Timeline keys map to the first 18 cells. The weapon is baked into each pose.
+const poses = [0,1,6,7,8,9,3,2,0,12,12,13,14,14,15,0,5,12,14,15,4,2,3,0,16,16,16,16,17,17,17,17,10,11];
 const cache = new Map<string, HTMLCanvasElement>();
 function render(n: number, wide: boolean, part: string, dy = 0, f?: any) {
   const key = [
@@ -21,9 +19,9 @@ function render(n: number, wide: boolean, part: string, dy = 0, f?: any) {
   const saved = cache.get(key);
   if (saved) return saved;
   const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = wide ? 480 : 384;
+  canvas.width = canvas.height = wide ? 480 : 512;
   const c = canvas.getContext("2d")!;
-  const scale = wide ? 3 : 3.3;
+  const scale = wide ? 3 : 4.4;
   c.scale(scale, scale);
   c.translate(canvas.width / (2 * scale) - 78, (wide ? 130 : 108) - 139 + dy);
   if (playerImage(f)) playerPose(c, playerImage(f), poses[n], part, f);
@@ -68,11 +66,11 @@ export function atlasPose(
           ? 8 + Math.floor(8 * u)
           : 16 + Math.floor(4 * u)
         : s.moving
-          ? 2 + (Math.floor(s.time / 4) % 4)
+          ? [2,3,4,5,32,33][Math.floor(s.time / 4) % 6]
           : s.time % 72 > 67
             ? 1
             : 0);
-  return render(n, true, "full", 0, f);
+  return render(n, true, s.outro ? "body" : "full", 0, f);
 }
 export function atlasEffect(
   c: CanvasRenderingContext2D,
@@ -83,13 +81,24 @@ export function atlasEffect(
   size: number,
   f?: any,
 ) {
-  const k = Math.min(7, Math.max(0, Math.floor(t * 8)));
-  const r = slot === 3 || k === 0 ? 3 : 4 + slot;
-  const col = slot === 3 ? (k < 3 ? 2 : 3) : k === 0 ? slot + 4 : k - 1;
+  if(slot===3){
+    if(f.basicMode==="close" || f.basicMode==="reach")return;
+    const img=playerImage(f);
+    if(img && f.atlasProjectile){
+      playerTile(c,img,18+Math.floor(t*6)%2,x,y,size*.5,f);
+      return;
+    }
+    const name=f.weaponName??"";
+    const kind=/弓|弩|bow/i.test(name)?"arrow":/炮|枪|铳|gun/i.test(name)?"bullet":"orb";
+    const w=size*.65;
+    feedback(c,kind,t,x-w/2,y-w/3,w,w*2/3);
+    return;
+  }
+  const k=Math.max(0,Math.min(5,Math.floor(t*6)));
   c.save();
   c.globalAlpha *= Math.min(1, (1 - t) * 5);
   if (playerImage(f)) {
-    playerTile(c, playerImage(f), r * 7 + col, x, y, size, f);
+    playerTile(c, playerImage(f), 18 + slot*6 + k, x, y, size, f);
     c.restore();
     return;
   }
@@ -100,9 +109,6 @@ export function drawAtlasWeapon(
   t: number,
   f?: any,
 ) {
-  c.save();
-  c.rotate(-0.4 + 0.18 * Math.sin(t * Math.PI * 2));
-  if (playerImage(f))
-    playerTile(c, playerImage(f), t < 0.5 ? 21 : 22, 0, 0, 212, f);
-  c.restore();
+  const img=playerImage(f);
+  if(img)playerTile(c,img,[0,12,13,14,15,0][Math.min(5,Math.floor(t*6))],0,0,158,f);
 }

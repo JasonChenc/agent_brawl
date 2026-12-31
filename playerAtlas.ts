@@ -1,7 +1,8 @@
 const images = new Map<string, HTMLImageElement>();
 const pending = new Map<string, Promise<void>>();
 export function playerImage(f: any) {
-  return images.get(f?.atlas);
+  const img=images.get(f?.atlas);
+  return img?.naturalWidth===3072 ? img : undefined;
 }
 export async function preloadAtlases(data: any) {
   const ids = new Set<string>();
@@ -32,7 +33,7 @@ export async function preloadAtlases(data: any) {
       const ready = img
         .decode()
         .then(() => {
-          if (img.naturalWidth === 2240 && img.naturalHeight === 2240)
+          if (img.naturalWidth===3072 && img.naturalHeight === img.naturalWidth)
             images.set(id, img);
         })
         .catch(() => {})
@@ -51,22 +52,8 @@ export function playerTile(
   size: number,
   f?: any,
 ) {
-  const a = f?.calibration?.find((v) => v.frame === index);
-  const source = a?.source ?? index;
-  const [left, top, w, h] = a?.crop ?? [0, 0, 320, 320];
-  const [dx, dy] = a?.offset ?? [0, 0];
-  const scale = ((size / 320) * (a?.scale ?? 100)) / 100;
-  c.drawImage(
-    img,
-    (source % 7) * 320 + left,
-    Math.floor(source / 7) * 320 + top,
-    w,
-    h,
-    x + (dx * size) / 320 - (w * scale) / 2,
-    y + (dy * size) / 320 - (h * scale) / 2,
-    w * scale,
-    h * scale,
-  );
+  const cell=img.naturalWidth/6;
+  c.drawImage(img,index%6*cell,Math.floor(index/6)*cell,cell,cell,x-size/2,y-size/2,size,size);
 }
 export const grips = [
   [0, 10, -115],
@@ -97,22 +84,38 @@ export function playerPose(
   f?: any,
 ) {
   if (part !== "weapon") playerTile(c, img, index, 78, 94, 98, f);
-  if (part === "body" || !grips[index]) return;
-  const a = f?.calibration?.find((v) => v.frame === index);
-  const [gx, gy, rotation] = grips[a?.source ?? index] ?? grips[index];
-  const [x, y] = a?.grip ?? [gx, gy];
-  const angle = a?.angle ?? rotation;
-  c.save();
-  c.translate(78 + x, 94 + y);
-  c.rotate((angle * Math.PI) / 180);
-  playerTile(
-    c,
-    img,
-    index >= 7 && index <= 11 ? 22 : 21,
-    8,
-    0,
-    (84 * (a?.weaponScale ?? 100)) / 100,
-    f,
-  );
-  c.restore();
 }
+
+export function shortWeapon(value?: string) {
+  const name = value?.trim().split(/[，,。；;、\n]/)[0].trim() ?? "";
+  return Array.from(name).length <= 10 ? name : Array.from(name).slice(0,9).join("")+"…";
+}
+
+// Measure the standing body once, excluding the weapon and transparent padding.
+const bounds = new WeakMap<HTMLCanvasElement, {top:number,height:number,axis:number}>();
+export function standingBounds(body: HTMLCanvasElement) {
+  const saved = bounds.get(body);
+  if (saved) return saved;
+  const n = body.width;
+  const pixels = body.getContext("2d")!.getImageData(0,0,n,n).data;
+  let top=n, bottom=0;
+  for(let y=0;y<n;y++){
+    let count=0;
+    for(let x=0;x<n;x++) if(pixels[(y*n+x)*4+3]>80) count++;
+    if(count>3){top=Math.min(y,top);bottom=y+1}
+  }
+  // Estimate stance from the lower legs, ignoring hair, weapons and padding.
+  let sum=0, count=0;
+  for(let y=Math.floor(bottom-(bottom-top)*.16);y<bottom;y++){
+    let left=n,right=-1;
+    for(let x=0;x<n;x++)if(pixels[(y*n+x)*4+3]>128){
+      left=Math.min(left,x);right=x;
+    }
+    if(right-left>n*.14){sum+=(left+right)/2;count++}
+  }
+  const axis=count?Math.max(-.1,Math.min(.1,sum/count/n-.5)):0;
+  const result = bottom>top ? {top:top/n,height:(bottom-top)/n,axis} : {top:0,height:1,axis:0};
+  bounds.set(body,result);
+  return result;
+}
+

@@ -1,3 +1,6 @@
+import {shortBlade} from "./calibration";
+import {playerTile,playerImage,shortWeapon, standingBounds} from "./playerAtlas";
+import {drawGear} from "./secretFx";
 import {AtlasStudio} from "./AtlasStudio";
 import {preloadAtlases,hasAtlas,atlasEffect} from "./atlasMotion";
 import {artReady} from "./sharedArt";
@@ -6,6 +9,7 @@ import {museBots,combatStats} from "./engine";
 import {muses,isMuse,museOf,wingProgress} from "./muses";
 import { secrets } from "./secrets";
 import SecretVault from "./SecretVault";
+import {TitlePicker} from "./HonorPlate";
 import {HonorPlate} from "./HonorPlate";
 import { ActionIcon } from "./ActionIcon";
 import { Showcase } from "./Showcase";
@@ -497,7 +501,7 @@ function CodexMuse({m}){
    </div>
  </div>
 }
-function PlayerAvatar({ f, tier = -1, pet = -1 }) {
+function PlayerAvatar({ f, tier = -1, pet = -1, secret = -1, lobby = false }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const petRef=useRef<HTMLCanvasElement>(null);
   effect(() => {
@@ -507,6 +511,16 @@ function PlayerAvatar({ f, tier = -1, pet = -1 }) {
       reduced = matchMedia("(prefers-reduced-motion: reduce)");
     const sheet=idlePartnerSheet(pet);
     const pc=petRef.current?.getContext("2d");
+    const custom = hasAtlas(f);
+    const stance=custom?standingBounds(sprite(f,0,"body")):null;
+    const bounds=lobby?stance:null;
+    const size = bounds ? Math.min(115, 78 / bounds.height) : 72;
+    const feet=bounds?99:stance?32+size*(stance.top+stance.height):99;
+    const align=stance?{x:size*stance.axis,feet:feet-66,height:size*stance.height}:undefined;
+    const density = custom || tier>=0 || secret>=0 ? 5 : 3;
+    const pad=lobby?48:0;
+    c.canvas.width=(128+2*pad)*density;
+    c.canvas.height=(112+pad)*density;
     let lastPose=-1;
     let id = 0, last = -1;
     function draw(now: number) {
@@ -516,15 +530,23 @@ function PlayerAvatar({ f, tier = -1, pet = -1 }) {
       if (tick === last) return;
       last = tick;
       const body = cycle(idleTick(now)), tip = tips.get(body)!;
-      c.setTransform(3, 0, 0, 3, 0, 0);
-      c.clearRect(0, 0, 128, 112);
+      c.setTransform(density, 0, 0, density, pad*density, pad*density);
+      c.clearRect(-pad,-pad,128+2*pad,112+pad);
       c.save();
+      if(secret>=0 || bounds){
+        c.translate(64, 99);
+        const scale=bounds ? .86 : .8;
+        c.scale(scale,scale);
+        drawGear(c,secret,tier,tick,body,false,{},align&&{x:align.x/scale,feet:(feet-99)/scale,height:align.height/scale});
+      }else{
       c.translate(64, 66);
       c.imageSmoothingEnabled = false;
-      if (tier >= 0) rankArt(c, tier, now / 1000, reduced.matches ? 1 : Math.min(1, Math.max(0, now-start)/600));
+      if (tier >= 0) rankArt(c, tier, now / 1000, reduced.matches ? 1 : Math.min(1, Math.max(0, now-start)/600),undefined,align);
+      }
       c.restore();
-      c.imageSmoothingEnabled = false;
-      c.drawImage(body, 28, 32,72,72);
+      c.imageSmoothingEnabled = custom;
+      c.imageSmoothingQuality = "high";
+      c.drawImage(body,64-size/2,bounds ? 99-size*(bounds.top+bounds.height) : 32,size,size);
       if(pc && pet>=0){
         const n=Math.floor(tick*.21)%16;
         if(!sheet || n!==lastPose){
@@ -550,29 +572,53 @@ function PlayerAvatar({ f, tier = -1, pet = -1 }) {
       cancelAnimationFrame(id);
       reduced.removeEventListener("change", restart);
     };
-  }, [f, tier, pet]);
+  }, [f, tier, pet, secret, lobby]);
   return (
     <div className="wingPortrait">
-      <canvas ref={ref} width={384} height={336} />
+      <canvas className={lobby?"lobbyActor":undefined} style={{imageRendering:hasAtlas(f)||tier>=0||secret>=0?"auto":"pixelated"}} ref={ref} width={384} height={336} />
       {pet>=0 && <canvas className="portraitPartner" ref={petRef} width={544} height={544} aria-hidden="true"/>}
     </div>
   );
 }
-function frameProps(days, glow) {
-  return { "data-frame": frameLevel(days) || undefined, "data-lit": glow || undefined };
+function frameProps(days, glow, selected=-1) {
+  return { "data-frame": (selected<0?frameLevel(days):selected) || undefined, "data-lit": glow || undefined };
+}
+function ResultPose({f,won}){
+  const src=React.useMemo(()=>{
+    const el=document.createElement("canvas");
+    el.width=el.height=384;
+    const c=el.getContext("2d")!;
+    c.imageSmoothingQuality="high";
+    playerTile(c,playerImage(f)!,won?16:17,192,192,384,f);
+    return el.toDataURL();
+  },[f,won]);
+  return <img width={90} height={90} style={{imageRendering:"auto"}} alt="" src={src}/>;
 }
 function Avatar({ f, size = 70, owner = null }) {
+  const custom=hasAtlas(f);
+  const src=React.useMemo(()=>{
+    if(!custom)return museOf(f)?.avatar??sprite(f).toDataURL();
+    const body=sprite(f,0,"body");
+    const {top,height}=standingBounds(body);
+    const side=body.width*height*.64;
+    const portrait=document.createElement("canvas");
+    portrait.width=portrait.height=256;
+    const c=portrait.getContext("2d")!;
+    c.imageSmoothingQuality="high";
+    c.drawImage(sprite(f), (body.width-side)/2,top*body.height-side*.045,side,side,0,0,256,256);
+    return portrait.toDataURL();
+  },[f,custom]);
   return (
     <img
-      {...frameProps(owner?.frameDays, owner?.glowDay === new Date().toISOString().slice(0, 10))}
+      {...frameProps(owner?.frameDays, owner?.glowDay === new Date().toISOString().slice(0, 10),owner?.frame)}
       width={size}
       height={size}
-      style={{ width: size, imageRendering: museOf(f) ? "auto" : "pixelated" }}
-      src={museOf(f)?.avatar??sprite(f).toDataURL()}
+      style={{ width: size, imageRendering: custom || museOf(f) ? "auto" : "pixelated" }}
+      src={src}
     />
   );
 }
-function weaponLabel(f){if(f.weaponName||f.atlas)return f.weaponName||tr("专属武器");return museOf(f)?.weapon??weapons[f.weapon]}
+function weaponLabel(f){if(f.weaponName||f.atlas)return shortWeapon(f.weaponName)||tr("专属武器");return museOf(f)?.weapon??weapons[f.weapon]}
 function fighterName(f, id?: string) {
   const muse=museOf(f);
   if(muse)return tr(muse.name);
@@ -636,6 +682,12 @@ function Collection({play,f,scene,save,go,initial,preview,saveSecret}) {
   const a=items.find(x=>x.name===key)??items[0];
   const owned=f.mine && a.owned;
   const field=["outfit","pet","honor"][a.group];
+  const pins:string[]=f.pins??[];
+  const medal=a.group===3?badges[a.i].id:null;
+  async function pin(next:string[]){
+    wait(true);
+    try{await save("honors",next)}finally{wait(false)}
+  }
   const equipped=owned && field && f[field]===a.i;
   const colors=["#d2cbdc","#83dfff","#d1a0ff","#ffd575","#ff9db9"];
   return <div className="vault">
@@ -661,7 +713,11 @@ function Collection({play,f,scene,save,go,initial,preview,saveSecret}) {
           </button>)}
         </div>}
         <button onClick={()=>preview(a,tab)}><Play/>{tr("特效预览")}</button>
-        {owned && field ? <button className="yellow" disabled={busy} onClick={async()=>{
+        {owned && medal ? pins.includes(medal) ?
+          <button disabled={busy} onClick={()=>pin(pins.filter(k=>k!==medal))}>{tr("卸下")}</button> :
+          pins.length<3 ? <button className="yellow" disabled={busy} onClick={()=>pin([...pins,medal])}>{tr("立即佩戴")} · {pins.length}/3</button> :
+          <div className="pinSwap"><span>{tr("替换徽章")}</span>{pins.map(k=><button key={k} disabled={busy} onClick={()=>pin(pins.map(old=>old===k?medal:old))}><Medal id={k}/></button>)}</div>
+        : owned && field ? <button className="yellow" disabled={busy} onClick={async()=>{
           wait(true);try{await save(field,equipped?-1:a.i)}finally{wait(false)}
         }}>{tr(a.group===0?(equipped?"卸下外观":"佩戴外观"):equipped?"卸下":"立即佩戴")}</button>:
         (a.group===0&&a.i===8||a.group===1&&a.i>=basePets.length)&&f.mine?null:<button onClick={()=>go(a)}>{tr(!f.mine?"创建我的战士":a.group===3||a.group===1?"荣耀殿堂":"前往排位")}</button>}
@@ -949,7 +1005,7 @@ function Stage({ suspended, m, open, play, finish, next }) {
         <div className="finish" role="status" data-victory={m.localRun ? m.winner === 0 : m.winner >= 0} data-loss={!!m.localRun && m.winner===1}>
           <div className="resultDuel" aria-hidden="true">
             {m.input.map((f,i) => <div key={i} data-won={m.winner === i}>
-              {museOf(f)&&m.winner>=0 ? <img width={90} alt="" src={`/muses/${museOf(f)!.index}-${m.winner===i?"win":"loss"}.png?v=41`}/> : <Avatar f={f} size={90} />}
+              {museOf(f)&&m.winner>=0 ? <img width={90} alt="" src={`/muses/${museOf(f)!.index}-${m.winner===i?"win":"loss"}.png?v=41`}/> : hasAtlas(f)&&m.winner>=0?<ResultPose f={f} won={m.winner===i}/>:<Avatar f={f} size={90} />}
               <b>{m.frames[t][i][2]} HP</b>
             </div>)}
           </div>
@@ -1254,6 +1310,7 @@ function SkillTree({ spec,setSpec,f, base, selected, setSelected, original, chan
 }
 import { DraftComparison } from "./DraftComparison";
 function Review({ d, refresh, copy, original }) {
+  const preview={...d.config,basicMode:d.config.basicMode||(shortBlade(d.config.weaponName)?"close":"cast")};
   const [generating,lockAtlas]=state(false)
   const [strategy, changeStrategy] = state(() => {
     try {
@@ -1288,10 +1345,10 @@ function Review({ d, refresh, copy, original }) {
   });
   const f = d.tree
       ? {
-          ...d.config,
+          ...preview,
           skills: d.config.skills.map((s, i) => ({ ...s, delivery: moves[i] })),
         }
-      : d.config,
+      : preview,
     c = d.tree ? baseStats(f) : compile(f);
   effect(() => {
     if (d.tree) sessionStorage.setItem("moves." + d.id, JSON.stringify(moves));
@@ -1435,7 +1492,7 @@ function Review({ d, refresh, copy, original }) {
       body: (
         <div>
           <Look f={f} original={original} />
-          {f.atlas?<p>{weaponLabel(f)} · {tr("21 个角色动作帧 · 三组技能动画")}</p>:<p>
+          {f.atlas?<p>{weaponLabel(f)} · {tr("人物动作与普攻 · 三组技能动画")}</p>:<p>
             {tr(
               [
                 f.art
@@ -1462,6 +1519,7 @@ function Review({ d, refresh, copy, original }) {
     try {
       await api("drafts/" + d.id + "/decide", {
         approve,
+        ...(approve&&!d.optimization&&d.config.atlas?{previewAtlas:d.config.atlas}:{}),
         ...(approve && d.tree ? strategy : {}),
         deliveries: approve && d.tree ? moves : undefined,
         spec:approve&&d.tree?spec:undefined,
@@ -1497,15 +1555,16 @@ function Review({ d, refresh, copy, original }) {
         </div>
       )}
       <p>{f.bio}</p>
-      {!d.optimization&&<AtlasStudio download={downloadOriginal} key={d.id} d={d} api={api} refresh={refresh} lock={lockAtlas}/>}
+      {!d.optimization&&<AtlasStudio preview={preview} original={original} download={downloadOriginal} key={d.id} d={d} api={api} refresh={refresh} lock={lockAtlas}/>}
+      {!d.optimization && <p>{tr("普攻")} · {tr(basicMode(preview).name)} · {tr("射程")} {basicMode(preview).reach}</p>}
       <p>
         {tr(
           d.tree
             ? "Agent 已设计基础招式。为三个技能分别选择强化，再确认发布。"
-            : "满意后直接确认发布。",
+            : d.redraw ? "确认后替换当前角色的整套素材，不占用新角色格。放弃草稿会保留原版。" : "满意后直接确认发布。",
         )}
       </p>
-      {groups.map((g) => (
+      {groups.filter(g=>g.key!=="appearance"||d.optimization).map((g) => (
         <div className="reviewGroup" key={g.key}>
           <h3 className="font-bold">{tr(g.title)}</h3>
           {g.body}
@@ -1528,11 +1587,11 @@ function Review({ d, refresh, copy, original }) {
           </button>
         )}
         <button
-          disabled={generating || busy || !!(d.tree && remaining)}
+          disabled={generating || busy || (d.redraw && !d.artReceipt) || !!(d.tree && remaining)}
           className="yellow"
           onClick={() => decide(true)}
         >
-          {tr("确认发布")}
+          {tr(d.redraw?"确认替换素材":"确认发布")}
         </button>
       </div>
       <button disabled={generating || busy} onClick={() => decide(false)}>
@@ -1779,7 +1838,7 @@ function Detail({ lab, initialTab = "概览", f, item, refresh, edit, sync, wing
               : "ARENA  /  预设战士",
           )}
         </small>
-        <div className="effigy" {...frameProps(career?.stats?.days, career?.daily?.done)}>
+        <div className="effigy" {...frameProps(career?.stats?.days, career?.daily?.done,career?.frame)}>
           {hasAtlas(f) || item?.outfit >= 0 || item?.pet >= 0 ? (
             <WingedAvatar f={f} tier={item?.outfit??-1} pet={item?.pet??-1} />
           ) : (
@@ -1802,15 +1861,7 @@ function Detail({ lab, initialTab = "概览", f, item, refresh, edit, sync, wing
         </div>
         {career && (
           <div className="regalia">
-            {item.mine ? <label className="titlePicker">
-              {honors[career.title] ? <HonorPlate id={career.title}/> : tr("称号")}
-              <select aria-label={tr("称号")} disabled={savingTitle || !career.titles?.length}
-                value={career.title ?? -1} onChange={e=>wearTitle(Number(e.target.value))}>
-                <option value={-1}>{tr(career.titles?.length ? "不佩戴称号" : "称号未解锁")}</option>
-                {career.titles?.map(id=><option key={id} value={id}>{tr(honors[id])}</option>)}
-              </select>
-              {titleError && <span role="alert">{titleError}</span>}
-            </label> : <HonorPlate id={career.title}/>}
+            {item.mine ? <TitlePicker career={career} saving={savingTitle} error={titleError} wear={wearTitle}/> : <HonorPlate id={career.title}/>}
             {tr(career.rank)} · {tr(career.style || "初登擂台")}
             <div>
               {career.pins.map((id) => (
@@ -2407,16 +2458,7 @@ function Report({ lab, m, copy, retry, mine, review, seek }) {
   );
 }
 function AgentSetup() {
-  const [tint,setTint]=state("");
-  const label=language==="en"?"Weapon color":language==="zh-TW"?"武器顏色":"武器颜色";
   return (<>
-    <div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap",marginBottom:12}}>
-      <label style={{display:"flex",gap:8,alignItems:"center"}}>{label}
-        <input type="color" value={tint||"#62dcff"} onChange={e=>setTint(e.target.value)}/>
-      </label>
-      <small>{tint || (language==="en"?"Auto":"自动搭配")}</small>
-      {tint&&<button type="button" onClick={()=>setTint("")}>{language==="en"?"Reset":"重置"}</button>}
-    </div>
     <AgentLaunch
       label={tr("一键创建角色")}
       copyLabel={<><Copy />{tr("仅复制提示词")}</>}
@@ -2425,8 +2467,7 @@ function AgentSetup() {
         const { code } = await api("codes", {});
         return tr("请按 ") + location.origin +
           tr("/skill.md 接入 Agent Brawl，绑定码 ") + code +
-          tr("。逐题等我回复，选项消失时用文字重发当前题。") + (language==="en"?" Describe visuals only.":language==="zh-TW"?"外觀只交文字。":"外观只交文字。") +
-          (tint ? (language==="en" ? " Set the weapon color only. " : " 指定武器主色，生成图集时沿用此色。") + 'weaponTint="' + tint + '"' : "");
+          tr("。逐题等我回复，选项消失时用文字重发当前题。") + (language==="en"?" Describe visuals only.":language==="zh-TW"?"外觀只交文字。":"外观只交文字。");
       }}
     />
   </>);
@@ -2779,7 +2820,7 @@ function App() {
                 : x.config.bio,
             )}
           </p>
-          {honors[x.honor] && <small className="honorName"><HonorPlate id={x.honor}/></small>}
+          <small className="honorName">{honors[x.honor] && <HonorPlate id={x.honor}/>}</small>
           {x.pins?.map((id) => (
             <Medal id={id} key={id} />
           ))}
@@ -2789,7 +2830,7 @@ function App() {
           {studio && (draft ?
             <button onClick={()=>document.getElementById("review-"+draft.id)?.focus()}>{tr("查看草稿")}</button> :
             <>
-              <button aria-expanded={editingArt===x.id} onClick={()=>editArt(editingArt===x.id?"":x.id)}>{tr("修改外观")}</button>
+              <button aria-expanded={editingArt===x.id} onClick={()=>editArt(editingArt===x.id?"":x.id)}>{tr("重新绘制")}</button>
               <button onClick={()=>lab(x)}>{tr("优化战士")}</button>
             </>)}
           {studio && (
@@ -2862,7 +2903,7 @@ function App() {
           )}
         </div>
         {studio && !draft && editingArt===x.id && <div className="studioLook">
-          <button onClick={async()=>{await api("fighters/"+x.id+"/illustrate",{});editArt("");await refresh()}}>{tr("打开角色画室 · 创建修改草稿")}</button>
+          <button onClick={async()=>{await api("fighters/"+x.id+"/illustrate",{});editArt("");await refresh()}}>{tr("打开角色画室 · 创建重绘草稿")}</button>
         </div>}
       </article>
     );
@@ -2964,6 +3005,7 @@ function App() {
                         <div className="contender" key={choices[i].id + ":" + i}>
                           <WingedAvatar
                             f={config}
+                            lobby secret={choices[i].secret ?? -1}
                             pet={choices[i].pet ?? -1}
                             tier={choices[i].outfit ?? -1}
                           />
@@ -2977,7 +3019,7 @@ function App() {
                     {active.mine ? (
                       <>
                         <h1>{fighterName(active.config, active.id)}</h1>
-                        {!museOf(active.config) && !hasAtlas(active.config) && <small>{tr("旧版角色使用通用命中效果。可在工作室生成专属特效。")}</small>}
+                        {!museOf(active.config) && !hasAtlas(active.config) && <small>{tr("旧版角色请前往 Agent 工作室 → 重新绘制，重新制作角色。")}</small>}
                         <p className="fighterStats"><Trophy /> {tr(active.rank)} {active.elo} <i />{tr(schemeName(active.v))}</p>
                       </>
                     ) : (
@@ -3389,7 +3431,7 @@ function App() {
             {dialog.vault && <Collection play={play} saveSecret={saveSecret} preview={(a,tab)=>open({showcase:a,vaultId:dialog.vaultId,previous:{...dialog,initial:{tab,name:a.name}}})} f={vaultOwner} scene={scene} initial={dialog.initial}
               save={async(field,id)=>{
                 if(field==="outfit") return equip(vaultOwner,id);
-                await api("fighters/"+vaultOwner.id+"/"+field,{[field]:id});await refresh();
+                await api("fighters/"+vaultOwner.id+"/"+field,field==="honors"?{pins:id}:{[field]:id});await refresh();
               }}
               go={a=>{
                 if(!vaultOwner.mine){open(null);go(3)}

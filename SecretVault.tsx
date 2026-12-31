@@ -371,6 +371,7 @@ function Vault({ embedded, scene, fighter, reveal, ack, equip }: Props) {
                 <button
                   type="button"
                   disabled={busy}
+                  className="sv-equip" aria-pressed={worn}
                   onClick={() => run(() => equip(worn ? -1 : id))}
                 >
                   {worn

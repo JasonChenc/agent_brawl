@@ -372,3 +372,11 @@ main .loadout .quickActions:has(.friendLink):has(.dayLink)>button {grid-column:a
   .crew .crewGroup .lineup button {gap:4px;padding:7px 2px}
   .crew .crewGroup .lineup small {font-size:11px}
 }
+
+.wingPortrait canvas.lobbyActor{width:248.5%!important;left:-74.25%;pointer-events:none}
+.daySteps>button,.daySteps .frameModes button{display:grid;justify-items:center;gap:6px;font-size:12px;padding:6px 2px;margin:0;color:#dddaf4;background:#15172b;border:1px solid transparent;box-shadow:none}
+.daySteps .frameModes{grid-column:1/-1;display:flex;justify-content:center;gap:8px}
+.daySteps .frameModes button{padding:5px 12px}
+.daySteps button[aria-pressed=true]{border-color:#ffcf65;color:#ffdf84;background:#3b3140}
+.vaultPanel .pinSwap{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px}
+.vaultPanel .pinSwap button{margin:0;padding:4px 7px;font-size:12px}

@@ -4,7 +4,7 @@ const cache=new Map<string,HTMLCanvasElement>();
 export function atlas(m:MuseDefinition){
  let image=sources.get(m.index);
  if(!image){
-  image=new Image();image.src="/muses/"+m.index+"-atlas.png"+"?v=grid41";
+  image=new Image();image.src="/muses/"+m.index+"-atlas.png"+(m.index===0?"?v=whale42":"?v=grid41");
   sources.set(m.index,image);
  }
  return image;
@@ -37,7 +37,7 @@ export function museFrame(f:any,mode=0,tick=0,part="full"){
  return el;
 }
 // The last atlas row contains 4 weapon poses, 4 attacks, passive and impact.
-function stamp(c:CanvasRenderingContext2D,m:MuseDefinition,j:number,x:number,y:number,w:number,h=w,angle=0){
+export function stamp(c:CanvasRenderingContext2D,m:MuseDefinition,j:number,x:number,y:number,w:number,h=w,angle=0){
  const img=atlas(m);
  if(!img.naturalWidth)return;
  c.save();c.translate(x,y);c.rotate(angle);

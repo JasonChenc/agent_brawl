@@ -510,9 +510,9 @@ try {
   const card = a.p.locator(".dossier");
   await a.p.evaluate(() => document.fonts.ready.then(() => true));
   await a.p.getByText(/战术已发布/).waitFor({ state: "hidden" });
-  const picker = card.locator(".titlePicker select");
-  const titleId = await picker.locator("option").nth(1).getAttribute("value");
-  await picker.selectOption(titleId!);
+  const picker = card.locator(".titleTrigger");
+  await picker.click();
+  await card.locator(".titleOptions button").nth(1).click();
   await card.locator(".titlePicker .honorPlate").waitFor();
   await card.locator(".sheetTabs").getByText("技能",{exact:true}).click();
   for(const how of ["cross","escape","outside","footer"]){
@@ -524,7 +524,8 @@ try {
     else await a.p.locator(".pbLab").getByText("关闭",{exact:true}).click();
     assert.equal(await card.locator(".sheetTabs [aria-pressed=true]").innerText(),"技能");
   }
-  await picker.selectOption("-1");
+  await picker.click();
+  await card.locator('.titleOptions button[data-title="-1"]').click();
   await card.locator(".titlePicker .honorPlate").waitFor({state:"hidden"});
   await card.locator(".sheetTabs").getByText("概览",{exact:true}).click();
   const fits = () =>
@@ -607,9 +608,9 @@ try {
   await a.p.getByText("佩戴外观",{exact:true}).waitFor();
   await a.p.getByLabel("关闭",{exact:true}).click();
   await a.p.getByText("Agent 工作室",{exact:true}).click();
-  await a.p.getByText("修改外观",{exact:true}).click();
+  await a.p.getByText("重新绘制",{exact:true}).click();
   assert.equal(await a.p.locator(".studioLook .revision").count(),0)
-  await a.p.getByText("打开角色画室 · 创建修改草稿").click()
+  await a.p.getByText("打开角色画室 · 创建重绘草稿").click()
   await a.p.locator(".review").waitFor()
   assert.equal(await a.p.locator(".review .revision").count(),0)
   await a.p.getByText("放弃草稿",{exact:true}).click()
