@@ -15,7 +15,7 @@ import { arenas, replayObstacles, intercept } from "./maps";
 import { battleAudio, silence } from "./sound";
 import { bodyMoves, shapes, areas, flying } from "./attacks";
 import {moonGrove} from "./moonGrove";
-import { basicMode, skillColor, colors, sides, bounds } from "./engine";
+import { combatStats, basicMode, skillColor, colors, sides, bounds } from "./engine";
 import { sheet, sprite, aura, tips, fighterCycle } from "./pixel";
 export { sprite };
 import { battlePet, partnerLayer, petHighlights } from "./battlePet";
@@ -24,6 +24,11 @@ import { ground } from "./grounds";
 export function battlePainter(m: any, control: any, onTick: any, layered = false, legacy = false, density = 1) {
   const koStyle=knockoutIndex(m.seed);
   warmCombat();
+  // Include legacy agile pursuit, wind, lateral steering and coordinate rounding.
+  const strides=m.input.map(f=>Math.max(34,combatStats(f).speed*.16*(m.signal==="wind"?1.2:1)*Math.SQRT2+2));
+  const interruptions=m.input.map((_,i)=>new Set(m.events.filter(e=>
+    e.i===i ? e.type==="cast" || e.type==="dodge" : e.type==="hit" || e.type==="stun" || e.type==="stagger"
+  ).map(e=>e.t)));
   const atlasSides=m.input.map(hasAtlas);
   const stances=m.input.map((f,i)=>{
     if(!atlasSides[i])return;
@@ -457,11 +462,11 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
     frame.forEach(([px, py, hp], i) => {
 
 
-      const movingFrame =
-        m.frames[Math.min(m.frames.length - 1, t + 3 - (t % 3))][i];
-      const smooth =
-        Math.hypot(movingFrame[0] - px, movingFrame[1] - py) < 34 &&
-        movingFrame[2] === hp;
+      const landing=Math.min(m.frames.length - 1, t + 3 - (t % 3));
+      const movingFrame=m.frames[landing][i];
+      const step=Math.hypot(movingFrame[0]-px,movingFrame[1]-py);
+      const walk=step<34 || (step<=strides[i] && !interruptions[i].has(landing));
+      const smooth=walk && movingFrame[2]===hp;
       const jumpNext=!smooth && Math.hypot(next[i][0]-px,next[i][1]-py)>55;
       const mix = smooth ? (time % 3) / 3 : jumpNext ? 0 : time - t;
       const target = smooth ? movingFrame : next[i];
@@ -472,7 +477,7 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
           (e.type==="dodge" && time-e.t<6)
         : (e.type==="hit" && time-e.t<5) ||
           ((e.type==="stun"||e.type==="stagger") && time<e.until));
-      const moving=!locked && Math.hypot(dxStep,dyStep)>=1 && Math.hypot(dxStep,dyStep)<34;
+      const moving=!locked && Math.hypot(dxStep,dyStep)>=1 && (smooth || Math.hypot(dxStep,dyStep)<34);
       const foot = {
         x: px + (target[0] - px) * mix,
         y: py + (target[1] - py) * mix,

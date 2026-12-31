@@ -1065,9 +1065,11 @@ export function simulate(
             break;
           }
           if (a === "chase" || a === "retreat") {
+            // Ease into agile pursuit only after closing the opening gap.
+            const pursuit = style==="agile" ? .115 + .045 * Math.max(0, Math.min(1, (850 - r) / 200)) : .115;
             const v =
               p.speed *
-              (a==="chase" && p.contactBasic && !canStrike ? (style==="agile" ? .16 : .115) : p.muse>=0 && a==="chase" ? .106 : .1) *
+              (a==="chase" && p.contactBasic && !canStrike ? pursuit : p.muse>=0 && a==="chase" ? .106 : .1) *
               (p.slow > t ? 0.75 : 1) *
               (a === "chase" ? 1 : -1);
             const approach =

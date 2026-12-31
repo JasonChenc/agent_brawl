@@ -13,6 +13,8 @@
   "多重投射": "Multishot",
   "技能辅助": "Skill supports",
   "。逐题等回复，未指定的招式按武器补齐。": ". Ask one at a time. Use the weapon for unspecified moves.",
+  "v2.3.10 · 追击与步态 · 2027-01-01": "v2.3.10 · Pursuit and movement · 2027-01-01",
+  "敏捷近战远距离起步减速，接近对手时逐渐加速。修复高速移动时角色站立滑行的问题。": "Agile melee fighters now start slower at long range and accelerate as they close in. Fixed fighters sliding in an idle pose at high speed.",
   "v2.3.9 · 技能摘要 · 2027-01-01": "v2.3.9 · Skill summaries · 2027-01-01",
   "角色概览和技能页同步显示基础玩法、已选进化及附加效果，修复中毒和灼烧等名称缺失。": "Overview and Skills now show the base attack, selected evolution and added effect. Fixed missing labels including Poison and Burn.",
   "v2.3.8 · 技能判定与伤害数字 · 2027-01-01": "v2.3.8 · Skill range and damage numbers · 2027-01-01",

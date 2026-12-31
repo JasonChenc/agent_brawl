@@ -28,3 +28,11 @@ for(const mode of ["close","reach"]){
   }
   assert(casts>0&&hits>0);
 }
+
+// Agile melee used to open with a full sprint even across the entire arena.
+for(const signal of [undefined,"wind"]){
+  const match=simulate([presets[5],presets[0]],3015792378,true,signal,7);
+  const [x,y]=match.frames[0][0], [nx,ny]=match.frames[3][0];
+  const stride=Math.hypot(nx-x,ny-y);
+  assert(stride>0 && stride<=244*.115*(signal?1.2:1)+2);
+}
