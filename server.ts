@@ -1,3 +1,4 @@
+import {slotForms,validForms,originalForms} from "./engine";
 import {shortBlade} from "./calibration";
 import {muses,isMuse,wingProgress} from "./muses";
 import {museBots,museConfigs} from "./engine";
@@ -733,7 +734,7 @@ get("catalog", () => {
     ...rest,
     effect: Object.fromEntries(Object.keys(effects).map((k) => [k, costs[k]])),
     extraEffects: { root: extraEffects.root },
-    delivery: baseDelivery,
+    delivery: baseDelivery, slotForms,
     presets: presets.map(basicConfig),
   };
 });
@@ -1144,7 +1145,7 @@ post("optimization/context", { code: field }, (args) => {
     config: { ...base, rules: readableRules(rules) },
     options: {
       specs,
-      deliveries: Object.keys(baseDelivery),
+      deliveries: Object.keys(baseDelivery), slotForms,
       branches: Object.fromEntries(Object.entries(effects).map(([k,v])=>[k,v[0]])),
       conditions: schema.properties.rules.items.properties.when.enum,
     },
@@ -1164,11 +1165,24 @@ function repoint(config, points) {
   return { ...config, points };
 }
 const buildFields = {
+  fxFlip:schema.properties.fxFlip,fxAuto:schema.properties.fxAuto,
   spec: schema.properties.spec,
   branches: {type:"array",minItems:3,maxItems:3,items:{enum:Object.keys(effects)}},
   deliveries: {type:"array",minItems:3,maxItems:3,items:{enum:Object.keys(baseDelivery)}},
 };
+function visualSettings(config,patch){
+  const out={...config};
+  if(config.atlas){
+    out.atlasForms=originalForms(config);
+    for(const k of ["fxFlip","fxAuto"])if(patch[k]!==undefined){
+      check(Number.isInteger(patch[k])&&patch[k]>=0&&patch[k]<=7,"无效技能树",400);
+      out[k]=patch[k];
+    }
+  }
+  return out;
+}
 function applyTree(config, patch) {
+  config=visualSettings(config,patch);
   if (patch.spec !== undefined) {
     check(Number.isInteger(patch.spec) && specs[patch.spec], "无效专精",400);
     config = {...config,spec:patch.spec};
@@ -1180,6 +1194,7 @@ function applyTree(config, patch) {
     check(Array.isArray(values) && values.length===3 &&
       values.every(k=>typeof k==="string" && Object.hasOwn(options,k)), "无效技能树",400);
   }
+  check(validForms(forms,config.skills),"技能与槽位不匹配",400);
   const updated = develop({...config,skills:config.skills.map((skill,i)=>({...skill,delivery:forms[i]}))},branches);
   return {...config,skills:config.skills.map((skill,i)=>
     skill.delivery===forms[i] && skill.effect===branches[i] ? skill : updated.skills[i])};
@@ -1338,8 +1353,9 @@ post(
     return basicConfig(config);
   },
 );
-function checkNew(b: any) {
+function checkNew(b: any,old:any[] = []) {
   check(validNew(b), JSON.stringify(validNew.errors), 400);
+  check(validForms(b.skills.map(s=>s.delivery),old),"技能与槽位不匹配",400);
   validate(develop(b));
   return baseStats(b);
 }
@@ -1359,6 +1375,7 @@ post(
   "drafts/:id/decide",
   {
     approve: { type: "boolean" },
+    fxFlip:schema.properties.fxFlip,fxAuto:schema.properties.fxAuto,
     basicMode:schema.properties.basicMode,
 
     previewAtlas:schema.properties.atlas,
@@ -1398,6 +1415,8 @@ post(
       check(config.atlas && a.draft.artReceipt?.atlas===config.atlas && a.draft.artReceipt.target==="all","请先生成完整图集",409);
       const current=fighter.versions.at(-1);
       current.atlas=config.atlas;
+      current.atlasForms=config.atlasForms??current.skills.map(s=>s.delivery);
+      current.fxFlip=0;current.fxAuto=0;
       current.atlasProjectile=config.atlasProjectile;
       if(config.atlasDash !== undefined) current.atlasDash=config.atlasDash;
       else delete current.atlasDash;
@@ -1422,7 +1441,9 @@ post(
         check(typeof key==="string" && Object.hasOwn(effects,key),
           ["请重新选择技能 1 的强化","请重新选择技能 2 的强化","请重新选择技能 3 的强化"][i],400);
       });
+      config=visualSettings(config,b);
       if (b.deliveries !== undefined) {
+        check(validForms(b.deliveries,config.skills),"技能与槽位不匹配",400);
         check(
           Array.isArray(b.deliveries) &&
             b.deliveries.length === 3 &&
@@ -1485,7 +1506,7 @@ post(
 );
 function stage(agent, config, fid) {
   const tree = !!config && config.skills?.[0]?.effect === undefined;
-  const stats = tree ? checkNew(config) : validate(config);
+  const stats = tree ? checkNew(config,fid?config.skills:[]) : validate(config);
   agent.draft = { config, fid, id: randomUUID(), tree };
   return { pending: true, tree, id: fid, stats };
 }
@@ -1561,7 +1582,7 @@ post("fighters", schema, ({ s, agent, b }) => {
     "已有角色，请提交新版本",
     409,
   );
-  check(!b.atlas&&!b.calibration&&b.atlasProjectile===undefined&&b.atlasDash===undefined);
+  check(!b.atlasForms&&!b.fxFlip&&!b.fxAuto&&!b.atlas&&!b.calibration&&b.atlasProjectile===undefined&&b.atlasDash===undefined);
   if(!b.basicMode && shortBlade([b.weaponName,b.appearance].join(" ")))b.basicMode="close";
   checkNew(b);
   return stage(agent, b, randomUUID());
@@ -1581,13 +1602,18 @@ for (const rollback of [false, true])
           b.atlas=old.atlas;
           if(old.basicMode)b.basicMode=old.basicMode;
         }
+        for(const k of ["atlasForms","fxFlip","fxAuto"]){
+          delete b[k];
+          if(old[k]!==undefined)b[k]=old[k];
+        }
+        if(old.atlas)b.atlasForms=originalForms(old);
         delete b.atlasDash
         if(old.atlasDash!==undefined)b.atlasDash=old.atlasDash
         delete b.atlasProjectile
         if(old.atlasProjectile!==undefined)b.atlasProjectile=old.atlasProjectile
         delete b.calibration
         if(old.calibration)b.calibration=old.calibration
-        checkNew(b);
+        checkNew(b,old.skills);
       }
       const config = rollback ? f.versions[b.v - 1] : b;
       return stage(s.agents.find((a) => a.id === f.agent) ?? f, config, id);

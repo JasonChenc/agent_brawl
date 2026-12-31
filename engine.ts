@@ -37,6 +37,19 @@ export const baseDelivery = {
   ...Object.fromEntries(Object.entries(attacks).map(([key,v])=>[key,v.cost])),
   mine: 6, link: 8, counter: 7, swap: 9,
 };
+export const slotForms = [
+  ["bolt","dash","thrust","combo","blast","fan","pulse","burst"],
+  ["dash","beam","fan","pulse","blast","spin","homing","returner","mine","counter","link"],
+  ["dash","beam","fan","pulse","blast","sweep","wall","cross","rain","field","ring","swap"],
+];
+// Sheets created before per-row metadata supported only these six forms.
+export function originalForms(f:any){
+  return f.atlasForms??f.skills.map((s,i)=>f.atlasDash & (1<<i)?"dash":
+    ["bolt","dash","blast","fan","beam","pulse"].includes(s.delivery)?s.delivery:"bolt");
+}
+export function validForms(forms:string[],old:any[]=[]){
+  return Array.isArray(forms)&&forms.length===3&&forms.every((k,i)=>slotForms[i].includes(k)||k===old[i]?.delivery);
+}
 // A basic attack describes how the player fights. Weapon IDs select art only.
 export const basicModes = {
   close: {name:"贴身打击", reach:110, contact:true},
@@ -242,6 +255,9 @@ export const schema = obj(
     calibration:arr(obj({frame:num(48)},{source:num(48),crop:arr(num(320),4),offset:arr(num(120,-120),2),scale:num(160,50),grip:arr(num(60,-60),2),angle:num(360,-360),weaponScale:num(180,40)}),49,1),
     atlasProjectile:{type:"boolean"},
     atlasDash:num(7),
+    atlasForms:arr({enum:Object.keys(baseDelivery)},3),
+    fxFlip:num(7),
+    fxAuto:num(7),
     atlas:{type:"string",pattern:"^[a-f0-9-]{36}$"},
     weaponTitle:{type:"string",maxLength:10},
     weaponName:{type:"string",maxLength:80},

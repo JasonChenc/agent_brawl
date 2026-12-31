@@ -1,4 +1,4 @@
-import {baseDelivery} from "./engine";
+import {baseDelivery,validForms} from "./engine";
 import {access} from "./atlasAccess";
 import { originals } from "./atlasOriginals";
 import { randomUUID } from "node:crypto";
@@ -123,6 +123,7 @@ export function atlasService({
         Object.assign(a, { job, start: Date.now(), failed: null, task: null });
         delete d.artGrant;
         delete d.artFailure;
+        if(d.tree && b.deliveries)check(validForms(b.deliveries,d.config.skills),"技能与槽位不匹配",400);
         const skills = d.tree && b.deliveries
           ? d.config.skills.map((skill,i)=>({...skill,delivery:b.deliveries[i]}))
           : d.config.skills;
@@ -176,13 +177,15 @@ export function atlasService({
           if (success && d) {
             a.used++;
             {
-              const {atlas,appearance,weaponName,weaponTitle,basicMode,atlasProjectile,atlasDash}=d.config;
-              d.artReceipt={atlas:job,target,previous:JSON.parse(JSON.stringify({atlas,appearance,weaponName,weaponTitle,basicMode,atlasProjectile,atlasDash}))};
+              const {atlas,appearance,weaponName,weaponTitle,basicMode,atlasProjectile,atlasDash,atlasForms,fxFlip,fxAuto}=d.config;
+              d.artReceipt={atlas:job,target,previous:JSON.parse(JSON.stringify({atlas,appearance,weaponName,weaponTitle,basicMode,atlasProjectile,atlasDash,atlasForms,fxFlip,fxAuto}))};
               if(target!=="skills"){
                 d.config.basicMode=config.basicMode;
                 d.config.atlasProjectile=["shot","cast"].includes(config.basicMode);
               }
               if (target !== "body") {
+                d.config.atlasForms=config.skills.map(s=>s.delivery);
+                d.config.fxFlip=0;d.config.fxAuto=0;
                 d.config.atlasDash = config.skills.reduce((mask,s,i) =>
                   s.delivery === "dash" ? mask | (1 << i) : mask, 0);
               }

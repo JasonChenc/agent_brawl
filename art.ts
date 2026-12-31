@@ -1,5 +1,5 @@
 import {standingBounds} from "./playerAtlas";
-import {hasAtlas,atlasPose,atlasEffect,drawSkill,dashTravel} from "./atlasMotion";
+import {hasAtlas,atlasPose,atlasEffect,drawSkill,dashTravel,effectSize,useSkillFx} from "./atlasMotion";
 import {knockoutIndex,paintKnockout} from "./knockout";
 import {feedback,warmCombat} from "./combatFeedback";
 
@@ -827,8 +827,8 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
 
       const caster=museOf(m.input[e.i]);
       // A layered actor supplies its own cast and hit art. Keep gameplay markers and damage labels.
-      const ownFx=atlasSides[e.i];
-      if(atlasSides[e.i] && e.type==="cast"){
+      const ownFx=atlasSides[e.i] || (!caster && e.j<3);
+      if(ownFx && e.type==="cast"){
         const phase=Math.max(0,a/Math.max(1,e.end-e.t))
         if(e.j===3){
           if(phase>.3&&phase<=1){
@@ -843,6 +843,24 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
         if(!e.segments && !["mine","counter","link","swap"].includes(e.kind)){
           const u=e.kind==="blast" ? (phase-.55)/.9 : phase;
           const reach=["beam","fan","pulse"].includes(e.kind)?e.reach:undefined;
+          if(reach && phase<1 && (e.kind==="fan" || e.kind==="pulse")){
+            c.save();
+            c.translate(e.fromX,Y(e.fromY));
+            c.scale(1,.72);
+            c.strokeStyle=col;
+            c.globalAlpha*=.48;
+            c.lineWidth=2;
+            c.beginPath();
+            if(e.kind==="fan"){
+              c.rotate(Math.atan2(e.y-e.fromY,x-e.fromX));
+              const half=Math.atan(.48);
+              c.moveTo(0,0);
+              c.arc(0,0,reach,-half,half);
+              c.closePath();
+            }else c.arc(0,0,reach,0,Math.PI*2);
+            c.stroke();
+            c.restore();
+          }
           drawSkill(c,m.input[e.i],e.j,u,e.fromX,Y(e.fromY)-38,x,y-38,
             e.kind==="blast"?190:e.j===2?144:102,reach);
           continue;
@@ -856,6 +874,10 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
         if(a>=(e.flight?1:5))continue;
         const u=e.flight?(time%6)/6:a/5;
         for(const z of e.zones){
+          if(e.kind==="cross" && hasAtlas(m.input[e.i]) && !useSkillFx(m.input[e.i],e.j)){
+            if(z===e.zones[0])atlasEffect(c,e.j,u,(z.x+z.ex)/2,Y((z.y+z.ey)/2),236,m.input[e.i]);
+            continue;
+          }
           c.save();
           c.translate(z.x,Y(z.y));
           if(z.ex!=null){
@@ -868,8 +890,26 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
               atlasEffect(c,e.j,u,length/2,0,length,m.input[e.i]);
             }
           }else{
-            if(!e.flight)c.scale(1,.72);
-            atlasEffect(c,e.j,u,0,e.flight?-32:0,z.r*2,m.input[e.i]);
+            if(e.flight){
+              c.translate(0,-32);
+              // Derive heading from recorded positions, including old replays.
+              const prev=fx.findLast(p=>p.i===e.i && p.j===e.j && p.t<e.t &&
+                (p.type==="cast" || (p.type==="shape" && p.flight)));
+              const origin=prev?.zones?.[0];
+              if(prev)c.rotate(Math.atan2(.72*(z.y-(origin?.y??prev.fromY)),z.x-(origin?.x??prev.fromX)));
+            }else c.scale(1,.72);
+            const diameter=effectSize(e.kind,z.r*2,144).width;
+            if(diameter<z.r*2 || z.inner){
+              c.strokeStyle=col;
+              c.lineWidth=2;
+              c.beginPath();
+              c.arc(0,0,z.r,0,Math.PI*2);
+              if(z.inner){c.moveTo(z.inner,0);c.arc(0,0,z.inner,0,Math.PI*2);}
+              c.stroke();
+            }
+            // Keep hollow rings on their actual damage band.
+            if(z.inner)c.globalAlpha*=.55;
+            atlasEffect(c,e.j,u,0,0,z.inner?z.r*2:diameter,m.input[e.i]);
           }
           c.restore();
         }
@@ -957,6 +997,23 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
         for (const z of zones) {
           const { x: u, y: v, r: radius } = z;
           if (z.ex != null) {
+            if(warning){
+              c.save();
+              c.translate(u,v);
+              c.rotate(Math.atan2(z.ey-v,z.ex-u));
+              const length=Math.hypot(z.ex-u,z.ey-v);
+              c.beginPath();
+              c.roundRect(-radius,-radius,length+radius*2,radius*2,radius);
+              c.fillStyle=col+"30";
+              c.fill();
+              c.strokeStyle=col;
+              c.lineWidth=2;
+              c.setLineDash([9,5]);
+              c.lineDashOffset=calm?0:-a;
+              c.stroke();
+              c.restore();
+              continue;
+            }
             c.lineCap = "round";
             for (const [size, color] of [
               [radius * 2, col + "44"],
@@ -997,13 +1054,13 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
             c.stroke();
             if (e.kind === "rain" && warning) {
               const h = (plan.times[n] - a) * 19;
-              feedback(c,"rain",calm?.4:time%12/12,u,v-h-25,60,91);
+              atlasEffect(c,e.j,calm?.4:time%12/12,u,v-h-25,80,m.input[e.i]);
             }
             if(e.kind==="spin"||e.kind==="field"){
               c.save();
               c.translate(u,v);
               if(!calm)c.rotate(time*.14);
-              feedback(c,e.kind==="spin"?"slash":"ward",calm?.4:time%16/16,0,0,radius*2);
+              atlasEffect(c,e.j,calm?.4:time%16/16,0,0,Math.min(240,radius*2),m.input[e.i]);
               c.restore();
             }
           }

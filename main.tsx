@@ -1,3 +1,5 @@
+import {slotForms,validForms,originalForms} from "./engine";
+import {useSkillFx} from "./atlasMotion";
 import {shortBlade} from "./calibration";
 import {playerTile,playerImage,shortWeapon, standingBounds} from "./playerAtlas";
 import {drawGear} from "./secretFx";
@@ -1123,16 +1125,16 @@ function SkillSample({f, skill, slot}) {
       if(museOf(f)){
         c.scale(.58,.58);
         musePreview(c,f,slot,t);
-      }else if(hasAtlas(f)){
+      }else {
         c.translate(-96,-96);
         skillPreview(c,f,slot,t,192,192);
       }
-      else contactFlash(c,skillColor(skill,f.color),progress,impact,false,skill.accent);
+
       id=requestAnimationFrame(draw);
     }
     draw(start);
     return ()=>cancelAnimationFrame(id);
-  },[playback,f.atlas,f.name,f.weapon,f.color,skill.tint,skill.accent,skill.delivery,slot]);
+  },[playback,f.atlas,f.fxAuto,f.fxFlip,f.name,f.weapon,f.color,skill.tint,skill.accent,skill.delivery,slot]);
   return <button type="button" style={{flexDirection:"column",minWidth:0,padding:3}} onClick={()=>replay(n=>n+1)}>
     <canvas ref={ref} width={192} height={192} style={{width:"100%",maxWidth:96,imageRendering:"pixelated"}}/>
     <span style={{overflowWrap:"anywhere"}}>{presets.includes(f)||museOf(f) ? tr(skill.name) : skill.name}</span>
@@ -1192,7 +1194,23 @@ const rangedForms = {
   fan: ["扇形散射", "覆盖前方扇形区域"],
   pulse: ["环形震荡", "攻击自身周围的敌人"],
 };
-function SkillTree({ spec,setSpec,f, base, selected, setSelected, original, changeForm }) {
+function MoveDemo({f,i}){
+  const ref=useRef<HTMLCanvasElement>(null);
+  effect(()=>{
+    let frame=0;
+    const ctx=ref.current!.getContext("2d")!;
+    const reduce=matchMedia("(prefers-reduced-motion: reduce)").matches;
+    function draw(now:number){
+      ctx.clearRect(0,0,360,142);
+      skillPreview(ctx,f,i,reduce?.48:(now%1600)/1600,360,142);
+      if(!reduce)frame=requestAnimationFrame(draw);
+    }
+    draw(0);
+    return ()=>cancelAnimationFrame(frame);
+  },[i,f]);
+  return <canvas ref={ref} width={360} height={142} aria-hidden="true"/>;
+}
+function SkillTree({ setVisual,spec,setSpec,f, base, selected, setSelected, original, changeForm }) {
   const forms = rangedForms;
   const [i, tab] = state(0);
   const s = base.skills[i];
@@ -1227,23 +1245,21 @@ function SkillTree({ spec,setSpec,f, base, selected, setSelected, original, chan
           </button>
         ))}
       </div>
+      <h3>{tr(["起手技","战术技","终结技"][i])}</h3>
+      <div className="moveList" role="group" aria-label={tr(skillLabels[i]+" 攻击方式")}>
+        {[...new Set([...slotForms[i],original[i].delivery])].map(k=>
+          <button key={k} data-move={k} aria-pressed={k===s.delivery} onClick={()=>changeForm(i,k)}>
+            <b>{tr(forms[k][0])}{k===original[i].delivery?tr("（原设）"):""}{k===s.delivery?" ✓":""}</b>
+            <span>{tr(forms[k][1])}</span>
+          </button>)}
+      </div>
       <div className="treeRoot">
-        <b>
-          {s.name} ·{" "}
-          <select
-            aria-label={tr(skillLabels[i] + " 攻击方式")}
-            value={s.delivery}
-            onChange={(e) => changeForm(i, e.target.value)}
-          >
-            {Object.keys(baseDelivery).map((k) => (
-              <option key={k} value={k}>
-                {tr(forms[k][0])}
-                {tr(k === original[i].delivery ? "（原设）" : "")}
-              </option>
-            ))}
-          </select>
-        </b>
-        <span>{tr(forms[s.delivery][1])}</span>
+        <MoveDemo f={f} i={i}/>
+        <div><b>{s.name} · {tr(forms[s.delivery][0])}</b>
+        {f.atlas && <div className="fxTools">
+          {!useSkillFx(f,i)&&<button aria-pressed={!!(f.fxFlip&(1<<i))} onClick={()=>setVisual(v=>({...v,fxFlip:v.fxFlip^(1<<i)}))}>{tr("水平翻转")}</button>}
+          <button disabled={useSkillFx({...f,fxAuto:0},i)} aria-pressed={useSkillFx(f,i)} onClick={()=>setVisual(v=>({...v,fxAuto:v.fxAuto^(1<<i)}))}>{tr("使用标准特效")}</button>
+        </div>}
         <span>
           {tr("基础伤害 ")}
           {s.damage}
@@ -1253,6 +1269,7 @@ function SkillTree({ spec,setSpec,f, base, selected, setSelected, original, chan
           {+s.cd.toFixed(2)}
           {tr(" 秒")}
         </span>
+        </div>
       </div>
       <div className="comboHints" aria-live="polite">
         {links.filter(([a,b])=>selected.includes(a)||selected.includes(b)).map(([a,b,name,desc])=>
@@ -1338,6 +1355,7 @@ function Review({ d, refresh, copy, original }) {
       rules: d.config.rules,
     };
   });
+  const [visual,setVisual]=state({fxFlip:d.config.fxFlip??0,fxAuto:d.config.fxAuto??0});
   const [moves, setMoves] = state<string[]>(() => {
     try {
       const saved = JSON.parse(
@@ -1345,7 +1363,7 @@ function Review({ d, refresh, copy, original }) {
       );
       if (
         Array.isArray(saved) &&
-        saved.length === 3 &&
+        validForms(saved,d.config.skills) &&
         saved.every(
           (k) => typeof k === "string" && Object.hasOwn(baseDelivery, k),
         )
@@ -1356,7 +1374,7 @@ function Review({ d, refresh, copy, original }) {
   });
   const f = d.tree
       ? {
-          ...preview,
+          ...preview,...visual,atlasForms:originalForms(d.config),
           skills: d.config.skills.map((s, i) => ({ ...s, delivery: moves[i] })),
         }
       : preview,
@@ -1445,7 +1463,7 @@ function Review({ d, refresh, copy, original }) {
       body: (
         <>
           {d.tree ? (
-            <SkillTree spec={spec} setSpec={setSpec}
+            <SkillTree setVisual={setVisual} spec={spec} setSpec={setSpec}
               f={f}
               base={c}
               selected={branches}
@@ -1532,6 +1550,7 @@ function Review({ d, refresh, copy, original }) {
         approve,
         ...(approve&&!d.optimization&&d.config.atlas?{previewAtlas:d.config.atlas}:{}),
         ...(approve && d.tree ? strategy : {}),
+        ...(approve&&d.tree&&d.config.atlas?visual:{}),
         deliveries: approve && d.tree ? moves : undefined,
         spec:approve&&d.tree?spec:undefined,
         branches: approve && d.tree ? [...branches] : undefined,
@@ -1734,8 +1753,9 @@ function EditTactics({ item, done }) {
   const [spec,setSpec] = state(f.spec);
   const [branches,setBranches] = state(f.skills.map(s=>s.effect));
   const [moves,setMoves] = state(f.skills.map(s=>s.delivery));
-  const treeChanged = spec!==f.spec || f.skills.some((s,i)=>s.effect!==branches[i] || s.delivery!==moves[i]);
-  const tree = {...f,points,spec,skills:f.skills.map((s,i)=>({...s,delivery:moves[i]}))};
+  const [visual,setVisual]=state({fxFlip:f.fxFlip??0,fxAuto:f.fxAuto??0});
+  const treeChanged = visual.fxFlip!==(f.fxFlip??0)||visual.fxAuto!==(f.fxAuto??0)|| spec!==f.spec || f.skills.some((s,i)=>s.effect!==branches[i] || s.delivery!==moves[i]);
+  const tree = {...f,...visual,atlasForms:originalForms(f),points,spec,skills:f.skills.map((s,i)=>({...s,delivery:moves[i]}))};
   if(spec===undefined) delete tree.spec;
   const [value, change] = state({
     guardStyle: f.guardStyle ?? "balanced",
@@ -1758,7 +1778,7 @@ function EditTactics({ item, done }) {
       {tab === "属性配点" ? (
         <Allocation f={f} points={points} setPoints={setPoints} />
       ) : tab === "技能树" ? (
-        <SkillTree f={tree} base={baseStats(tree)} original={f.skills}
+        <SkillTree setVisual={setVisual} f={tree} base={baseStats(tree)} original={f.skills}
           spec={spec} setSpec={setSpec} selected={branches} setSelected={setBranches}
           changeForm={(i,k)=>setMoves(moves.map((v,j)=>j===i?k:v))}/>
       ) : (
@@ -1780,7 +1800,7 @@ function EditTactics({ item, done }) {
           try {
             const out = await api("fighters/" + item.id + "/tactics", {
               ...value,
-              ...(treeChanged ? {spec,branches,deliveries:moves} : {}),
+              ...(treeChanged ? {spec,branches,deliveries:moves,...visual} : {}),
               points,
               v: item.v,
             });

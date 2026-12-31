@@ -86,6 +86,7 @@ try {
     assert(await setup.evaluate(() => document.body.scrollWidth <= innerWidth));
   }
   await setup.reload();
+  await create.or(setup.getByText("Agent 工作室",{exact:true})).first().waitFor();
   if (!(await create.count())) await setup.getByText("Agent 工作室", { exact: true }).click();
   await create.click();
   await setup.getByText(/如果没有打开/).waitFor();
@@ -121,17 +122,25 @@ try {
     await p.locator(".guardModes button").nth(2).click();
     await p.locator(".treeTabs button").nth(1).click();
     const form = p.getByLabel("技能 2 攻击方式");
-    assert.equal(await form.locator("option").count(),22);
-    await form.selectOption("pulse");
-    const melee = (await form.locator("option").first().innerText()).includes(
-      "快斩",
-    );
-    assert(
-      (await p.locator(".treeResult").innerText()).includes(
-        melee ? "124" : "150",
-      ),
-    );
-    await form.selectOption("fan");
+    assert.equal(await form.locator("[data-move]").count(),11);
+    const seen=new Set();
+    for(let slot=0;slot<3;slot++){
+      await p.locator(".treeTabs button").nth(slot).click();
+      const buttons=p.locator(".moveList button");
+      const initial=await p.locator(".moveList [aria-pressed=true]").getAttribute("data-move");
+      for(const btn of await buttons.all()){
+        seen.add(await btn.getAttribute("data-move"));
+        assert((await btn.locator("span").innerText()).length);
+        await btn.click();
+        assert.equal(await btn.getAttribute("aria-pressed"),"true");
+      }
+      await p.locator('[data-move="'+initial+'"]').click();
+    }
+    assert.equal(seen.size,22);
+    await p.locator(".treeTabs button").nth(1).click();
+    await form.locator('[data-move="pulse"]').click();
+    assert((await p.locator(".treeResult").innerText()).includes("150"));
+    await form.locator('[data-move="fan"]').click();
     assert((await p.locator(".treeResult").innerText()).includes("定身"));
     assert(await publish.isEnabled());
     await p.locator(".branchTree").screenshot({ path: "tree-preview.png" });

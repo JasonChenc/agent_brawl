@@ -45,7 +45,7 @@ function Animation({ f }: any) {
     }
     draw(start);
     return () => cancelAnimationFrame(id);
-  }, [mode, f.atlas, f.calibration, f.basicMode, f.skills.map(s=>s.delivery).join(",")]);
+  }, [mode, f.atlas, f.fxFlip, f.fxAuto, f.calibration, f.basicMode, f.skills.map(s=>s.delivery).join(",")]);
   return (
     <div>
       <canvas

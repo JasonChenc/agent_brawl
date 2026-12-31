@@ -50,7 +50,7 @@ assert.ok(weaponFit(true)[0].weaponScale<weaponFit(false)[0].weaponScale);
 assert.equal(basicMode({basicMode:"close"}).reach,110);
 assert.equal(basicMode({basicMode:"cast"}).reach,260);
 const {shortWeapon}=await import("./playerAtlas");
-const {dashTravel,skillTile}=await import("./atlasMotion");
+const {dashTravel,skillTile,effectSize}=await import("./atlasMotion");
 const {atlasPrompt}=await import("./atlasProvider");
 assert.equal(shortWeapon("右手单手持一把及肩长的直剑，黄铜护手，橙红剑穗"),"直剑");
 assert.equal(shortWeapon("寒汐刃"),"寒汐刃");
@@ -62,6 +62,24 @@ for(let slot=0;slot<3;slot++){
   assert.equal(skillTile(f,slot,1),[23,29,35][slot]);
   assert.match(atlasPrompt(f,"","","all",0),new RegExp("Row "+(slot+4)+".*BODY DASH"));
 }
+assert.deepEqual(effectSize("fan",435,144),{width:216,height:144});
+assert.deepEqual(effectSize("beam",435,144),{width:435,height:72});
+assert.equal(effectSize("pulse",460,102).width,240);
+assert.equal(effectSize("spin",180,102).width,180);
+for(const delivery of ["bolt","homing","returner","burst","thrust","fan","beam","link","sweep"]){
+  const p=atlasPrompt({basicMode:"close",skills:[{delivery},{delivery:"pulse"}]},"","","all",0);
+  assert.match(p,/Row 4: .*horizontally RIGHT/);
+  assert.doesNotMatch(p,/Row 5: .*horizontally RIGHT/);
+}
+const {validForms,slotForms,baseDelivery}=await import("./engine");
+assert.deepEqual(new Set(slotForms.flat()),new Set(Object.keys(baseDelivery)));
+assert(!validForms(["rain","pulse","dash"]));
+assert(validForms(["rain","pulse","dash"],[{delivery:"rain"}]));
+const {useSkillFx}=await import("./atlasMotion");
+const changed={atlasForms:["bolt"],skills:[{delivery:"sweep"}]};
+assert(useSkillFx(changed,0));
+assert(!useSkillFx({...changed,atlasForms:["sweep"]},0));
+assert(useSkillFx({...changed,atlasForms:["sweep"],fxAuto:1},0));
 const orig = global.fetch;
 const key = process.env.TOKEN_LINK_API_KEY;
 try {

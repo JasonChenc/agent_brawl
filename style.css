@@ -3144,3 +3144,23 @@ canvas[data-renderer]{image-rendering:auto}
 .weaponFit label{display:grid;gap:6px;font-size:13px}
 .weaponFit select{background:#282b44;color:white;padding:8px}
 .weaponFit input{accent-color:#ffce54}
+
+.branchTree .moveList{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:7px}
+.branchTree .moveList button{padding:10px;text-align:left;align-content:start;justify-items:start;line-height:1.45}
+.branchTree .moveList button:hover{border-color:#938cf0}
+.branchTree .treeRoot{max-width:none;grid-template-columns:34% 1fr;align-items:center;text-align:left;gap:14px}
+.treeRoot canvas{width:100%;background:#10132a;border-radius:6px}
+.treeRoot b{display:block}
+.fxTools{display:flex;gap:6px;margin-block:6px}
+.branchTree .fxTools button{font-size:13px;padding:6px;width:auto}
+.branchTree .branches{grid-template-columns:1fr}
+.branchTree .branches>div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;grid-template-rows:auto auto}
+.branchTree .branches h4{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;margin:0}
+.branchTree .branches button{min-height:0;margin:0;line-height:1.45}
+@media(max-width:560px){
+.branchTree .moveList{grid-template-columns:repeat(2,minmax(0,1fr))}
+.branchTree .treeRoot{grid-template-columns:1fr}
+.treeRoot canvas{max-width:210px;justify-self:center}
+.branchTree .branches>div{grid-template-columns:1fr}
+.branchTree .branches button{grid-template-columns:30% 1fr;align-items:center}
+}

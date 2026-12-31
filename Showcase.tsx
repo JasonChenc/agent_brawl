@@ -100,6 +100,9 @@ export function Showcase({active,scene,initial}) {
         }
       } else if(muse && tab===3){
         musePreview(c,fighter,id,phase);
+      } else if(tab===3 && hasAtlas(fighter)){
+        c.translate(-100,-48);
+        skillPreview(c,fighter,id,phase,200,96);
       } else if(muse?.index===0 && tab===2){
         stamp(c,muse,Math.floor(phase*4),0,0,128);
       } else if(tab===2){

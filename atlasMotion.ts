@@ -1,3 +1,5 @@
+import {skillFx} from "./skillFx";
+import {skillColor} from "./engine";
 import {feedback} from "./combatFeedback";
 import { playerImage, playerTile, playerPose } from "./playerAtlas";
 export { preloadAtlases } from "./playerAtlas";
@@ -68,6 +70,11 @@ export function skillTile(f:any,slot:number,t:number){
   const first=rowStart(f,slot), count=24+slot*6-first;
   return first+Math.min(count-1,Math.floor(Math.max(0,t)*count));
 }
+export function useSkillFx(f:any,slot:number){
+  const k=f.skills[slot].delivery;
+  return !!(f.fxAuto & (1<<slot)) || (f.atlasForms ? f.atlasForms[slot]!==k :
+    !["bolt","dash","blast","fan","beam","pulse"].includes(k));
+}
 function actorTile(f:any,slot:number,tile:number){
   if(f.atlasDash!==undefined)return !!(f.atlasDash & (1<<slot));
   const img=playerImage(f);
@@ -79,15 +86,17 @@ export function dashTravel(t:number) {
 }
 function dashPose(f:any,slot:number,t:number) {
   const tile=skillTile(f,slot,t);
-  if(!actorTile(f,slot,tile))
+  if(useSkillFx(f,slot)||!actorTile(f,slot,tile))
     return render(t<.15?9:t<.62?5:t<.87?11:14,true,"full",0,f);
-  const key=f.atlas+":dash:"+tile;
+  const flip=f.fxFlip & (1<<slot);
+  const key=f.atlas+":dash:"+tile+":"+flip;
   const saved=cache.get(key);
   if(saved)return saved;
   const canvas=document.createElement("canvas");
   canvas.width=canvas.height=480;
   const c=canvas.getContext("2d")!;
   // Keep the moving torso above the same ground anchor as the normal sprite.
+  if(flip){c.translate(480,0);c.scale(-1,1);}
   playerTile(c,playerImage(f),tile,240,260,430,f);
   if(cache.size>=96)cache.delete(cache.keys().next().value);
   cache.set(key,canvas);
@@ -150,14 +159,26 @@ export function atlasEffect(
   const tile=skillTile(f,slot,t);
   c.save();
   c.globalAlpha *= Math.min(1, (1 - t) * 5);
-  if (playerImage(f)) {
-    // A player can change a dash to a projectile after generating the sheet.
-    if(f.atlasDash & (1<<slot)) feedback(c,"orb",t,x,y,size,size);
-    else playerTile(c, playerImage(f),tile,x,y,size,f);
-    c.restore();
-    return;
+  const img=playerImage(f);
+  c.translate(x,y);
+  if(img && !useSkillFx(f,slot) && !(f.atlasDash & (1<<slot))){
+    if(f.fxFlip & (1<<slot))c.scale(-1,1);
+    playerTile(c,img,tile,0,0,size,f);
+  }else{
+    c.scale(size/100,size/100);
+    skillFx(c,f.skills[slot].delivery,t,skillColor(f.skills[slot],f.color));
   }
   c.restore();
+}
+// Battle actor canvas is 160 units. Keep solid artwork separate from hit geometry.
+export function effectSize(kind:string, span:number, size:number) {
+  if(kind==="fan"){
+    const width=Math.min(span,size*1.5);
+    return {width,height:Math.min(width*.96,size)};
+  }
+  if(kind==="beam")return {width:span,height:Math.min(span,size,72)};
+  const width=Math.min(span,240);
+  return {width,height:width};
 }
 // The same local coordinate system is used by studio, skill cards and combat.
 export function drawSkill(c:CanvasRenderingContext2D,f:any,slot:number,t:number,
@@ -171,10 +192,14 @@ export function drawSkill(c:CanvasRenderingContext2D,f:any,slot:number,t:number,
     const u=kind==="spin"?t*3%1:t;
     c.translate(sx,sy);
     if(kind!=="counter")c.scale(1,.72);
-    fx(u,0,0,reach?reach*2:size*1.35);
+    fx(u,0,0,reach?effectSize(kind,reach*2,size).width:size*1.35);
   }else if(["blast","cross","field","mine","rain"].includes(kind)){
     const ground=["field","mine"].includes(kind);
-    if(kind==="rain"){
+    if(kind==="cross" && (!playerImage(f)||useSkillFx(f,slot))){
+      c.translate(tx,ty);
+      fx(t,0,0);
+      c.rotate(Math.PI/2);fx(t,0,0);
+    }else if(kind==="rain"){
       const n=Math.floor(t*4);
       fx(t*4%1,tx+[0,-1,1,0][n]*size*.27,ty+[-1,1,1,0][n]*size*.14);
     }else fx(t,tx,ty,ground?size*1.2:size);
@@ -184,10 +209,12 @@ export function drawSkill(c:CanvasRenderingContext2D,f:any,slot:number,t:number,
     c.translate(sx,sy);
     c.rotate(Math.atan2(dy,dx));
     if(["beam","link","sweep","fan","thrust","combo"].includes(kind)){
-      const length=reach||dist;
+      const span=reach||dist;
+      const {width:length,height}=kind==="fan"||kind==="beam"
+        ? effectSize(kind,span,size) : {width:span,height:Math.min(size,span)};
+      if(kind==="fan")c.translate((span-length)*t,0);
       if(kind==="sweep")c.rotate((t-.5)*.88);
       if(kind==="combo")c.rotate((Math.floor(t*3)-1)*.26);
-      const height=kind==="fan"?length*.96:Math.min(size,length);
       c.scale(1,height/Math.max(1,length));
       fx(kind==="combo"?t*3%1:t,length/2,0,length);
     }else{
@@ -210,11 +237,12 @@ export function skillPreview(c:CanvasRenderingContext2D,f:any,slot:number,t:numb
   const end=width-size*.46;
   const x=start+(end-start)*(dash?dashTravel(t):kind==="swap"&&t>.8?1:0);
   const y=height*.48;
-  const body=atlasPose({action:t<1?{j:slot,t:0,end:1,kind}:null,time:t,
-    moving:false,outro:0,won:false,reaction:0},f);
+  const body=hasAtlas(f)?atlasPose({action:t<1?{j:slot,t:0,end:1,kind}:null,time:t,
+    moving:false,outro:0,won:false,reaction:0},f):null;
   c.save();
   c.imageSmoothingEnabled=true;
-  c.drawImage(body,x-size/2,y-size*.52,size,size);
+  if(body)c.drawImage(body,x-size/2,y-size*.52,size,size);
+  else {c.fillStyle=skillColor(f.skills[slot],f.color);c.beginPath();c.arc(x,y,size*.09,0,7);c.fill();}
   if(!dash)drawSkill(c,f,slot,t,start,y,end,y,size*.73);
   c.restore();
 }
