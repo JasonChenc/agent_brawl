@@ -1,3 +1,4 @@
+import { formsFor } from "./variantForms";
 import { seasonAt, weatherFor } from "./world";
 import { arenas } from "./maps";
 import { syncRankGear, recordRank, candidates, badges, rank, award, frameLevel } from "./career";
@@ -454,7 +455,7 @@ assert.equal(report.counts[0][1].label, "技能 2");
   await call("drafts/" + draft.id + "/decide", "two", { approve: false });
   const treeCode = (await call(path,"two",{match:m.id})).code;
   const branches=["poison","bleed","finish"];
-  const deliveries=["dash","pulse","fan"];
+  const deliveries=[0,1,2].map(i=>formsFor(ctx.config,i)[1]);
   await call("optimization/draft","",{...patch,code:treeCode,branches,deliveries,spec:2,
     rules:ctx.options.conditions.map(when=>({when,action:"技能 1"}))});
   const [treeDraft] = await call("drafts","two");

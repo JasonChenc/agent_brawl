@@ -37,9 +37,13 @@ export function planVariants(skills:any[]){
   });
 }
 export function formsFor(f:any,i:number){
-  const source=originalForms(f)[i];
+  const originals=originalForms(f);
+  const source=originals[i];
   if(f.variantPlan?.length===9)return [source,...f.variantPlan.slice(i*3,i*3+3)];
-  if(!f.variantArt)return [...new Set([...slotForms[i],source])];
+  if(!f.variantArt){
+    const plan=planVariants(originals.map(delivery=>({delivery})));
+    return [source,...plan.slice(i*3,i*3+3)];
+  }
   const order=choices[i];
   const start=Math.max(0,order.indexOf(source)+1);
   return [source,...order.slice(start).concat(order.slice(0,start)).filter(k=>k!==source).slice(0,3)];
@@ -50,5 +54,5 @@ export function variantIndex(f:any,i:number){
   return n>0?i*3+n-1:-1;
 }
 export function supportedForms(f:any,forms:string[]){
-  return (!f.variantArt&&!f.variantPlan)||forms.every((k,i)=>formsFor(f,i).includes(k));
+  return forms.length===3&&forms.every((k,i)=>formsFor(f,i).includes(k));
 }

@@ -89,6 +89,12 @@ for(const [slot,options] of slotForms.entries()){
     const skills=originals.map(delivery=>({delivery}));
     const f={skills,atlasForms:originals,variantArt:true,variantPlan:planVariants(skills)};
     const moves=formsFor(f,slot);
+    for(const legacy of [{skills},{skills,atlasForms:originals}]){
+      assert.deepEqual(formsFor(legacy,slot),moves);
+      const invalid=[...originals];
+      invalid[slot]=options.find(k=>!moves.includes(k))!;
+      assert(!supportedForms(legacy,invalid));
+    }
     const prompt=variantPrompt(f);
     assert.match(prompt,/TRUE ALPHA ZERO/);
     assert.doesNotMatch(prompt,/undefined|null/);

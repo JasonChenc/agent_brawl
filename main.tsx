@@ -1252,7 +1252,7 @@ function SkillTree({ setVisual,f, base, selected, setSelected, original, changeF
           </button>
         ))}
       </div>
-      <div className="moveStudio" data-variants={!!(f.variantArt||f.variantPlan)}>
+      <div className="moveStudio" data-variants="true">
       <div className="moveList" role="group" aria-label={tr(skillLabels[i]+" 攻击方式")}>
         {formsFor(f,i).map(k=>
           <button key={k} data-move={k} aria-pressed={k===s.delivery} onClick={()=>changeForm(i,k)}>
@@ -1345,7 +1345,7 @@ function Review({ d, refresh, copy, original }) {
     };
   });
   const [visual,setVisual]=state({fxFlip:d.config.fxFlip??0,fxAuto:d.config.fxAuto??0});
-  const originalMoves=d.config.atlasForms??d.config.skills.map(s=>s.delivery);
+  const originalMoves=originalForms(d.config);
   const draftPlan=d.config.variantPlan??(!d.config.atlas?planVariants(d.config.skills):undefined);
   const [moves, setMoves] = state<string[]>(() => {
     try {
@@ -1364,7 +1364,7 @@ function Review({ d, refresh, copy, original }) {
     return d.config.variantArt?originalForms(d.config):d.config.skills.map((s) => s.delivery);
   });
   effect(()=>{
-    if(d.tree && d.config.variantArt && !supportedForms(d.config,moves)) setMoves(originalForms(d.config));
+    if(d.tree && !supportedForms(d.config,moves)) setMoves(originalForms(d.config));
   },[d.config.atlas]);
   const f = d.tree
       ? {

@@ -1173,8 +1173,8 @@ const buildFields = {
 };
 function visualSettings(config,patch){
   const out={...config};
+  out.atlasForms=originalForms(config);
   if(config.atlas){
-    out.atlasForms=originalForms(config);
     for(const k of ["fxFlip","fxAuto"])if(patch[k]!==undefined){
       check(Number.isInteger(patch[k])&&patch[k]>=0&&patch[k]<=7,"无效技能树",400);
       out[k]=patch[k];
@@ -1607,7 +1607,7 @@ for (const rollback of [false, true])
           delete b[k];
           if(old[k]!==undefined)b[k]=old[k];
         }
-        if(old.atlas)b.atlasForms=originalForms(old);
+        b.atlasForms=originalForms(old);
         delete b.atlasDash
         if(old.atlasDash!==undefined)b.atlasDash=old.atlasDash
         delete b.atlasProjectile

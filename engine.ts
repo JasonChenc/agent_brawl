@@ -44,6 +44,7 @@ export const slotForms = [
 ];
 // Sheets created before per-row metadata supported only these six forms.
 export function originalForms(f:any){
+  if(!f.atlasForms&&!f.atlas&&!f.variantArt&&f.atlasDash==null)return f.skills.map(s=>s.delivery);
   return f.atlasForms??f.skills.map((s,i)=>f.atlasDash & (1<<i)?"dash":
     ["bolt","dash","blast","fan","beam","pulse"].includes(s.delivery)?s.delivery:"bolt");
 }
