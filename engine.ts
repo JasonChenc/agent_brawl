@@ -883,12 +883,18 @@ export function simulate(
           r = Math.hypot(dx, dy) || 1,
           x = dx / r,
           y = dy / r;
+        // React only to casts visible before this planning tick. A mine's end
+        // is its expiry, and a multi-hit attack threatens on its next phase.
+        const impact = (s:any) => s.segments
+          ? s.start + (s.times??shapes[s.kind].times)[s.next ?? 0]
+          : s.kind==="mine" && p.muse>=0 ? s.end-60 : s.end;
+        const rangedSkill = (s:any) => p.muse>=0 && s.j!==3 &&
+          (s.kind==="mine" || !players[s.i].contactBasic || Math.hypot(s.x-s.fromX,s.y-s.fromY)>170);
+        const dodgeDistance=85 + Math.max(0, p.speed - 300) * 0.25;
         const incoming = shots.some(
           (s) =>
             s.i !== i &&
-            (s.segments ? s.start + (s.times??shapes[s.kind].times)[s.next ?? 0] : s.end) -
-              t <=
-              6 &&
+            impact(s) - t <= 6 &&
             covers(s, p),
         );
         const g = guards[i],
@@ -903,23 +909,28 @@ export function simulate(
             s.i !== i &&
             !considered.has(s) &&
             t - s.castTick >= 2 &&
-            s.end - t <= 12 &&
+            (rangedSkill(s) ? impact(s)-t<=4 : s.end-t<=12) &&
             covers(s, p),
         );
         if (threat) {
           considered.add(threat);
           const danger = threat.j === 2 || threat.damage >= 110;
+          // Prefer blocking when neither lateral dodge clears the hit area.
+          const trapped = rangedSkill(threat) && [-1,1].every(sign=>{
+            const u=p.x-y*dodgeDistance*sign, v=p.y+x*dodgeDistance*sign;
+            return u<left || u>1080-left || v<top || v>520-top || covers(threat,{x:u,y:v});
+          });
           const risk = threat.effect === "heavy" ? 2 : 1;
           const chance =
             ({ aggressive: 0.13, balanced: 0.2, counter: 0.27, agile: 0.27 }[
               style
             ] ?? 0.27) +
-            (danger ? 0.12 : 0) +
+            (trapped ? .4 : 0) + (danger ? 0.12 : 0) +
             (p.hp < 450 ? 0.06 : 0);
           if (
             t >= g.ready &&
             p.gauge + risk < posture.limit &&
-            !(style === "agile" && evade) &&
+            !(style === "agile" && evade && !trapped) &&
             !(counter && canStrike) &&
             rng() < chance
           ) {
@@ -955,7 +966,8 @@ export function simulate(
         const steer = (a:number,b:number,dodge=false) => {
           const length=Math.hypot(a,b);
           const room=clearance(p.x,p.y);
-          if(!length || (room>55 && clearance(p.x+a,p.y+b)>24))return move(a,b);
+          const seekSafety=dodge && shots.some(s=>s.i!==i && rangedSkill(s) && impact(s)-t<=6 && covers(s,p));
+          if(!length || (!seekSafety && room>55 && clearance(p.x+a,p.y+b)>24))return move(a,b);
           const heading=Math.atan2(b,a);
           let best=-Infinity, ax=0,ay=0;
           for(let k=0;k<24;k++){
@@ -969,8 +981,8 @@ export function simulate(
             // blast being dodged, then get pushed back against the wall.
             let risk=0;
             if(dodge)for(const s of shots){
-              if(s.i===i || s.end-t>6 || !covers(s,{x:p.x+u,y:p.y+v}))continue;
-              risk=120;
+              if(s.i===i || (p.muse>=0 ? impact(s) : s.end)-t>6 || !covers(s,{x:p.x+u,y:p.y+v}))continue;
+              risk=seekSafety ? 300 : 120;
               if(s.effect==="push"){
                 const angle=Math.atan2(p.y+v-s.fromY,p.x+u-s.fromX);
                 const landedX=clamp(p.x+u+64*Math.cos(angle),left,1080-left);
@@ -1043,7 +1055,7 @@ export function simulate(
           if (a === "dodge") {
             if (t < p.ready[4]) { skip("cooldown"); continue; }
             const k =
-              (rng() < 0.5 ? -1 : 1) * (85 + Math.max(0, p.speed - 300) * 0.25);
+              (rng() < 0.5 ? -1 : 1) * dodgeDistance;
             if(p.muse===9)p.charge=1;
             if (p.mobility) p.boostUntil = t + 45;
             emit("dodge", i, { x: p.x, y: p.y });
@@ -1608,7 +1620,7 @@ export function simulate(
     seed,
     map,
     ...(signal ? { signal } : {}),
-    version: 26,
+    version: 27,
     input,
     frames,
     events,

@@ -13,6 +13,8 @@
   "多重投射": "Multishot",
   "技能辅助": "Skill supports",
   "。逐题等回复，未指定的招式按武器补齐。": ". Ask one at a time. Use the weapon for unspecified moves.",
+  "v2.3.11 · AI 防守策略 · 2027-01-01": "v2.3.11 · AI defense · 2027-01-01",
+  "预设 AI 会根据陷阱启动时间和多段攻击的下一次落点选择闪避方向，侧闪难以脱身时更倾向于格挡。": "Preset AI fighters now time dodges around trap activation and the next hit of multi-hit attacks. They favor blocking when neither side is safe.",
   "v2.3.10 · 追击与步态 · 2027-01-01": "v2.3.10 · Pursuit and movement · 2027-01-01",
   "敏捷近战远距离起步减速，接近对手时逐渐加速。修复高速移动时角色站立滑行的问题。": "Agile melee fighters now start slower at long range and accelerate as they close in. Fixed fighters sliding in an idle pose at high speed.",
   "v2.3.9 · 技能摘要 · 2027-01-01": "v2.3.9 · Skill summaries · 2027-01-01",
