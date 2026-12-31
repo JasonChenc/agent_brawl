@@ -73,6 +73,13 @@ for(const delivery of ["bolt","homing","returner","burst","thrust","fan","beam",
 }
 const {validForms,slotForms,baseDelivery}=await import("./engine");
 assert.deepEqual(new Set(slotForms.flat()),new Set(Object.keys(baseDelivery)));
+for(const kind of Object.keys(baseDelivery)){
+  for(const slot of [0,1,2]){
+    const forms=["bolt","mine","rain"];
+    forms[slot]=kind;
+    assert.equal(validForms(forms),slotForms[slot].includes(kind),kind+" slot "+slot);
+  }
+}
 assert(!validForms(["rain","pulse","dash"]));
 assert(validForms(["rain","pulse","dash"],[{delivery:"rain"}]));
 const {useSkillFx}=await import("./atlasMotion");

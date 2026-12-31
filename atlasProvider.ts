@@ -1,10 +1,10 @@
 import sharp from "sharp";
 export function atlasPrompt(f:any,description:string,weapon:string,target:string,refs:number) {
   const shapes = {
-    combo:"one close-range slash arc per strike", spin:"circular spinning slash around a transparent center",
+    combo:"one close-range slash arc per strike, convex edge RIGHT, open side LEFT", spin:"circular spinning slash around a transparent center",
     thrust:"a short piercing point to the RIGHT", burst:"one single shot, repeated by the game",
     homing:"one guided projectile, nose RIGHT",returner:"one spinning returning projectile",
-    sweep:"horizontal ray emitted from LEFT edge",wall:"one upright advancing barrier",
+    sweep:"horizontal ray emitted from LEFT edge",wall:"one upright advancing barrier, vertical flame front on RIGHT and wisps trailing LEFT",
     cross:"plus-shaped explosion",rain:"one falling impact, repeated by the game",
     field:"persistent circular ground zone",ring:"hollow expanding ring with a safe clear center",
     mine:"glowing trap on the ground",link:"continuous horizontal energy tether from left to right",
@@ -26,7 +26,7 @@ Rows 4,5,6 correspond to skills 1,2,3. SIX distinct sequential tiles per row. Th
 ${f.skills.map((s,i)=>{
   const shared=i===0&&!melee;
   const prefix="Row "+(4+i)+(shared?" (cells 1–2 reserved for basic projectiles, cells 3–6 only for this skill)":"")+": ";
-  const direction=["bolt","burst","homing","returner","thrust","beam","sweep","link","fan"].includes(s.delivery)
+  const direction=["combo","bolt","burst","homing","returner","thrust","beam","sweep","link","fan"].includes(s.delivery)
     ? " Every frame points horizontally RIGHT (3 o'clock). Source or trailing wake on LEFT, leading edge on RIGHT, both at mid-height. Never aim left, down-left, up or diagonally. No reversal on return or fade. The engine rotates the sprite."
     : "";
   return prefix+(s.delivery==="dash"
