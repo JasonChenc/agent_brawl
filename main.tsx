@@ -1969,49 +1969,12 @@ function Detail({ lab, initialTab = "概览", f, item, refresh, edit, sync, wing
                   >
                     <strong aria-label={tr(skillLabels[i])}>{i + 1}</strong>
                     <b>{item?.v ? s.name : tr(s.name)}</b>
-                    <span>
-                      {tr(
-                        {
-                            combo: "连斩",
-                            spin: "旋转",
-                            wall: "推进屏障",
-                            cross: "爆炸",
-                            homing: "追踪",
-                            rain: "天降打击",
-                            ring: "圆环",
-                            bolt: "射击",
-                            beam: "直射",
-                            dash: "突进",
-                            fan: "散射",
-                            burst: "连射",
-                            pulse: "震荡",
-                            mine: "陷阱",
-                            returner: "回旋",
-                            swap: "换位",
-                            blast: "爆炸",
-                            sweep: "扫射",
-                            field: "持续领域",
-                            thrust: "刺击",
-                            counter: "反击",
-                            link: "连线",
-                          }[s.delivery]??rangedForms[s.delivery]?.[0],
-                      )}{" "}
-                      ·{" "}
-                      {tr(
-                        {
-                          silence: "沉默",
-                          disarm: "缴械",
-                          root: "定身",
-                          weaken: "降低输出",
-                          heavy: "重击",
-                          stun: "重击",
-                          slow: "减速",
-                          finish: "追击",
-                          push: "击退",
-                          pull: "拉近",
-                          mark: "下一击加伤",
-                        }[s.effect],
-                      )}
+                    <span className="moveSummary">
+                      {[
+                        rangedForms[s.delivery]?.[0],
+                        supportNames[f.supports?.[i]?.[0]]?.[0],
+                        effects[s.effect]?.[0] ?? {stun:"重击",pull:"拉近",weaken:"降低输出"}[s.effect],
+                      ].filter(Boolean).map(label=>tr(label)).filter(Boolean).join(" · ")}
                     </span>
                     <em>
                       {s.damage}

@@ -1296,6 +1296,11 @@ section.dossier {
 .move b {
   color: white;
 }
+.move .moveSummary {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
 .move span:last-child {
   text-align: right;
   color: #7ad8dc;
