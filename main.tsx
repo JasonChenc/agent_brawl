@@ -1209,7 +1209,7 @@ function MoveDemo({f,i}){
     function draw(now:number){
       ctx.setTransform(ctx.canvas.width/360,0,0,ctx.canvas.height/142,0,0);
       ctx.clearRect(0,0,360,142);
-      skillPreview(ctx,f,i,reduce?previewPeak(f,i):((now-start)%cycle)/cycle,360,142);
+      skillPreview(ctx,f,i,reduce?previewPeak(f,i):Math.min(1,((now-start)%(cycle+400))/cycle),360,142);
       if(!reduce)frame=requestAnimationFrame(draw);
     }
     let disposed=false;

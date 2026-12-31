@@ -666,6 +666,11 @@ export function equip(f: any, id = 0, mix?: string[]) {
   };
 }
 
+// Use world coordinates for contact. Perspective belongs to the camera.
+export function inAttackReach(dx:number,dy:number,reach:number) {
+  return dx*dx + dy*dy <= reach*reach;
+}
+
 function covers(s: any, p: any) {
   if (s.crossing) {
     // A pass-through slash hits along the segment actually travelled, even
@@ -890,7 +895,7 @@ export function simulate(
           style = input[i].guardStyle ?? "balanced";
         const punish = players[1 - i].stun > t && !incoming;
         const counter = t < g.counterUntil;
-        const canStrike = Math.hypot(dx, dy * 0.72) <= p.basicReach;
+        const canStrike = inAttackReach(dx,dy,p.basicReach);
         const evade = p.ready[4] <= t && p.root <= t;
         if (g.blocking) return;
         const threat = shots.find(
@@ -1009,7 +1014,7 @@ export function simulate(
             action:
               !punish &&
               (p.muse>=0 ? p.basicReach > 200 : style==="agile") &&
-              Math.hypot(dx, dy * 0.72) < p.basicReach * (p.muse>=0 ? .73 : .78)
+              r < p.basicReach * (p.muse>=0 ? .73 : .78)
                 ? "kite"
                 : "chase",
           },
@@ -1052,14 +1057,17 @@ export function simulate(
               ((p.muse>=0 ? p.muse===3||p.muse===6 : style==="agile") && r < 185 ? 0.1 : 0.06) *
               (p.slow > t ? 0.75 : 1);
             const flank = p.y < top + 55 ? 1 : p.y > 465 - top ? -1 : p.dir;
-            steer(-x * v, (-y + 0.48 * flank) * v);
+            // Lateral steering must not give a retreat extra speed.
+            const lateral=-y+.48*flank;
+            const stride=v/Math.max(1,Math.hypot(x,lateral));
+            steer(-x*stride,lateral*stride);
             if (record && t % 15 === 0) emit("retreat", i, {});
             break;
           }
           if (a === "chase" || a === "retreat") {
             const v =
               p.speed *
-              (p.muse>=0 && a==="chase" ? .106 : .1) *
+              (a==="chase" && p.contactBasic && !canStrike ? (style==="agile" ? .16 : .115) : p.muse>=0 && a==="chase" ? .106 : .1) *
               (p.slow > t ? 0.75 : 1) *
               (a === "chase" ? 1 : -1);
             const approach =
@@ -1068,11 +1076,15 @@ export function simulate(
                     v,
                     Math.max(
                       0,
-                      r - ((p.basicReach - 14) * r) / Math.hypot(dx, dy * 0.72),
+                      r - (p.basicReach - 14),
                     ),
                   )
                 : v;
-            const orbit = v * 0.32 * p.dir;
+            // Step around the opponent if projected body separation blocks a vertical approach.
+            const sidestep = a==="chase" && p.contactBasic && !canStrike &&
+              Math.hypot(dx,dy*.72)<115;
+            const orbit = sidestep ? v * (dx*y>=0 ? 1 : -1)
+              : p.contactBasic ? (clearance(p.x,p.y)>55 ? 0 : v*.5*p.dir) : v * .32 * p.dir;
             steer(approach * x - orbit * y, approach * y + orbit * x);
             if (record && t % 15 === 0) emit(a, i, {});
             break;
@@ -1106,7 +1118,7 @@ export function simulate(
           )
             { skip("root"); continue; }
           if (
-            (j === 3 || (contact && s.delivery !== "dash")
+            j === 3 ? !canStrike : (contact && s.delivery !== "dash"
               ? Math.hypot(dx, dy * 0.72)
               : r) > s.reach
           ) {
@@ -1232,6 +1244,10 @@ export function simulate(
             move(x*length,y*length);
             if(through)Object.assign(shot,{crossing:{...moves[i]}});
           }
+          if(j===3 && p.contactBasic && p.root<=t){
+            const step=Math.min(48,Math.max(0,r-96));
+            move(step*x,step*y);
+          }
           if(k===3&&j===0)Object.assign(shot,{mirror:{
             x:clamp(o.x+x*108,left,1080-left),y:clamp(o.y+y*108,top,520-top)
           }});
@@ -1300,7 +1316,7 @@ export function simulate(
         if (s.j === 3 && source.contactBasic)
           landed =
             landed &&
-            Math.hypot(o.x - source.x, (o.y - source.y) * 0.72) <= s.reach + 10;
+            inAttackReach(o.x-source.x,o.y-source.y,s.reach);
       }
       if (!s.segments || t >= s.end) shots.splice(k, 1);
       if (["counter", "mine", "link", "swap"].includes(s.kind))
@@ -1319,6 +1335,7 @@ export function simulate(
         continue;
       }
 
+      if(s.j===3 && source.contactBasic) s.contactPoint={fromX:source.x,fromY:source.y,x:o.x,y:o.y};
       impacts.push({ s, source, o, dist, weakened: source.weaken > t });
     }
     let swap = false;
@@ -1457,6 +1474,7 @@ export function simulate(
       emit("hit", s.i, {
         x: o.x,
         y: o.y,
+        ...s.contactPoint,
         damage,
         crit,
         hp: o.hp,

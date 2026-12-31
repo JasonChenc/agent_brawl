@@ -357,7 +357,7 @@ export function previewCycle(f:any,slot:number){
   const kind=f.skills[slot].delivery;
   const mod=modifiers(f.supports?.[slot]);
   const times=phases(kind,mod.key,mod.speed,260)??shapes[kind]?.times;
-  return times ? (times.at(-1)+5)*1000/30 : 1600;
+  return times ? Math.max(1600,(times.at(-1)+5)*1000/20) : 1600;
 }
 export function previewPeak(f:any,slot:number){
   const kind=f.skills[slot].delivery;

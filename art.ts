@@ -520,8 +520,16 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
               fx.some(e=>e.i!==i&&["stun","stagger"].includes(e.type)&&e.until>time)?20:
               fx.some(e=>e.i!==i&&e.type==="hit"&&!e.blocked&&time-e.t<5)?20:0;
             const won=m.winner===i;
-            const body=customPose(i,{time,moving,action,reaction,outro,won});
+            const striking=action?.j===3 && basicMode(m.input[i]).contact && time<=action.end;
+            const body=customPose(i,{time,moving,action,reaction:striking && reaction===20 ? 0 : reaction,outro,won});
             if(body){
+              if(striking && !outro){
+                const phase=(time-action.t)/Math.max(1,action.end-action.t);
+                const lean=calm?0:12*Math.sin(phase*Math.PI*.7);
+                const angle=Math.atan2(Y(action.y)-y,action.x-x);
+                c.translate(dir*Math.cos(angle)*lean,Math.sin(angle)*lean);
+                if(reaction===20)c.filter="brightness(1.45)";
+              }
               capturePose(i);
               c.save();
               c.scale(actorScale[i],actorScale[i]);
@@ -833,9 +841,24 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
       if(ownFx && e.type==="cast"){
         const phase=Math.max(0,a/Math.max(1,e.end-e.t))
         if(e.j===3){
+          if(basicMode(m.input[e.i]).contact){
+            if(phase>=.3 && time<e.end+3){
+              const hit=fx.find(h=>h.type==="hit"&&h.i===e.i&&h.j===3&&h.t===e.end);
+              const [px,py]=frame[e.i];
+              const ox=hit?.fromX??px, oy=Y(hit?.fromY??py);
+              const dx=(hit?.x??e.x)-ox, dy=Y(hit?.y??e.y)-oy;
+              const span=Math.min(e.reach??110,Math.hypot(dx,dy));
+              const u=phase<=1 ? (phase-.3)/.7*.65 : .65+.35*(time-e.end)/3;
+              c.save();
+              c.translate(ox,oy-42);
+              c.rotate(Math.atan2(dy,dx));
+              feedback(c,"slash",u,span*(.43+.3*Math.min(1,phase)),0,span+24,80);
+              c.restore();
+            }
+            continue;
+          }
           if(phase>.3&&phase<=1){
             const f=(phase-.3)/.7;
-            if(basicMode(m.input[e.i]).contact)continue;
             c.save();c.translate(e.fromX+(x-e.fromX)*f,Y(e.fromY)+(y-Y(e.fromY))*f-34);
             c.rotate(Math.atan2(y-Y(e.fromY),x-e.fromX));atlasEffect(c,3,f,0,0,102,m.input[e.i]);c.restore()
           }
