@@ -244,7 +244,7 @@ export function effectSize(kind:string, span:number, size:number) {
     return {width,height:Math.min(width*.96,size)};
   }
   if(kind==="beam")return {width:span,height:Math.min(span,size,72)};
-  const width=Math.min(span,240);
+  const width=kind==="spin"||kind==="field"?span:Math.min(span,240);
   return {width,height:width};
 }
 // The same local coordinate system is used by studio, skill cards and combat.
@@ -370,10 +370,11 @@ export function skillPreview(c:CanvasRenderingContext2D,f:any,slot:number,t:numb
   const kind=f.skills[slot].delivery;
   const centered=["pulse","spin","ring","counter"].includes(kind);
   const dash=kind==="dash"||bodyMoves.includes(kind);
-  const centerScale=Math.min(height/240,width/260);
+  const mod=modifiers(f.supports?.[slot]);
+  const spinRadius=kind==="spin" ? Math.round(mod.reach*mod.area*(shapes[kind].reach+30*(f.skills[slot].range??0))) : 0;
+  const centerScale=Math.min(height/Math.max(240, (47+spinRadius*.72)/.59),width/Math.max(260,spinRadius*2));
   const size=centered&&shapes[kind]?160*centerScale:Math.min(height*1.42,width*.62);
   const start=centered ? width*.5 : size*.38;
-  const mod=modifiers(f.supports?.[slot]);
   const times=phases(kind,mod.key,mod.speed,260)??shapes[kind]?.times;
   if(!times)t*=mod.speed;
   const end=start+(width-size*.38-start)*(mod.reach>1?1:.9);

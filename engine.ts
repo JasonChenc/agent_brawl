@@ -679,18 +679,18 @@ function covers(s: any, p: any) {
   }
   if (s.contact) {
     const dx = s.x - s.fromX,
-      dy = (s.y - s.fromY) * 0.72,
+      dy = s.y - s.fromY,
       len = Math.hypot(dx, dy) || 1;
     const u = p.x - s.actor.x,
-      v = (p.y - s.actor.y) * 0.72;
+      v = p.y - s.actor.y;
     const along = (u * dx + v * dy) / len,
       across = Math.abs(u * dy - v * dx) / len;
-    if (Math.hypot(u, v) > s.contact) return false;
+    if (!inAttackReach(u,v,s.contact)) return false;
     if (s.kind === "pulse") return true;
     if (along < 0) return false;
     return (
       s.kind === "fan" ||
-      across <= ({ bolt: 61, blast: 52, dash: 64, beam: 34 }[s.kind] ?? 0)*(s.areaScale??1)
+      across <= ({ bolt: 61, blast: 52, dash: 80, beam: 34 }[s.kind] ?? 0)*(s.areaScale??1)
     );
   }
   if (shapes[s.kind])
@@ -1114,13 +1114,11 @@ export function simulate(
             contact &&
             s.delivery === "dash" &&
             p.root > t &&
-            Math.hypot(dx, dy * 0.72) > 135
+            !inAttackReach(dx,dy,135)
           )
             { skip("root"); continue; }
           if (
-            j === 3 ? !canStrike : (contact && s.delivery !== "dash"
-              ? Math.hypot(dx, dy * 0.72)
-              : r) > s.reach
+            j === 3 ? !canStrike : !inAttackReach(dx,dy,s.reach)
           ) {
             { skip("range"); continue; }
           }
@@ -1239,14 +1237,15 @@ export function simulate(
           if (dash && p.root<=t && k!==0 && k!==5) {
             // If already toe to toe, carry the actor through instead of
             // starting and ending the dash on the same spot.
-            const through=k<0 && r<145 && clearance(o.x+x*101,o.y+y*101)>=48;
-            const length=through?r+101:Math.min(contact?280:240,Math.max(0,r-101));
+            const through=k<0 && r<135 && clearance(o.x+x*101,o.y+y*101)>=48;
+            const length=through?r+101:Math.min(contact?280:240,Math.max(0,r-100));
             move(x*length,y*length);
             if(through)Object.assign(shot,{crossing:{...moves[i]}});
           }
           if(j===3 && p.contactBasic && p.root<=t){
             const step=Math.min(48,Math.max(0,r-96));
-            move(step*x,step*y);
+            if(clearance(p.x,p.y)<48 && (step>14 || clearance(o.x,o.y)<36))steer(step*x,step*y);
+            else move(step*x,step*y);
           }
           if(k===3&&j===0)Object.assign(shot,{mirror:{
             x:clamp(o.x+x*108,left,1080-left),y:clamp(o.y+y*108,top,520-top)

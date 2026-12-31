@@ -1,10 +1,10 @@
 {
   "name": "ai_game",
-  "version": "2.3.7",
+  "version": "2.3.8",
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "tsx test.ts && tsx balance.ts",
+    "test": "tsx test.ts && tsx melee.test.ts && tsx skillRange.test.ts && tsx balance.ts",
     "build": "prisma generate && tsc && vite build",
     "start": "tsx server.ts",
     "browser": "tsx browser.ts",

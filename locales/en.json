@@ -13,6 +13,8 @@
   "多重投射": "Multishot",
   "技能辅助": "Skill supports",
   "。逐题等回复，未指定的招式按武器补齐。": ". Ask one at a time. Use the weapon for unspecified moves.",
+  "v2.3.8 · 技能判定与伤害数字 · 2027-01-01": "v2.3.8 · Skill range and damage numbers · 2027-01-01",
+  "技能按战场横纵距离判定，旋风和领域特效按范围缩放。伤害数字跟随受击者，治疗数字跟随恢复者。": "Skill range uses both arena axes. Spin and field effects scale with their radius. Damage and healing numbers follow the recipient.",
   "v2.3.7 · 普攻与预览 · 2027-01-01": "v2.3.7 · Basic attacks and previews · 2027-01-01",
   "普攻按横纵距离判定，近战命中前复查距离。优化追击和挥砍动作，放慢技能树预览并增加收招停顿。": "Basic attacks use both axes. Melee attacks check range again on impact. Improved pursuit and swings and slowed skill previews with a pause between casts.",
   "v2.3.6 · 技能演出 · 2027-01-01": "v2.3.6 · Skill visuals · 2027-01-01",

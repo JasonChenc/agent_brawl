@@ -68,6 +68,7 @@ assert.deepEqual(effectSize("fan",435,144),{width:216,height:144});
 assert.deepEqual(effectSize("beam",435,144),{width:435,height:72});
 assert.equal(effectSize("pulse",460,102).width,240);
 assert.equal(effectSize("spin",180,102).width,180);
+assert.equal(effectSize("spin",340,144).width,340);
 for(const delivery of ["bolt","homing","returner","burst","thrust","fan","beam","link","sweep"]){
   const p=atlasPrompt({basicMode:"close",skills:[{delivery},{delivery:"pulse"}]},"","","all",0);
   assert.match(p,/Row 4: .*horizontally RIGHT/);

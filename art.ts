@@ -46,26 +46,18 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
     worldY = (y: number) => 342 + (y - 342) / zoom;
   const X = (x) => x,
     Y = (y) => 155 + y * 0.72;
-  // Resolve lanes in event order once. Seeking and reverse scrubbing use the same origins.
   const labels=new WeakMap<object,Map<string,{x:number;y:number}>>();
-  const anchors=new Map<any,{x:number;y:number}>();
-  let lanes:{x:number;y:number;until:number}[]=[];
+  // Allocate vertical slots per recipient. Replaying a seek must preserve stacking.
+  const slots=new WeakMap<object,number>();
+  const expires:number[][]=[[],[]];
   for(const e of m.events){
     if(!((e.type==="hit"||e.type==="tick")&&e.damage>0||e.type==="heal"&&e.value))continue;
-    const src=m.frames[e.t][e.i][0];
-    const dir=e.x<worldX(160)?1:e.x>worldX(920)?-1:e.x===src?(e.i?1:-1):e.x<src?-1:1;
-    const x0=e.x+dir*100/zoom,y0=Y(e.y)-79;
-    lanes=lanes.filter(b=>b.until>e.t);
-    let best=Infinity,x=x0,y=y0;
-    for(const ox of [0,1,-2,-3,2])for(const oy of [0,-1,1,-2,2,3,-3]){
-      const u=Math.max(worldX(90),Math.min(worldX(990),x0+dir*ox*108/zoom));
-      const v=Math.max(worldY(188),Math.min(worldY(483),y0+oy*48/zoom));
-      const overlap=lanes.filter(b=>Math.abs(u-b.x)<130/zoom&&Math.abs(v-b.y)<46/zoom).length;
-      const face=m.frames[e.t].some(f=>Math.abs(f[0]-u)<45+46/zoom&&Math.abs(Y(f[1])-60-v)<58);
-      const cost=overlap*10000+(face?800:0)+Math.abs(u-x0)+Math.abs(v-y0);
-      if(cost<best){best=cost;x=u;y=v}
-    }
-    anchors.set(e,{x,y});lanes.push({x,y,until:e.t+(e.type==="hit"?23:13)});
+    const owner=e.type==="heal"?e.i:1-e.i;
+    const row=expires[owner];
+    const free=row.findIndex(t=>t<=e.t);
+    const slot=free<0?row.length:free;
+    row[slot]=e.t+(e.type==="hit"?23:13);
+    slots.set(e,slot);
   }
   const highlights=petHighlights(m);
   const cycles = m.input.map(f=>fighterCycle(f,legacy));
@@ -374,8 +366,20 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
       const themed=e.type==="hit" && hasSecretDamage(gear) && /^−[0-9]+$/.test(value);
       const tile=numberArt(value,tone,crit,themed?gear:-1);
       const h=size/zoom,w=h*tile.width/tile.height;
-      const anchor=anchors.get(e); if(!anchor)return;
-      const {x,y}=anchor;
+      const slot=slots.get(e); if(slot==null)return;
+      const owner=e.type==="heal"?e.i:1-e.i;
+      const target=anchor(owner,0),other=anchor(1-owner,0);
+      const side=Math.sign(target.x-other.x)||(owner?1:-1);
+      const margin=w/2+10/zoom;
+      const x=Math.max(worldX(0)+margin,Math.min(worldX(1080)-margin,target.x+side*72/zoom));
+      const beside=Math.abs(x-target.x)>=w/2+38/zoom;
+      const above=target.y-(beside?46:133)/zoom;
+      const top=worldY(130);
+      const bottom=worldY(490);
+      const spacing=44/zoom;
+      const rowsAbove=Math.max(0,Math.floor((above-top)/spacing)+1);
+      const y=slot<rowsAbove ? above-slot*spacing
+        : Math.min(bottom,target.y+38/zoom+(slot-rowsAbove)*spacing);
       occupied.push({x,y:y-10/zoom,w,h:h+20/zoom});
       numbers.push(()=>{
         c.save();c.translate(x,y-(calm?0:(time-e.t)*.85/zoom));c.shadowBlur=0;
