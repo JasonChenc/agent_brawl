@@ -1,5 +1,5 @@
 import {standingBounds} from "./playerAtlas";
-import {hasAtlas,atlasPose,atlasEffect,drawSkill,dashTravel,effectSize,useSkillFx} from "./atlasMotion";
+import {hasAtlas,atlasPose,atlasEffect,drawSkill,dashTravel,paintSkillZones} from "./atlasMotion";
 import {knockoutIndex,paintKnockout} from "./knockout";
 import {feedback,warmCombat} from "./combatFeedback";
 
@@ -860,47 +860,17 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
       if(ownFx && e.type==="shape"){
         if(a>=(e.flight?1:5))continue;
         const u=e.flight?(time%6)/6:a/5;
-        for(const z of e.zones){
-          if(["slash","retreat"].includes(e.kind)&&z!==e.zones[1])continue;
-          if(e.kind==="cross" && hasAtlas(m.input[e.i]) && !useSkillFx(m.input[e.i],e.j)){
-            if(z===e.zones[0])atlasEffect(c,e.j,u,(z.x+z.ex)/2,Y((z.y+z.ey)/2),236,m.input[e.i]);
-            continue;
-          }
-          c.save();
-          c.translate(z.x,Y(z.y));
-          if(z.ex!=null){
-            const dx=z.ex-z.x,dy=(z.ey-z.y)*.72,length=Math.hypot(dx,dy);
-            c.rotate(Math.atan2(dy,dx));
-            if(e.kind==="wall")c.rotate(-Math.PI/2);
-            if(e.kind==="wall")atlasEffect(c,e.j,u,0,length/2,length,m.input[e.i]);
-            else{
-              c.scale(1,["slash","retreat","clone"].includes(e.kind)?1:Math.min(1,z.r*2/Math.max(1,length)));
-              atlasEffect(c,e.j,u,length/2,0,length,m.input[e.i]);
-            }
-          }else{
-            if(e.flight){
-              c.translate(0,-32);
-              // Derive heading from recorded positions, including old replays.
-              const prev=fx.findLast(p=>p.i===e.i && p.j===e.j && p.t<e.t &&
-                (p.type==="cast" || (p.type==="shape" && p.flight)));
-              const origin=prev?.zones?.[0];
-              if(prev)c.rotate(Math.atan2(.72*(z.y-(origin?.y??prev.fromY)),z.x-(origin?.x??prev.fromX)));
-            }else c.scale(1,.72);
-            const diameter=effectSize(e.kind,z.r*2,144).width;
-            if(diameter<z.r*2 || z.inner){
-              c.strokeStyle=col;
-              c.lineWidth=2;
-              c.beginPath();
-              c.arc(0,0,z.r,0,Math.PI*2);
-              if(z.inner){c.moveTo(z.inner,0);c.arc(0,0,z.inner,0,Math.PI*2);}
-              c.stroke();
-            }
-            // Keep hollow rings on their actual damage band.
-            if(z.inner)c.globalAlpha*=.55;
-            atlasEffect(c,e.j,u,0,0,z.inner?z.r*2:diameter,m.input[e.i]);
-          }
-          c.restore();
+        let heading=0;
+        if(e.flight){
+          const prev=fx.findLast(p=>p.i===e.i && p.j===e.j && p.t<e.t &&
+            (p.type==="cast" || (p.type==="shape" && p.flight)));
+          const origin=prev?.zones?.[0], z=e.zones[0];
+          if(prev&&z)heading=Math.atan2(.72*(z.y-(origin?.y??prev.fromY)),z.x-(origin?.x??prev.fromX));
         }
+        c.save();
+        c.translate(0,Y(0));
+        paintSkillZones(c,m.input[e.i],e.j,e.kind,e.zones,u,e.flight,heading);
+        c.restore();
         continue;
       }
       if(caster&&e.type==="cast"&&a>=0){
@@ -975,6 +945,7 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
           continue;
         if (!warning && a >= (e.flight ? 1 : 5)) continue;
         const [sx, sy] = frame[e.i];
+        if (warning && e.kind!=="rain") continue;
         const zones = warning ? areas(e, n, { x: sx, y: sy }) : e.zones;
         c.save();
         c.translate(0, 155);
@@ -1013,19 +984,8 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
             if(!feedback(c,e.kind==="homing"?"orb":"returner",calm?.4:time%16/16,0,0,54,63))ring(0,0,14,col);
             c.restore();
           } else {
-            if (!warning) {
-              c.beginPath();
-              c.arc(u, v, radius, 0, Math.PI * 2);
-              if (z.inner) {
-                c.moveTo(u + z.inner, v);
-                c.arc(u, v, z.inner, 0, Math.PI * 2);
-              }
-              c.fillStyle = col + "55";
-              c.fill("evenodd");
-              c.strokeStyle = col;
-              c.lineWidth = 7;
-              c.stroke();
-            }
+            if (!warning && e.kind!=="spin" && e.kind!=="field")
+              atlasEffect(c,e.j,a/5,u,v,Math.min(240,radius*2),m.input[e.i]);
             if (e.kind === "rain" && warning) {
               const h = ((e.times??plan.times)[n] - a) * 19;
               atlasEffect(c,e.j,calm?.4:time%12/12,u,v-h-25,80,m.input[e.i]);

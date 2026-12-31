@@ -8,7 +8,7 @@ import {shortBlade} from "./calibration";
 import {playerTile,playerImage,shortWeapon, standingBounds} from "./playerAtlas";
 import {drawGear} from "./secretFx";
 import {AtlasStudio} from "./AtlasStudio";
-import {preloadAtlases,hasAtlas,previewPeak,skillPreview} from "./atlasMotion";
+import {preloadAtlases,hasAtlas,previewPeak,previewCycle,skillPreview} from "./atlasMotion";
 import {artReady} from "./sharedArt";
 import {atlas,museFrame,musePreview} from "./museArt";
 import {museBots,combatStats} from "./engine";
@@ -1205,10 +1205,11 @@ function MoveDemo({f,i}){
     const ctx=ref.current!.getContext("2d")!;
     const reduce=matchMedia("(prefers-reduced-motion: reduce)").matches;
     const start=performance.now();
+    const cycle=previewCycle(f,i);
     function draw(now:number){
       ctx.setTransform(ctx.canvas.width/360,0,0,ctx.canvas.height/142,0,0);
       ctx.clearRect(0,0,360,142);
-      skillPreview(ctx,f,i,reduce?previewPeak(f,i):((now-start)%1600)/1600,360,142);
+      skillPreview(ctx,f,i,reduce?previewPeak(f,i):((now-start)%cycle)/cycle,360,142);
       if(!reduce)frame=requestAnimationFrame(draw);
     }
     let disposed=false;
