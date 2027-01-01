@@ -395,7 +395,7 @@ export function adminApi(
       (filter && !({
         users:["named","unnamed"], jobs:["running","review","queued","failed","idle"],
         ledger:["reserve","release","settle","refund","campaign","compensation"],
-        notices:["personal","public","withdrawn"],reports:["wins","games"]
+        notices:["personal","public","withdrawn","scheduled","live","expired"],reports:["wins","games"]
       }[view]?.includes(filter))) ||
       typeof page !== "string" ||
       !/^\d{1,5}$/.test(page) ||
@@ -845,12 +845,16 @@ export function adminApi(
       };
     }
     if (view === "notices") {
+      const now = new Date();
       const canPublish = roles.some(r => ["root", "publisher"].includes(r.role));
       const rows = canPublish &&
         process.env.NOTICES_ENABLED === "1"
           ? await db.announcement.findMany({
               where: { environment,
-                ...(filter === "withdrawn" ? {withdrawn:true} :
+                ...(filter === "scheduled" ? {withdrawn:false,starts:{gt:now}} :
+                    filter === "live" ? {withdrawn:false,starts:{lte:now},ends:{gt:now}} :
+                    filter === "expired" ? {withdrawn:false,ends:{lte:now}} :
+                    filter === "withdrawn" ? {withdrawn:true} :
                     filter === "public" ? {recipient:null} :
                     filter === "personal" ? {recipient:{not:null}} : {}),
                 ...(q ? {OR:[{recipient:q},{id:q},{batchId:q}]} : {}),
@@ -910,6 +914,7 @@ export function adminApi(
         enabled: process.env.NOTICES_ENABLED === "1",
         rows: rows.map((r) => ({
           ...r,
+          status: r.withdrawn ? "withdrawn" : r.ends <= now ? "expired" : r.starts > now ? "scheduled" : "live",
           metrics: Object.fromEntries(
             counts
               .filter((c) => c.noticeId === r.id)

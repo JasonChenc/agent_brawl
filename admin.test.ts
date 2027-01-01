@@ -711,6 +711,17 @@ try {
       400,
     );
   assert.equal((await post("admin/notices", 0, notice)).status, 200);
+  const byStatus = async (status:string) => (await (await get("notices?q="+noticeId+"&filter="+status)).json()).rows;
+  assert.equal((await byStatus("live"))[0].status,"live");
+  for (const [status, starts, ends, withdrawn] of [
+    ["scheduled",60000,120000,false], ["expired",-60000,-1,false], ["withdrawn",-60000,-1,true],
+  ] as const) {
+    await db.announcement.update({where:{id:noticeId},data:{starts:new Date(Date.now()+starts),ends:new Date(Date.now()+ends),withdrawn}});
+    assert.equal((await byStatus(status))[0].status,status);
+    assert.equal((await byStatus("live")).length,0);
+    if(withdrawn) assert.equal((await byStatus("expired")).length,0);
+  }
+  await db.announcement.update({where:{id:noticeId},data:{starts:new Date(notice.starts),ends:new Date(notice.ends),withdrawn:false}});
   assert.equal(await inbox(0), undefined);
   assert.equal((await inbox(1)).read, false);
   const reader = await browser.newPage({

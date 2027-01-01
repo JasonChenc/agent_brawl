@@ -1,4 +1,9 @@
 {
+  "待生效": "Scheduled",
+  "投放中": "Live",
+  "已过期": "Expired",
+  "可见截止时间": "Visible until",
+  "到期后公告从消息中心消失，包括已读和归档记录。未上线的玩家不会收到补发。": "Expired notices disappear from the inbox, including read and archived items. Players who missed them won't receive them later.",
   "公告内容": "Announcement",
   "投放设置": "Delivery settings",
   "只需填写一种语言的标题和正文。其他语言留空时显示原文。": "One language is enough. Blank languages will show the original text.",

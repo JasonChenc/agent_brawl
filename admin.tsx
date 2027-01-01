@@ -116,7 +116,7 @@ const filters: Record<string,{hint:string,options:string[][]}> = {
   jobs:{hint:"账号或任务 ID",options:[["running","生图中"],["queued","排队中"],["failed","最近一次失败"],["review","待核对"],["idle","空闲"]]},
   reports:{hint:"战士名或战士 ID",options:[["wins","按胜率排序"]]},
   ledger:{hint:"账号或任务 ID",options:[["reserve","预留"],["release","释放"],["settle","扣减"],["refund","退回"],["campaign","活动奖励"],["compensation","定向补偿"]]},
-  notices:{hint:"消息、批次或收件人 ID",options:[["public","公告"],["personal","个人消息"],["withdrawn","已撤回"]]},
+  notices:{hint:"消息、批次或收件人 ID",options:[["public","公告"],["personal","个人消息"],["scheduled","待生效"],["live","投放中"],["expired","已过期"],["withdrawn","已撤回"]]},
   flags:{hint:"账号 ID，留空表示全服",options:[]}
 };
 function Dashboard({ identity }) {
@@ -2472,7 +2472,7 @@ function Publisher({ data, refresh }) {
             />
           </label>
           <label>
-            {t("结束时间")}
+            {t("可见截止时间")}
             <input
               type="datetime-local"
               name="ends"
@@ -2481,6 +2481,7 @@ function Publisher({ data, refresh }) {
             />
           </label>
           </div>
+          <small>{t("到期后公告从消息中心消失，包括已读和归档记录。未上线的玩家不会收到补发。")}</small>
           <div className="noticeOptions">
           <label>
             {t("消息跳转")}
@@ -2671,7 +2672,7 @@ function Publisher({ data, refresh }) {
       {data.rows.map((r) => (
         <article key={r.id}>
           <small>
-            {r.recipient || t("全部")} · {new Date(r.starts).toLocaleString()} —{" "}
+            <b>{t({scheduled:"待生效",live:"投放中",expired:"已过期",withdrawn:"已撤回"}[r.status])}</b> · {r.recipient || t("全部")} · {new Date(r.starts).toLocaleString()} —{" "}
             {new Date(r.ends).toLocaleString()}
           </small>
           {r.destination === "patches" && <small>{t("更新日志")}</small>}
@@ -2726,9 +2727,7 @@ function Publisher({ data, refresh }) {
               </form>
             </details>
           )}
-          {r.withdrawn ? (
-            <span>{t("已撤回")}</span>
-          ) : (
+          {!r.withdrawn && r.status !== "expired" && (
             writable && (
               <button
                 disabled={busy}
