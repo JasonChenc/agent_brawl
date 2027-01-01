@@ -1021,7 +1021,14 @@ try {
   await publisher.locator("[name=scope]").selectOption("@rank:白银");
   assert.equal(await publisher.locator("[name=from]").count(), 0);
   await publisher.locator("[name=scope]").selectOption("");
+  assert.equal(await publisher.locator("[name=recipient]").count(),0);
+  await publisher.locator("[name=scope]").selectOption("accounts");
+  const directPublish = publisher.locator(".noticeEditor button[value=publish]");
+  assert.equal(await directPublish.count(),0);
+  await publisher.locator("[name=recipient]").fill(ids.slice(0,2).join(","));
+  assert.equal(await directPublish.count(),0);
   await publisher.locator("[name=recipient]").fill(ids[1]);
+  await directPublish.waitFor();
   await publisher.locator("[name=pinned]").check();
   await publisher.locator("[name=priority]").selectOption("2");
   await publisher.locator("[name=ends]").fill("2099-01-01T00:00");

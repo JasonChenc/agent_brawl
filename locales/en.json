@@ -1,4 +1,9 @@
 {
+  "全服公告": "Public announcement",
+  "指定账号": "Specific accounts",
+  "所有玩家可见，包括游客和新注册玩家。": "Visible to everyone, including guests and new players.",
+  "当前账号数": "Current accounts",
+  "用逗号分隔账号 ID。多人请保存草稿后分批发送。": "Separate account IDs with commas. Save a draft for batch delivery.",
   "待生效": "Scheduled",
   "投放中": "Live",
   "已过期": "Expired",

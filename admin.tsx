@@ -2213,6 +2213,10 @@ function readNotice(form: HTMLFormElement) {
 }
 function Publisher({ data, refresh }) {
   const [scope, chooseScope] = useState("");
+  const [targets, setTargets] = useState("");
+  const recipients = scope === "accounts"
+    ? [...new Set(targets.split(/[\s,，]+/).filter(Boolean))]
+    : [];
   const [editing, edit] = useState<any>(null);
   const [preview, show] = useState<any>(null);
   const localTime = (iso) =>
@@ -2245,7 +2249,7 @@ function Publisher({ data, refresh }) {
                       : body.existingOnly || body.restrictedDraft
                         ? "确认仅向公告开始前已注册的账号发布？"
                         : "确认向全服发布？",
-          ),
+          ) + (body.action === "publish" && body.recipient ? "\n" + body.recipient : ""),
         ))
     )
       return;
@@ -2311,7 +2315,7 @@ function Publisher({ data, refresh }) {
         alert(t("已发给自己"));
         return;
       }
-      chooseScope("");
+      chooseScope(""); setTargets("");
       edit(null);
       show(null);
       refresh();
@@ -2332,7 +2336,7 @@ function Publisher({ data, refresh }) {
           onSubmit={(e) => {
             e.preventDefault();
             const fields = new FormData(e.currentTarget);
-            const raw = String(fields.get("recipient") ?? "").trim();
+
             const audience =
               scope === "registered"
                 ? "@registered:" +
@@ -2341,13 +2345,10 @@ function Publisher({ data, refresh }) {
                     .join(":")
                 : scope === "campaign"
                   ? "@campaign:" + String(fields.get("campaign")).trim()
-                  : scope === "existing"
+                  : scope === "existing" || scope === "accounts"
                     ? null
                     : scope || null;
-            const recipients = [
-              ...new Set(raw.split(/[\s,，]+/).filter(Boolean)),
-            ];
-            if (raw && !recipients.length) {
+            if (scope === "accounts" && !recipients.length) {
               fail(true);
               return;
             }
@@ -2393,7 +2394,8 @@ function Publisher({ data, refresh }) {
               value={scope}
               onChange={(e) => chooseScope(e.target.value)}
             >
-              <option value="">{t("全服或指定账号")}</option>
+              <option value="">{t("全服公告")}</option>
+              <option value="accounts">{t("指定账号")}</option>
               {Array.from({ length: 10 }, (_, i) => (
                 <option key={i} value={"@group:" + (i + 1)}>
                   {t("灰度组")} {i + 1}
@@ -2448,18 +2450,20 @@ function Publisher({ data, refresh }) {
           )}
           {scope === "existing" ? (
             <p>{t("游客及注册时间未知的账号不可见。")}</p>
-          ) : scope ? (
+          ) : !scope ? (
+            <p>{t("所有玩家可见，包括游客和新注册玩家。")} · {t("当前账号数")} {data.population}</p>
+          ) : scope !== "accounts" ? (
             <p>{t("到开始时间后确认名单并发送，每批最多 50 人。")}</p>
           ) : (
             <label>
               {t("账号 ID")}
               <input
                 name="recipient"
-                defaultValue={
-                  editing?.audience ? "" : editing?.recipients.join(",")
-                }
+                required
+                value={targets}
+                onChange={e => setTargets(e.target.value)}
               />
-              <small>{t("账号 ID 用逗号分隔，留空发给全服。多人请保存草稿后分批发送。")}</small>
+              <small>{t("用逗号分隔账号 ID。多人请保存草稿后分批发送。")} · {t("收件人数")} {recipients.length}</small>
             </label>
           )}
           <div className="noticeDates">
@@ -2533,14 +2537,14 @@ function Publisher({ data, refresh }) {
             <button
               type="button"
               onClick={() => {
-                chooseScope("");
+                chooseScope(""); setTargets("");
                 edit(null);
                 show(null);
               }}
             >
               {t("取消")}
             </button>
-          ) : !data.canPublish || (scope && scope !== "existing") ? null : (
+          ) : !data.canPublish || (scope === "accounts" ? recipients.length !== 1 : scope && scope !== "existing") ? null : (
             <button value="publish" disabled={busy}>
               {t("发布公告")}
             </button>
@@ -2606,8 +2610,9 @@ function Publisher({ data, refresh }) {
                         ? "campaign"
                         : d.existingOnly
                           ? "existing"
-                          : d.audience || "",
+                          : d.audience || (d.recipients.length ? "accounts" : ""),
                   );
+                  setTargets(d.recipients.join(","));
                   edit(d);
                   show(null);
                 }}
