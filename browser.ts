@@ -336,9 +336,24 @@ try {
   await spectator.addInitScript(() => sessionStorage.setItem("user", "one"));
   spectator.setDefaultTimeout(5000);
   await spectator.setViewportSize({ width: 1366, height: 768 });
-  await spectator.goto(base + "/?match=" + exhibition.id);
+  // A slow thumbnail must never gate the first frame of a replay.
+  await spectator.addInitScript(() => {
+    const descriptor = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src");
+    Object.defineProperty(HTMLImageElement.prototype, "src", {
+      ...descriptor,
+      set(url: string) {
+        if (String(url).includes("-thumb-")) {
+          setTimeout(() => descriptor.set.call(this,url),3000);
+        } else descriptor.set.call(this,url);
+      },
+    });
+  });
+  await spectator.goto(base + "/?match=" + exhibition.id, { waitUntil: "domcontentloaded" });
   const timeline = spectator.getByLabel("回放进度");
   await timeline.waitFor();
+  await spectator.waitForFunction(() =>
+    Number(document.querySelector<HTMLInputElement>(".controls input[type=range]")?.value) > 0,
+    undefined, {timeout: 1900});
   assert(await spectator.locator(".controls").evaluate(el =>
     el.getBoundingClientRect().bottom <= innerHeight
   ));
@@ -528,7 +543,7 @@ try {
         {
           code,
           reason: "优先使用近身攻击",
-          branches:["poison","bleed","finish"], spec:1,
+          branches:["poison","bleed","finish"],
           guardStyle: "aggressive",
           rules: [{ when: "near", action: "技能 2" }],
         },
@@ -628,6 +643,16 @@ try {
   for(const how of ["cross","escape","outside","footer"]){
     await card.locator(".detailTools").getByText("战术研究室").click();
     await a.p.locator(".labPanel").waitFor();
+    if(how==="cross"){
+      const panel = a.p.locator(".pbLab");
+      const locks = panel.locator(".labTools input[type=checkbox]");
+      assert.equal(await locks.count(),3);
+      for(const lock of await locks.all()) await lock.check();
+      await panel.getByText(/已全部锁定/).waitFor();
+      assert.ok(await panel.locator(".labCopy").isDisabled());
+      await locks.nth(1).uncheck();
+      await panel.getByText(/允许调整 · 技能进化与附加效果/).waitFor();
+    }
     if(how==="escape") await a.p.keyboard.press("Escape");
     else if(how==="outside") await a.p.locator(".overlay").click({position:{x:2,y:2}});
     else if(how==="cross") await a.p.locator(".labPanel .float-right").click();
@@ -699,6 +724,12 @@ try {
   await card.locator(".chronicle a").first().waitFor();
   await card.screenshot({ path: "career-preview.png" });
   await card.getByText("方案记录",{exact:true}).click();
+  const diff = card.locator(".buildHistoryDiff").first();
+  await diff.locator("summary").click();
+  await diff.locator("input").check();
+  await diff.getByText("Q · 技能进化",{exact:true}).waitFor();
+  await diff.getByText("R · 附加效果",{exact:true}).waitFor();
+  await diff.locator("summary").click();
   await a.p.getByText(/平行训练场/).click();
   await a.p.getByText("开始训练", { exact: true }).click();
   await a.p

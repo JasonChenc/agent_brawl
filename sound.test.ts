@@ -49,3 +49,14 @@ for(const [name,key] of Object.entries({长枪:"pole",战锤:"hammer",飞轮:"di
   assert.equal(combatCue({type:"interrupt",broken:true},p),null);
   for(const type of ["armor","interrupt"])assert.equal(combatCue({type},p),type);
 }
+
+import { climates, habitats, visitors } from "./ambience";
+import { encounters, seasons, weatherPool } from "./world";
+import { arenas } from "./maps";
+assert.equal(habitats.length, arenas.length);
+for (const map of arenas.keys()) {
+  for (const season of seasons.keys()) {
+    for (const weather of weatherPool(map,season)) assert.ok(climates[weather],weather);
+  }
+}
+for (const event of encounters) assert.ok(visitors[event],event);

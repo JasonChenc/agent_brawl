@@ -1,4 +1,10 @@
 {
+  "v2.6.0 · 方案对比与战场环境 · 2027-01-01": "v2.6.0 · Build comparison and arena ambience · 2027-01-01",
+  "在方案记录中对比历史 Build 和当前方案，逐招查看进化与附加效果的变化。": "Compare past builds with your current build, including each skill’s evolution and bonus effect.",
+  "战术研究室显示允许调整的项目。全部锁定后仍可只读分析。修复只改技能进化无法提交草稿的问题。": "Tactics Lab shows what your agent can change. Lock everything for analysis only. Drafts can now change just a skill evolution.",
+  "改善开战时的地图加载和全屏清晰度，重绘月蝶成群。": "Maps appear sooner and look sharper in full screen. Moon butterflies now flutter individually.",
+  "实战和回放新增四季、天气与奇遇环境音，选图预览保持安静。": "Battles and replays now include seasonal, weather and encounter sounds. Map previews stay silent.",
+  "与当前方案对比": "Compare with current build",
   "新": "New",
   "替换": "Replace",
   "已佩戴 3 枚，请选择要换下的徽章": "All 3 slots are full. Choose a badge to remove.",

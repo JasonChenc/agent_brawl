@@ -10,7 +10,7 @@ import {
 import { arenas } from "./maps";
 import { conditions } from "./Tactics";
 import { actionLabel } from "./controls";
-import { specs } from "./builds";
+import { supportNames } from "./supports";
 
 const t = (cn: string, tw: string, en: string) =>
   language === "en" ? en : language === "zh-TW" ? tw : cn;
@@ -23,9 +23,9 @@ const ranged = {
   pulse: "环形震荡",
 };
 type Build = {
+  supports?: string[][];
   weapon: number;
   points: number[];
-  spec?: number;
   guardStyle?: string;
   rules: { when: string; action: string }[];
   skills: {
@@ -36,7 +36,7 @@ type Build = {
     range: number;
   }[];
 };
-type Props = { current: Build; next: Build };
+type Props = { current: Build; next: Build; versions?: [number, number] };
 const total = presets.length * 2;
 const empty = () => ({
   wins: 0,
@@ -46,7 +46,7 @@ const empty = () => ({
   opponents: presets.map(() => 0),
 });
 
-export function DraftComparison({ current, next }: Props) {
+export function DraftComparison({ current, next, versions }: Props) {
   const [all, showAll] = useState(false);
   const rows: string[][] = [];
   function row(title: string, values: string[]) {
@@ -60,34 +60,39 @@ export function DraftComparison({ current, next }: Props) {
     ),
   );
   row(
-    tr("战斗专精"),
-    pair.map((b) => tr(specs[b.spec]?.[0] ?? "无")),
-  );
-  row(
     t("防守", "防守", "Guard"),
     pair.map((b) => tr(guardStyles[b.guardStyle ?? "balanced"][0])),
   );
-  next.skills.forEach((_, i) =>
+  next.skills.forEach((_, i) => {
+    const slot = ["Q", "W", "R"][i];
     row(
-      ["Q", "W", "R"][i],
+      slot,
       pair.map((b) => {
         const s = b.skills[i];
         const form = ranged[s.delivery];
         return [
           s.name,
           tr(form ?? s.delivery),
-          tr(effects[s.effect]?.[0] ?? s.effect),
+
           t("威力", "威力", "Power") + " " + s.power,
           t("射程档", "射程檔", "Range tier") + " " + s.range,
         ].join(" · ");
       }),
-    ),
-  );
-  for (let i = 0; i < Math.max(current.rules.length, next.rules.length); i++) {
+    );
+    row(slot + " · " + tr("技能进化"), pair.map(b => {
+      const key = b.supports?.[i]?.[0];
+      return key ? tr(supportNames[key]?.[0] ?? key) : t("原招", "原招", "Base");
+    }));
+    row(slot + " · " + tr("附加效果"), pair.map(b => {
+      const key = b.skills[i].effect;
+      return tr(effects[key]?.[0] ?? key);
+    }));
+  });
+  for (let i = 0; i < Math.max(current.rules?.length ?? 0, next.rules?.length ?? 0); i++) {
     row(
       t("战术", "戰術", "Rule") + " " + (i + 1),
       pair.map((b) => {
-        const r = b.rules[i];
+        const r = b.rules?.[i];
         return r
           ? tr(conditions[r.when]) + " → " + tr(actionLabel(r.action))
           : "—";
@@ -127,9 +132,9 @@ export function DraftComparison({ current, next }: Props) {
             marginTop: 8,
           }}
         >
-          <strong>{t("当前", "目前", "Current")}</strong>
+          <strong>{versions ? "Build " + versions[0] : t("当前", "目前", "Current")}</strong>
           <strong style={{ color: "#88f2dc" }}>
-            {t("草稿", "草稿", "Draft")}
+            {versions ? "Build " + versions[1] + " · " + t("当前", "目前", "Current") : t("草稿", "草稿", "Draft")}
           </strong>
           {(all ? rows : changes).map(([label, a, b]) => (
             <div key={label} style={{ display: "contents" }}>
@@ -151,7 +156,7 @@ export function DraftComparison({ current, next }: Props) {
           ))}
         </div>
       )}
-      <Trial key={JSON.stringify(pair)} current={current} next={next} />
+      {!versions && <Trial key={JSON.stringify(pair)} current={current} next={next} />}
     </section>
   );
 }

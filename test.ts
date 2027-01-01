@@ -465,7 +465,8 @@ assert.equal(report.counts[0][1].label, "技能 2");
   const ctx = await call("optimization/context", "", { code });
   assert.equal(ctx.fighter, b.fighter);
   assert(ctx.options.conditions.includes("poisoned"));
-  assert.equal(ctx.options.specs.length,3);
+  assert.equal("specs" in ctx.options,false);
+  assert.equal("spec" in ctx.config,false);
   const patch = {
     code,
     guardStyle: "counter",
@@ -474,7 +475,7 @@ assert.equal(report.counts[0][1].label, "技能 2");
     points: [80, 0, 0, 0, 0, 0],
   };
   await call("optimization/draft", "", { ...patch, points: [80] }, 400);
-  for (const invalid of [{spec:3},{branches:["burn"]},{deliveries:["dash","xxx","fan"]}])
+  for (const invalid of [{spec:2},{spec:3},{branches:["burn"]},{deliveries:["dash","xxx","fan"]}])
     await call("optimization/draft","",{...patch,...invalid},400);
   await call("optimization/draft", "", patch);
   await call("optimization/draft", "", patch, 403);
@@ -492,16 +493,27 @@ assert.equal(report.counts[0][1].label, "技能 2");
   const deliveries=ctx.config.skills.map(s=>s.delivery);
   const supports=ctx.options.supports.map((row,i)=>i===2?[]:[row[0]]);
   await call("optimization/draft","",{...patch,code:treeCode,branches,supports:[ctx.options.supports[0].slice(0,2),[],[]]},400);
-  await call("optimization/draft","",{...patch,code:treeCode,branches,supports,spec:2,
+  await call("optimization/draft","",{...patch,code:treeCode,branches,supports,
     rules:ctx.options.conditions.map(when=>({when,action:"技能 1"}))});
   const [treeDraft] = await call("drafts","two");
   assert.deepEqual(treeDraft.config.skills.map(s=>s.effect),branches);
   assert.deepEqual(treeDraft.config.skills.map(s=>s.delivery),deliveries);
   assert.deepEqual(treeDraft.config.supports,supports);
-  assert.equal(treeDraft.config.spec,2);
+  assert.equal(treeDraft.config.spec,draft.config.spec);
   assert.equal(treeDraft.config.weapon,ctx.config.weapon);
+  assert.deepEqual(treeDraft.optimization.supports,ctx.config.supports ?? [[],[],[]]);
   assert.deepEqual(treeDraft.optimization.skills,ctx.config.skills);
   await call("drafts/"+treeDraft.id+"/decide","two",{approve:false});
+  const evolutionCode = (await call(path,"two",{match:m.id,locks:["rules","points"]})).code;
+  const onlyEvolution = ctx.config.supports?.[0]?.length ? [] : [ctx.options.supports[0][0]];
+  await call("optimization/draft","",{
+    code:evolutionCode, reason:"只调整起手技进化", rules:ctx.config.rules,
+    guardStyle:ctx.config.guardStyle ?? "balanced",
+    supports:[onlyEvolution, ...(ctx.config.supports ?? [[],[],[]]).slice(1)],
+  });
+  const [evolutionDraft] = await call("drafts","two");
+  assert.deepEqual(evolutionDraft.config.supports[0],onlyEvolution);
+  await call("drafts/"+evolutionDraft.id+"/decide","two",{approve:false});
 }
 assert.deepEqual(
   m.frames.at(-1).map((v) => v[2]),

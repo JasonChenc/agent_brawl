@@ -16,10 +16,11 @@ const petal = 0, firefly = 1, maple = 2, snow = 3, mist = 4, lightning = 5,
 
 export function livingScene(id: number, season: number, seed: number,
   backdrop?: (clock:number)=>HTMLCanvasElement, preview = false, invalidate?: () => void, prepared?: HTMLImageElement,
-  weather = weatherFor(id, season, seed), encounter?: string) {
-  const scale = preview || (devicePixelRatio < 1.5 && innerWidth <= 1080) ? 1 : 2;
+  weather = weatherFor(id, season, seed), encounter?: string, density?: number) {
+  const scale = density ?? (preview || (devicePixelRatio < 1.5 && innerWidth <= 1080) ? 1 : 2);
   const { c } = sheet(1080 * scale, 520 * scale);
 
+  let painting: HTMLCanvasElement;
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
   const stage = prepared ?? new Image(), atlas = new Image();
   let last = -1;
@@ -27,33 +28,69 @@ export function livingScene(id: number, season: number, seed: number,
   const thumb = new Image();
   if (!prepared) {
     thumb.onload = stage.onerror = thumb.onerror = () => { last = -1; invalidate?.(); };
+    thumb.fetchPriority = stage.fetchPriority = "high";
     thumb.src = mapPreview(id, season, true) || mapPreview(id, 1, true);
     stage.src = mapPreview(id, season) || mapPreview(id, 1);
   }
   atlas.src = atlasUrl;
   const event = encounters.indexOf(encounter);
   const visitor = new Image();
-  if (event >= 0) {
+  if (event >= 0 && event !== 1) {
     visitor.onload = () => { last = -1; invalidate?.(); };
     visitor.src = `/shared/hd/secrets/${firstEncounter + event}.webp`;
   }
   function apparition(t: number) {
-    if (!visitor.naturalWidth) return;
-    const progress = ((t+40) % 330) / 330;
-    const count = event === 1 ? 7 : 1;
-    for (let i = 0; i < count; i++) {
-      const u = event === 2 ? ((t+20)%150)/150 : progress;
-      const x = event === 1 ? 540 + 360*Math.sin(i*4+t*.012) : 140 + 800*u;
-      const y = event === 2 ? 24+132*u : 108 + 36*Math.sin(i*7+t*.054);
-      const size = [94,36,74][event];
-      c.save();
-      c.translate(x,y);
-      c.globalAlpha = .94 * Math.min(1, u*12, (1-u)*12);
-      if (event === 1) c.scale(.35+.65*Math.abs(Math.cos(i+t*.22)),1);
-      if (event === 0) c.rotate(.16*Math.cos(t*.054));
-      c.drawImage(visitor,-size/2,-size/2,size,size);
-      c.restore();
+    if (event === 1) {
+      // Each pair of wings folds around the body. Distant butterflies drift more slowly.
+      const warm = id === 2 || id === 8;
+      for (let i=0; i<7; i++) {
+        const phase = seed%71 + i*2.4;
+        const depth = (i*3%7)/6;
+        const u = ((t+40)%330)/330;
+        const x = 65+i*154+48*Math.sin(t*.013+phase)+15*Math.sin(t*.039+i);
+        const y = 54+depth*102+21*Math.sin(t*.026+phase)+5*Math.sin(t*.12+i);
+        const flap = Math.sin(t*(.29+.06*depth)+phase);
+        const size = 4+depth*5;
+        c.save();
+        c.translate(x,y);
+        c.rotate(.38*Math.cos(t*.035+phase));
+        c.globalAlpha = (.5+.38*depth)*Math.min(1,u*12,(1-u)*12);
+        const glow = c.createRadialGradient(0,0,0,0,0,size*2);
+        glow.addColorStop(0,warm?"#ffcb8799":"#92ddff99");
+        glow.addColorStop(1,"#ffffff00");
+        c.fillStyle=glow;
+        c.fillRect(-size*2,-size*2,size*4,size*4);
+        for (const side of [-1,1]) {
+          const span = side*size*(.64+.33*flap+.08*side*Math.cos(phase+t*.04));
+          const lift = size*(.25-.24*flap);
+          c.fillStyle=warm?"#ffb98a":"#95cfff";
+          c.beginPath();
+          c.moveTo(0,0);
+          c.quadraticCurveTo(span*1.25,-size*.2-lift,span,-size*.83-lift);
+          c.quadraticCurveTo(span*.15,-size*.65-lift,0,0);
+          c.fill();
+          c.fillStyle=warm?"#fff1ca":"#e6faff";
+          c.beginPath();
+          c.moveTo(0,0);
+          c.quadraticCurveTo(span,-size*.18,span*.55,size*.57);
+          c.quadraticCurveTo(span*.09,size*.41,0,0);
+          c.fill();
+          c.fillRect(span*.68,-size*.62-lift,1.3,1.3);
+        }
+        c.fillRect(-.6,-size*.45,1.2,size*.91);
+        c.restore();
+      }
+      return;
     }
+    if (!visitor.naturalWidth) return;
+    const u = event === 2 ? ((t+20)%150)/150 : ((t+40)%330)/330;
+    const size = event === 2 ? 74 : 94;
+    c.save();
+    c.translate(140+800*u,event === 2 ? 24+132*u : 108+36*Math.sin(t*.054));
+    c.globalAlpha = .94*Math.min(1,u*12,(1-u)*12);
+    if (event === 0) c.rotate(.16*Math.cos(t*.054));
+    c.drawImage(visitor,-size/2,-size/2,size,size);
+    c.restore();
   }
 
   function sprite(cell: number, x: number, y: number, w: number, h: number, alpha: number, angle = 0) {
@@ -77,7 +114,9 @@ export function livingScene(id: number, season: number, seed: number,
     last = t;
     c.setTransform(scale,0,0,scale,0,0);
     if (stage.complete && stage.naturalWidth) {
-      c.drawImage(stage, 0, 0, 1080, 520);
+      if (scale > 1 && !painting) painting = crispMap(stage);
+      c.imageSmoothingEnabled = scale === 1;
+      c.drawImage(painting ?? stage, 0, 0, 1080, 520);
     } else if (thumb.complete && thumb.naturalWidth) {
       c.imageSmoothingEnabled = true;
       c.drawImage(thumb, 0, 0, 1080, 520);
@@ -211,4 +250,23 @@ export function livingScene(id: number, season: number, seed: number,
     }
     return c.canvas;
   };
+}
+
+// Emphasize small edges once at source resolution, before weather and actors.
+function crispMap(image: HTMLImageElement) {
+  const w=image.naturalWidth, h=image.naturalHeight;
+  const {c}=sheet(w,h);
+  c.drawImage(image,0,0);
+  const pixels=c.getImageData(0,0,w,h);
+  const src=pixels.data.slice(), stride=w*4;
+  for(let y=1;y<h-1;y++) {
+    for(let i=y*stride+4;i<(y+1)*stride-4;i+=4) {
+      for(let j=i;j<i+3;j++) {
+        const edge=4*src[j]-src[j-4]-src[j+4]-src[j-stride]-src[j+stride];
+        pixels.data[j]=src[j]+Math.max(-16,Math.min(16,edge*.38));
+      }
+    }
+  }
+  c.putImageData(pixels,0,0);
+  return c.canvas;
 }

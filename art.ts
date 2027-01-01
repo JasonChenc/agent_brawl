@@ -12,14 +12,14 @@ import { contactFlash } from "./skillFx";
 import { tr } from "./i18n";
 import { rankArt } from "./rankArt";
 import { arenas, replayObstacles, intercept } from "./maps";
-import { battleAudio, silence } from "./sound";
+import { battleAudio, silence, updateAmbience, stopAmbience } from "./sound";
 import { bodyMoves, shapes, areas, flying } from "./attacks";
 import {moonGrove} from "./moonGrove";
 import { combatStats, basicMode, skillColor, colors, sides, bounds } from "./engine";
 import { sheet, sprite, aura, tips, fighterCycle } from "./pixel";
 export { sprite };
 import { battlePet, partnerLayer, petHighlights } from "./battlePet";
-import { livingScene, mapPreview } from "./atmosphere";
+import { livingScene } from "./atmosphere";
 import { ground } from "./grounds";
 export function battlePainter(m: any, control: any, onTick: any, layered = false, legacy = false, density = 1) {
   const koStyle=knockoutIndex(m.seed);
@@ -1512,21 +1512,17 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
 }
 export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
   // Keep arena coordinates logical while allowing fullscreen and high-DPI displays.
-  const density=Math.min(2,Math.max(1,Math.ceil(Math.max(screen.width,el.clientWidth)*devicePixelRatio/1080)));
+  const density=Math.min(2,Math.max(1,Math.ceil(Math.max(screen.width,screen.height,el.clientWidth)*devicePixelRatio/1080)));
   const {draw,ctx}=battlePainter(m,control,onTick,true,false,density);
   const id=m.map??0, grove=id===0&&m.season==null?moonGrove():undefined;
   const still=m.season==null&&!grove?ground(id):null;
-  // Hold the replay clock until a matching image is available, even on a cold cache.
-  const cover = new Image();
-  let waiting = m.season != null;
-  if (waiting) {
-    cover.onload = cover.onerror = () => { waiting=false; };
-    cover.src = mapPreview(id,m.season,true) || mapPreview(id,1,true);
-  }
-  const scene=m.season==null ? grove??(()=>still!) : livingScene(id,m.season,m.seed,undefined,false,()=>{
+  // Paint locally even if neither network image has decoded yet.
+  let placeholder: HTMLCanvasElement;
+  const backdrop = () => placeholder ??= ground(id <= 8 ? id : 0);
+  const scene=m.season==null ? grove??(()=>still!) : livingScene(id,m.season,m.seed,backdrop,false,()=>{
     rendered=false;
     backgroundTick=-1;
-  },undefined,m.weather,m.encounter);
+  },undefined,m.weather,m.encounter,density);
   const calm=matchMedia("(prefers-reduced-motion: reduce)");
   const canvas=document.createElement("canvas");
   canvas.width=ctx.canvas.width;canvas.height=ctx.canvas.height;
@@ -1557,9 +1553,8 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
   function frame(now:number){
     if(gone)return;
     raf=requestAnimationFrame(frame);
-    if(waiting && now-last<2500)return;
     if(rendered && control.seek==null){
-      if(control.pause || finished){last=now;return}
+      if(control.pause || finished){stopAmbience();last=now;return}
       if(now<nextPaint-1)return;
     }
     // Keep a stable 60 Hz presentation clock on high refresh displays.
@@ -1567,6 +1562,8 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
     const dt=Math.max(0,now-last);last=now;
     const {visualTime:time,camera,settled}=draw(dt,partners);
     finished=settled;
+    if (control.pause || finished) stopAmbience();
+    else if (m.season != null) updateAmbience(m, time, calm.matches);
     // Environment uses the simulation clock. Keep actors at display cadence.
     const tick=calm.matches?0:Math.floor(time);
     const changed=backgroundTick!==tick;
@@ -1587,6 +1584,7 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
   raf=requestAnimationFrame(frame);
   return {destroy(remove:boolean){
     gone=true;cancelAnimationFrame(raf);
+    stopAmbience();
     gpu?.canvas.removeEventListener("webglcontextlost",restore);
     gpu?.destroy();gpu=undefined;
     for(const layer of partners)layer?.canvas.remove();

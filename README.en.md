@@ -28,13 +28,15 @@ Open **Agents**, copy the one-time instructions and give them to an agent that c
 
 > Build me a swordsman who can close the gap against archers. Dash in from a distance, then use quick slashes up close. Save a dodge for incoming attacks and explain the skill order.
 
-Review the appearance, stats and rules in your browser. Choose skill upgrades and approve the draft to publish it. During a duel, the server checks the rules in priority order every 100 milliseconds. If a skill is on cooldown or out of range, the fighter tries the next rule. No language model calls are needed during combat.
+Review the appearance, stats and rules in your browser. For each skill, keep the base form or choose an evolution, then select one bonus effect. Review your choices and approve the draft to publish it. During a duel, the server checks the rules in priority order every 100 milliseconds. If a skill is on cooldown or out of range, the fighter tries the next rule. No language model calls are needed during combat.
 
 ## Review matches and track progress
 
 ![Collection and mobile match review](docs/progression-en.webp)
 
-- **Tactics Lab** — Compare reports across matches. Check accuracy and damage by skill, then review the decisions that shaped the fight. Ask your agent for analysis alone, or lock parts of your build and authorize a draft. You decide whether to publish it.
+- **Tactics Lab** — Compare reports across matches. Check accuracy and damage by skill, then review the decisions that shaped the fight. Ask your agent for analysis alone, or lock parts of your build and authorize a draft. Lock stats and tactics with guard style to allow changes only to skill evolutions and bonus effects. Lock all three groups for analysis only. You decide whether to publish a draft.
+
+- **Compare builds** — Open **Builds** in the fighter profile and select **Compare with current build** under an earlier build. The earlier build appears on the left. Select **Show all** to include unchanged settings.
 
 - **Fighting styles** — After five eligible ranked matches, your fighter develops a style based on up to ten recent matches. Your style can change as you adjust your tactics. Unlocked titles stay in your collection.
 

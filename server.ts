@@ -1140,7 +1140,7 @@ function optimization({ s, b, fighter }) {
 }
 post("optimization/context", { code: field }, (args) => {
   const { grant, f, config } = optimization(args);
-  const { art, rules, ...base } = config;
+  const { art, rules, spec: legacySpec, ...base } = config;
   return {
     fighter: f.id,
     v: grant.v,
@@ -1148,7 +1148,6 @@ post("optimization/context", { code: field }, (args) => {
     matches: grant.matches ?? [grant.match], goal: grant.goal, locks: grant.locks,
     config: { ...base, rules: readableRules(rules) },
     options: {
-      specs,
       supports:config.skills.map(s=>optionsFor(s.delivery)),
       branches: Object.fromEntries(Object.entries(effects).map(([k,v])=>[k,v[0]])),
       conditions: schema.properties.rules.items.properties.when.enum,
@@ -1170,7 +1169,7 @@ function repoint(config, points) {
 }
 const buildFields = {
   fxFlip:schema.properties.fxFlip,fxAuto:schema.properties.fxAuto,
-  spec: schema.properties.spec,
+
   branches: {type:"array",minItems:3,maxItems:3,items:{enum:Object.keys(effects)}},
   supports:supportSchema,
 };
@@ -1250,10 +1249,12 @@ post(
       { ...applyTree(config,b), rules, guardStyle: b.guardStyle },
       b.points,
     );
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const sameTree = config.spec === next.spec && same(config.skills, next.skills) &&
+      same(config.supports ?? [[],[],[]], next.supports ?? [[],[],[]]);
     check(
-      config.spec !== next.spec ||
-        JSON.stringify(config.skills) !== JSON.stringify(next.skills) ||
-        JSON.stringify(config.points) !== JSON.stringify(next.points) ||
+      !sameTree ||
+        !same(config.points, next.points) ||
         (config.guardStyle ?? "balanced") !== b.guardStyle ||
         JSON.stringify(readableRules(config.rules)) !==
           JSON.stringify(readableRules(rules)),
@@ -1261,9 +1262,8 @@ post(
       400,
     );
     const locks = grant.locks ?? [];
-    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     check(
-      (!locks.includes("tree") || (config.spec === next.spec && same(config.skills, next.skills) && same(config.supports??[[],[],[]],next.supports??[[],[],[]]))) &&
+      (!locks.includes("tree") || sameTree) &&
       (!locks.includes("points") || same(config.points, next.points)) &&
       (!locks.includes("rules") || ((config.guardStyle ?? "balanced") === next.guardStyle &&
         same(readableRules(config.rules), readableRules(next.rules)))),
@@ -1276,7 +1276,7 @@ post(
       matches: grant.matches ?? [grant.match], goal: grant.goal, locks,
       reason: b.reason,
       skills: config.skills,
-      spec: config.spec,
+      supports: config.supports ?? [[], [], []],
       points: config.points,
       guardStyle: config.guardStyle ?? "balanced",
       rules: config.rules,
@@ -1502,6 +1502,7 @@ post(
   "fighters/:id/tactics",
   {
     ...buildFields,
+    spec: schema.properties.spec,
     points: allocation,
     restore: { type: "integer", minimum: 1 },
     v: { type: "integer", minimum: 1 },

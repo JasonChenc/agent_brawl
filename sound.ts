@@ -1,3 +1,4 @@
+import {createAmbience} from "./ambience";
 import {museOf} from "./muses";
 import { sounds, sampleRate } from "./soundBank";
 const weapons = ["sword", "staff", "axe", "cannon", "bow", "knife"];
@@ -75,7 +76,18 @@ async function loadBank() {
 }
 const voices = new Set<AudioBufferSourceNode>();
 export const getSound = () => ({ volume, muted });
+let ambience: ReturnType<typeof createAmbience> | undefined;
+export function stopAmbience() {
+  ambience?.stop();
+  ambience = undefined;
+}
+export function updateAmbience(scene: Parameters<typeof createAmbience>[2], time: number, calm: boolean) {
+  if (!ctx || muted || document.hidden || ctx.state !== "running") return;
+  ambience ??= createAmbience(ctx,master,scene);
+  ambience.tick(time,calm);
+}
 export function silence() {
+  stopAmbience();
   for (const source of voices) source.stop();
   voices.clear();
 }

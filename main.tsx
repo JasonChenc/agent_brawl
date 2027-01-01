@@ -1617,7 +1617,7 @@ function Review({ d, refresh, copy, original }) {
           </b>
           {d.optimization.matches?.length > 0 && <small>{tr("分析样本")} · {d.optimization.matches.length} {tr("场")}　{d.optimization.goal}</small>}
           <p>{d.optimization.reason}</p>
-          {d.optimization.skills && <DraftComparison key={d.id} current={{...f, points:d.optimization.points, guardStyle:d.optimization.guardStyle,rules:d.optimization.rules,skills:d.optimization.skills,spec:d.optimization.spec}} next={f}/>}
+          {d.optimization.skills && <DraftComparison key={d.id} current={{...f, supports:d.optimization.supports ?? f.supports, points:d.optimization.points, guardStyle:d.optimization.guardStyle,rules:d.optimization.rules,skills:d.optimization.skills}} next={f}/>}
           <RuleWarnings rules={f.rules}/>
         </div>
       )}
@@ -2105,6 +2105,14 @@ function Detail({ lab, initialTab = "概览", f, item, refresh, edit, sync, wing
                         {pointSummary(v.points)}
                       </small>
                     </div>
+                    {i + 1 < item.v && (
+                      <details className="buildHistoryDiff">
+                        <summary style={{ cursor: "pointer", color: "#ffda80", paddingBlock: 8 }}>
+                          {tr("与当前方案对比")} · Build {i + 1} → {item.v}
+                        </summary>
+                        <DraftComparison current={v} next={item.versions[item.v - 1]} versions={[i + 1, item.v]} />
+                      </details>
+                    )}
                     {item.mine && i < item.v - 1 && (
                       <button
                         onClick={async () => {
@@ -2756,6 +2764,7 @@ function App() {
           history.replaceState(null, "", "/");
           return;
         }
+        warmMap(replay.map, replay.season);
         await Promise.all(muses.filter(muse=>replay.ids?.includes(muse.id)).map(muse=>atlas(muse).decode().catch(()=>undefined)));
         if (new URLSearchParams(location.search).get("match") !== id) return;
         show(replay);
@@ -2786,8 +2795,17 @@ function App() {
       random: !opponent && !fighter.startsWith("muse-"),
     });
   }
+  function warmMap(id: number, season: number) {
+    if (season == null) return;
+    for (const thumb of [true, false]) {
+      const image = new Image();
+      image.fetchPriority = "high";
+      image.src = mapPreview(id, season, thumb);
+    }
+  }
   async function startFight(fighter: string, opponent: any, plan: string, friendly = false, retry = false) {
     unlock();
+    if (opponent) warmMap(map, season);
     const result = await api("matches", {
       map,
       season: season < 0 ? undefined : season,
