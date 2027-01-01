@@ -67,6 +67,7 @@ export function providerRoutes(
   db: PrismaClient,
   environment: string,
   hash: (s?: string) => string,
+  fetchModels: typeof fetch = fetch,
 ) {
   app.post("/api/admin/providers", async (req, res) => {
     if (
@@ -111,6 +112,40 @@ export function providerRoutes(
     const body = (req.body as any) || {};
     const { expected, action, source } = body;
     let { base, model, key, enabled } = body;
+    if (action === "models") {
+      res.header("Cache-Control","no-store");
+      if(process.env.ADMIN_ENABLED!=="1" || process.env.PROVIDERS_ENABLED!=="1" ||
+         !approved(base) || typeof key!=="string" || !/^\S{8,1024}$/.test(key))
+        return res.code(400).send({});
+      const audit={actor,environment,action:"provider.models",requestId:req.id};
+      try {
+        const response=await fetchModels(base.replace(/\/images$/, "/models"),{
+          headers:{Authorization:"Bearer "+key,Accept:"application/json"},
+          redirect:"error",signal:AbortSignal.timeout(8000),
+        });
+        if(!response.ok || !response.body) throw Error();
+        const reader=response.body.getReader();
+        const chunks:Uint8Array[]=[];
+        let size=0;
+        for (;;) {
+          const {done,value}=await reader.read();
+          if(done) break;
+          if((size+=value.length)>2_000_000){await reader.cancel();throw Error();}
+          chunks.push(value);
+        }
+        const body=JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        const list=body.data ?? body.models ?? body;
+        if(!Array.isArray(list)) throw Error();
+        const models=[...new Set(list.map(v=>typeof v==="string"?v:v?.id)
+          .filter(v=>typeof v==="string" && /^[-.\w]{1,100}$/.test(v) && !v.includes(key)))].sort();
+        if(!models.length) throw Error();
+        await db.adminAudit.create({data:{...audit,result:"ok"}});
+        return {models};
+      } catch {
+        await db.adminAudit.create({data:{...audit,result:"denied"}});
+        return res.code(502).send({});
+      }
+    }
     let keyVersion = expected + 1;
     if (action !== undefined) {
       if (

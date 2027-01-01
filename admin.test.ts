@@ -266,6 +266,22 @@ try {
   assert.equal(await providerConfig(db), null);
   assert.ok((await providerConfig(db, false, 1))?.key === cfg.key);
   assert.equal(await providerConfig(db, false, 999), null);
+  {
+    const catalog=Fastify();
+    let calls=0;
+    providerRoutes(catalog,db,"test",()=>createHash("sha256").update(tokens[0]).digest("hex"), async (url,options)=>{
+      calls++;
+      assert.equal(url,"https://token-link.net/v1/models");
+      assert.equal(options?.redirect,"error");
+      assert.ok(new Headers(options?.headers).get("Authorization")==="Bearer "+cfg.key);
+      return Response.json({data:[{id:"image-beta"},{id:"image-beta"},{id:"bad name"},{id:cfg.key}]});
+    });
+    const models=(base:string)=>catalog.inject({method:"POST",url:"/api/admin/providers",payload:{base,key:cfg.key,action:"models"}});
+    assert.equal((await models("https://example.invalid/v1/images")).statusCode,400);
+    assert.deepEqual((await models(defaultBase)).json(),{models:["image-beta"]});
+    assert.equal(calls,1);
+    await catalog.close();
+  }
   const changeProvider = async (
     action: string,
     source: number,
@@ -1231,6 +1247,24 @@ try {
   assert.equal((await get("users?filter=invalid")).status,400);
   assert.equal((await (await get("users?filter=unnamed&q=Fixture1")).json()).rows.length,0);
   assert.equal((await (await get("users?filter=named&q=Fixture1")).json()).rows.length,1);
+  {
+    const original=(await db.recordKV.findUniqueOrThrow({where:{id:"state"}})).data as any;
+    const older={...state.history[0],ids:["other","fixture"],names:["Target","Fixture"],winner:1,mode:"排位赛",at:1000};
+    const history=[...Array.from({length:26},(_,i)=>({...state.history[0],id:randomUUID(),at:2000+i})),older];
+    const lookup=async (params:string)=>(await get("detail?id="+ids[1]+"&"+params)).json();
+    try {
+      await db.recordKV.update({where:{id:"state"},data:{data:{...original,history}}});
+      const filtered=await lookup("q=target&from=1000&until=2000&fighter=fixture&mode=排位赛&outcome=win");
+      assert.equal(filtered.matchCount,1);
+      assert.equal(filtered.matches[0].side,1);
+      assert.equal((await lookup("q=fixture")).matchCount,0);
+      assert.equal((await lookup("until=1000")).matchCount,0);
+      assert.equal((await lookup("page=1")).matches.length,2);
+      assert.equal((await get("detail?id="+ids[1]+"&until=1000&from=1000")).status,400);
+    } finally {
+      await db.recordKV.update({where:{id:"state"},data:{data:original}});
+    }
+  }
   const list = await (await get("users?q=Fixture1")).json();
   assert.deepEqual(list.rows, [{ id: ids[1], nickname: "Fixture1", username: ids[1], providerName: null }]);
   assert.deepEqual(
@@ -1289,9 +1323,22 @@ try {
         ),
       );
       await page.locator(".labCopies button").last().click();
+      await page.locator(".replaySearch input[name=opponent]").fill("Bot");
+      await page.locator(".replaySearch button[type=submit]").click();
+      await page.locator(".matchList a").waitFor();
       for (let i = 1; i < 10; i++) {
         await page.locator("nav").first().locator("button").nth(i).click();
         await page.locator("header b").waitFor();
+        if (i === 4) {
+          await page.route("**/api/admin/providers",route=>route.request().method()==="POST"
+            ? route.fulfill({json:{models:["image-blue","image-gold"]}}):route.continue());
+          await page.locator("input[name=key]").fill("test-only-value");
+          await page.locator("form.compose button[type=button]").first().click();
+          await page.locator("select[name=model]").selectOption("image-blue");
+          await page.locator("input[name=key]").fill("changed-value");
+          assert.equal(await page.locator("select[name=model]").count(),0);
+          await page.unroute("**/api/admin/providers");
+        }
         if (i === 5) {
           const theme = page.locator("select[name=theme]");
           await theme.selectOption("checkin");

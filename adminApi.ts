@@ -354,6 +354,11 @@ export function adminApi(
       q?: string;
       id?: string;
       page?: string;
+      from?: string;
+      until?: string;
+      mode?: string;
+      fighter?: string;
+      outcome?: string;
       filter?: string;
       result?: string;
       anchor?: string;
@@ -973,16 +978,26 @@ export function adminApi(
       .filter((f) => f.owner === id)
       .map(({ id, elo, versions }) => ({ id, elo, versions }));
     const ids = new Set(fighters.map((f) => f.id));
-    const matches = (state?.history ?? [])
-      .filter((m) => m.ids?.some((fid) => ids.has(fid)))
-      .slice(paging.skip, paging.skip + 25)
-      .map(({ id, names, versions, at, map }) => ({
-        id,
-        names,
-        versions,
-        at,
-        map,
-      }));
+    const {from="",until="",mode="",fighter="",outcome=""}=req.query;
+    if (![from,until].every(v=>typeof v==="string" && (!v || /^\d{1,15}$/.test(v))) ||
+        (from && until && Number(from)>=Number(until)) ||
+        typeof mode!=="string" || mode.length>80 ||
+        typeof fighter!=="string" || fighter.length>80 ||
+        !["","win","loss","draw"].includes(outcome)) return reply.code(400).send({});
+    const modes=new Set<string>();
+    const history=(state?.history ?? []).flatMap(m=>{
+      if(!Array.isArray(m.ids) || m.ids.length!==2) return [];
+      const side=m.ids.findIndex(fid=>ids.has(fid) && (!fighter || fid===fighter));
+      if(side<0) return [];
+      const opponent=1-side;
+      if(m.mode) modes.add(m.mode);
+      const result=m.winner===-1?"draw":m.winner===side?"win":m.winner===opponent?"loss":"";
+      if((from && !(m.at>=Number(from))) || (until && !(m.at<Number(until))) ||
+         (mode && m.mode!==mode) || (outcome && outcome!==result) ||
+         (q && m.ids[opponent]!==q && !String(m.names?.[opponent]??"").toLowerCase().includes(q.toLowerCase()))) return [];
+      return [{id:m.id,names:m.names,versions:m.versions,at:m.at,map:m.map,mode:m.mode,side,result}];
+    }).sort((a,b)=>b.at-a.at);
+    const matches=history.slice(paging.skip,paging.skip+25);
     const grants =
       allowed.role === "root"
         ? await db.adminGrant.findMany({
@@ -1018,6 +1033,8 @@ export function adminApi(
       restrictions,
       fighters,
       matches,
+      matchCount:history.length,
+      modes:[...modes],
       grants,
       canCompensate: !!grants && actor !== id && compensationEnabled(),
       canGrant: !!grants && actor !== id && grantsEnabled(),

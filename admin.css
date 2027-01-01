@@ -226,3 +226,18 @@ body:has(.consoleShell) {background:#0e1220;font-family:Inter,"Segoe UI","Micros
  .buildTable :is(th,td) {padding:6px}
  .workspace article {padding:10px}
 }
+.workspace .replaySearch {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:12px;align-items:end}
+.replaySearch label {color:#c4cde2}
+.replaySearch :is(input,select) {display:block;width:100%;margin-top:4px}
+#replays {scroll-margin-top:20px}
+.matchList a {display:grid;grid-template-columns:1.3fr 1fr 24px 1fr .7fr .6fr 18px;align-items:center;gap:10px;padding:12px 14px;text-decoration:none;color:#edf2ff;border:0;border-bottom:1px solid #374159;border-radius:0;background:#161e30}
+.matchList a:hover {background:#22334c}
+.matchList time,.matchList span:nth-child(3) {font-size:13px;color:#b2c0db}
+.matchList .loss {color:#ff9f9f}
+.matchList .draw {color:#ffd483}
+@media(max-width:950px){
+ .matchList a {grid-template-columns:1fr 24px 1fr auto;gap:6px}
+ .matchList time {grid-column:1/4}
+ .matchList a>small {grid-row:1;grid-column:4}
+ .matchList a>span:last-child {display:none}
+}

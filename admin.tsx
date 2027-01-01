@@ -108,6 +108,7 @@ const modules = {
 function accountName(a) {
   return a?.nickname || a?.providerName || a?.username || a?.id?.slice(0,8);
 }
+const results={win:"胜利",loss:"战败",draw:"平局"};
 const filters: Record<string,{hint:string,options:string[][]}> = {
   users:{hint:"昵称、战士名、账号、ID 或完整邮箱",options:[["named","已设置昵称"],["unnamed","未设置昵称"]]},
   jobs:{hint:"账号或任务 ID",options:[["running","生图中"],["queued","排队中"],["failed","最近一次失败"],["review","待核对"],["idle","空闲"]]},
@@ -129,6 +130,7 @@ function Dashboard({ identity }) {
     page: number;
     q: string;
     id: string;
+    replay?: {from:string;until:string;mode:string;outcome:string;fighter:string};
     filter?: string;
     result?: string;
     anchor?: string;
@@ -160,6 +162,9 @@ function Dashboard({ identity }) {
               id,
               page: String(page),
               filter:query.filter || "",
+              ...(view==="detail" && query.replay ? {...query.replay,
+                from:query.replay.from ? String(Date.parse(query.replay.from)):"",
+                until:query.replay.until ? String(Date.parse(query.replay.until)):""}:{}),
               ...(view === "audit"
                 ? { result: query.result || "", anchor: query.anchor || "" }
                 : {}),
@@ -184,6 +189,9 @@ function Dashboard({ identity }) {
       });
     return () => controller.abort();
   }, [query]);
+  useEffect(()=>{
+    if(view==="detail" && data?.matches && (query.replay || page)) document.getElementById("replays")?.scrollIntoView();
+  },[data,query]);
   const active = view === "detail" ? "users" : view;
   const writable = identity.writable.includes(active);
   return (
@@ -748,21 +756,46 @@ function Dashboard({ identity }) {
                     .reverse()}
                 </article>
               ))}
-              <h2>{t("对局回放")}</h2>
-              {data.matches.map((m) => (
-                <a
-                  key={m.id}
-                  href={"/?match=" + encodeURIComponent(m.id)}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {m.names.join(" × ")} ↗
-                  <small>
-                    {new Date(m.at).toLocaleString()} · Build{" "}
-                    {m.versions.join(" / ")}
-                  </small>
+              <h2 id="replays">{t("对局回放")} · {data.matchCount}</h2>
+              <form className="replaySearch" onSubmit={e=>{
+                e.preventDefault();
+                const values = new FormData(e.currentTarget);
+                const get=(key:string)=>String(values.get(key)||"");
+                if(get("until") && get("from")>=get("until")) return alert(t("结束时间须晚于开始时间"));
+                set({view,id,page:0,q:get("opponent").trim(),replay:{
+                  from:get("from"),until:get("until"),mode:get("mode"),fighter:get("fighter"),outcome:get("outcome")
+                }});
+              }}>
+                <label>{t("对手")}<input name="opponent" maxLength={80} defaultValue={q} placeholder={t("战士名或战士 ID")} /></label>
+                <label>{t("己方战士")}<select name="fighter" defaultValue={query.replay?.fighter}>
+                  <option value="">{t("全部")}</option>
+                  {data.fighters.map(f=><option key={f.id} value={f.id}>{f.versions.at(-1)?.name || f.id}</option>)}
+                </select></label>
+                <label>{t("开始时间")}<input name="from" type="datetime-local" defaultValue={query.replay?.from}/></label>
+                <label>{t("结束时间（不含）")}<input name="until" type="datetime-local" defaultValue={query.replay?.until}/></label>
+                <label>{t("对局模式")}<select name="mode" defaultValue={query.replay?.mode}>
+                  <option value="">{t("全部")}</option>
+                  {data.modes.map(m=><option key={m} value={m}>{t(m)}</option>)}
+                </select></label>
+                <label>{t("胜负")}<select name="outcome" defaultValue={query.replay?.outcome}>
+                  <option value="">{t("全部")}</option>
+                  {Object.entries(results).map(([key,label])=><option key={key} value={key}>{t(label)}</option>)}
+                </select></label>
+                <button type="submit">{t("检索")}</button>
+                <button type="button" onClick={()=>set({view,id,q:"",page:0,replay:{from:"",until:"",mode:"",fighter:"",outcome:""}})}>{t("重置筛选")}</button>
+              </form>
+              <div className="matchList">
+              {data.matches.map(m=>(
+                <a key={m.id} href={"/?match="+encodeURIComponent(m.id)} target="_blank" rel="noreferrer">
+                  <time>{new Date(m.at).toLocaleString()}</time>
+                  <span>{m.names[m.side]} <small>Build {m.versions[m.side]}</small></span>
+                  <span>VS</span><span>{m.names[1-m.side]} <small>Build {m.versions[1-m.side]}</small></span>
+                  <small>{m.mode?t(m.mode):"—"}</small>
+                  <b className={m.result}>{m.result?t(results[m.result]):"—"}</b>
+                  <span>↗</span>
                 </a>
               ))}
+              </div>
             </>
           )}
           {!(data.matches ?? data.rows).length && <p>{t("暂无记录")}</p>}
@@ -778,7 +811,7 @@ function Dashboard({ identity }) {
             {page + 1}
             <button
               disabled={
-                view === "audit"
+                view === "detail" ? (page+1)*25>=data.matchCount : view === "audit"
                   ? !data.more
                   : Math.max(
                       (data.matches ?? data.rows).length,
@@ -1650,6 +1683,27 @@ function Providers({ data, refresh, page }) {
   const [base, setBase] = useState(
     current?.base || "https://token-link.net/v1/images",
   );
+  const [models,list]=useState<string[]>([]);
+  const [loading,loadingModels]=useState(false);
+  const [manual,manualMode]=useState(false);
+  const [model,setModel]=useState(current?.model || "gpt-image-2.6-sunburst");
+  const [lookupError,setLookupError]=useState(false);
+  const [search,searchModels]=useState("");
+  function clearModels(){
+    list([]);searchModels("");setLookupError(false);manualMode(false);setModel("");
+  }
+  async function discover(form:HTMLFormElement){
+    const fields=new FormData(form);
+    loadingModels(true);setLookupError(false);
+    try {
+      const res=await adminWrite("/api/admin/providers",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({action:"models",base,key:fields.get("key"),...proof.read()})});
+      if(!res.ok) throw Error();
+      const {models}=await res.json();
+      list(models);searchModels("");manualMode(false);
+      setModel(models.includes(model)?model:"");
+    }catch{setLookupError(true)}finally{loadingModels(false)}
+  }
   async function publish(fields?: FormData, action?: string, source?: number) {
     if (
       !confirm(
@@ -1692,7 +1746,6 @@ function Providers({ data, refresh, page }) {
           onSubmit={(e) => {
             e.preventDefault();
             const values = new FormData(e.currentTarget);
-            e.currentTarget.reset();
             void publish(values);
           }}
         >
@@ -1703,7 +1756,7 @@ function Providers({ data, refresh, page }) {
               type="url"
               name="base"
               value={base}
-              onChange={(e) => setBase(e.target.value)}
+              disabled={loading} onChange={(e) => {setBase(e.target.value);clearModels()}}
             />
           </label>
           <details>
@@ -1714,25 +1767,23 @@ function Providers({ data, refresh, page }) {
               </small>
             ))}
           </details>
-          <label>
-            {t("模型")}
-            <input
-              name="model"
-              required
-              defaultValue={current?.model || "gpt-image-2.6-sunburst"}
-            />
+          <label>API Key
+            <input type="password" autoComplete="new-password" name="key" required minLength={8} maxLength={1024} disabled={loading} onChange={clearModels}/>
           </label>
-          <label>
-            API Key
-            <input
-              type="password"
-              autoComplete="new-password"
-              name="key"
-              required
-              minLength={8}
-            />
-          </label>
-          <button>{t("保存")}</button>
+          <button type="button" disabled={loading} onClick={e=>discover(e.currentTarget.form!)}>{loading?"…":t("获取模型")}</button>
+          {lookupError && <p role="alert">{t("无法加载模型，请检查地址、密钥和管理员验证，或手动填写。")}</p>}
+          {models.length>0 && <>
+            <small>{t("服务商模型列表，部分模型可能不支持生图。")}</small>
+            <label><input type="checkbox" checked={manual} onChange={e=>{manualMode(e.target.checked);setModel("")}}/>{t("手动填写")}</label>
+          </>}
+          {models.length>0 && !manual ? <>
+            <input type="search" aria-label={t("搜索模型")} placeholder={t("搜索模型")} value={search} onChange={e=>searchModels(e.target.value)}/>
+            <label>{t("模型")}<select name="model" required value={model} onChange={e=>setModel(e.target.value)}>
+              <option value="">{t("选择模型")}</option>
+              {models.filter(m=>m===model || m.toLowerCase().includes(search.toLowerCase())).map(m=><option key={m}>{m}</option>)}
+            </select></label>
+          </> : <label>{t("模型")}<input name="model" required value={model} onChange={e=>setModel(e.target.value)}/></label>}
+          <button disabled={loading}>{t("保存")}</button>
           <button type="button" onClick={() => publish()}>
             {t("紧急停用")}
           </button>
