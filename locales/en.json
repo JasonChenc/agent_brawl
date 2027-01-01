@@ -1,4 +1,5 @@
 {
+  "当前环境未开放此模块的写入权限。": "Writes are disabled for this module in this environment.",
   "v2.7.1 · 消息分类 · 2027-01-02": "v2.7.1 · Inbox tabs · 2027-01-02",
   "消息中心改为居中显示，可通过顶部标签切换分类，未读消息会高亮显示。": "The message center now opens in the middle of the screen. Switch categories with the tabs at the top and spot unread messages by their highlight.",
   "v2.7.0 · 消息中心 · 2027-01-02": "v2.7.0 · Message center · 2027-01-02",
@@ -288,7 +289,7 @@
   "消息中心": "Inbox",
   "全部": "All",
   "未读": "Unread",
-  "公告": "Notices",
+  "公告": "Announcements",
   "个人消息": "Personal",
   "本页全部已读": "Mark page as read",
   "消息同步失败": "Could not sync messages",

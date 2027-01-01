@@ -212,7 +212,7 @@ try {
     await restricted.locator("nav").first().locator("button").count(),
     1,
   );
-  assert.ok((await restricted.locator("header").innerText()).includes(ids[1]));
+  assert.ok((await restricted.locator("main > header").innerText()).includes(ids[1]));
   assert.equal(
     (await post("admin/grants", 0, { ...delegation, grant: false })).status,
     200,
@@ -1171,7 +1171,7 @@ try {
   await db.account.deleteMany({ where: { id: { in: recipients } } });
   await db.announcement.deleteMany({ where: { recipient: ids[1] } });
   const list = await (await get("users?q=Fixture1")).json();
-  assert.deepEqual(list.rows, [{ id: ids[1], nickname: "Fixture1" }]);
+  assert.deepEqual(list.rows, [{ id: ids[1], nickname: "Fixture1", username: ids[1], providerName: null }]);
   assert.deepEqual(
     (await (await get("users?q=knight")).json()).rows,
     list.rows,
@@ -1203,6 +1203,8 @@ try {
     for (const width of [320, 390, 1440]) {
       await page.setViewportSize({ width, height: 844 });
       await page.goto(base + "/admin");
+      await page.locator(".row").first().waitFor();
+      if (process.env.ADMIN_SHOTS && locale === "zh-CN") await page.screenshot({path:process.env.ADMIN_SHOTS+"/console"+width+".png"});
       await page.getByText("Fixture1", { exact: false }).first().click();
       assert.equal(
         await page.locator("a").getAttribute("href"),

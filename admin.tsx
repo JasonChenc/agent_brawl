@@ -1,3 +1,4 @@
+import { Users, History, Megaphone, SlidersHorizontal, Images, CalendarDays, ListChecks, ChartColumn, Receipt, FlaskConical, ChevronRight } from "lucide-react";
 import React, { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { dictionaries, languageOf } from "./locale";
@@ -98,6 +99,14 @@ async function adminWrite(url: string, options: RequestInit) {
     window.dispatchEvent(new CustomEvent("admin-write", { detail: id }));
   return response;
 }
+const modules = {
+  users: ["用户检索", Users], audit: ["访问审计", History], notices: ["公告", Megaphone],
+  flags: ["功能开关", SlidersHorizontal], providers: ["生图服务", Images], campaigns: ["活动", CalendarDays],
+  jobs: ["生图任务", ListChecks], reports: ["运营报表", ChartColumn], ledger: ["额度流水", Receipt], lab: ["测试实验室", FlaskConical]
+} as const;
+function accountName(a) {
+  return a?.nickname || a?.providerName || a?.username || a?.id?.slice(0,8);
+}
 function Dashboard({ identity }) {
   const [copies, setCopies] = useState<any[]>([null, null]);
   const [lastWrite, rememberWrite] = useState("");
@@ -164,8 +173,10 @@ function Dashboard({ identity }) {
       });
     return () => controller.abort();
   }, [query]);
+  const active = view === "detail" ? "users" : view;
+  const writable = identity.writable.includes(active);
   return (
-    <main>
+    <main className="consoleShell">
       <header>
         <strong>AGENT BRAWL / ADMIN</strong>
         <span className={identity.environment}>
@@ -174,7 +185,7 @@ function Dashboard({ identity }) {
         </span>
         <ServerTime identity={identity} />
         <small>
-          {t("当前账号")} · {identity.actor}
+          {t("当前账号")} · {accountName(identity.self)} <span className="actorId">{identity.actor}</span>
         </small>
         {identity.roles.map((r) => (
           <small key={r.role}>
@@ -182,60 +193,22 @@ function Dashboard({ identity }) {
             {r.expiresAt ? new Date(r.expiresAt).toISOString() : t("长期有效")}
           </small>
         ))}
-        {data?.environment && (
-          <b>
-            {t(
-              identity.writable.includes(view === "detail" ? "users" : view)
-                ? "可写入"
-                : "只读",
-            )}
-          </b>
-        )}
       </header>
-      <nav>
-        {[
-          "users",
-          "audit",
-          "notices",
-          "flags",
-          "providers",
-          "campaigns",
-          "jobs",
-          "reports",
-          "ledger",
-          "lab",
-        ]
-          .filter((v) => identity.views.includes(v))
-          .map((v) => (
-            <button
-              key={v}
-              aria-pressed={v === view}
-              onClick={() => set({ view: v, page: 0, q: "", id: "" })}
-            >
-              {t(
-                v === "lab"
-                  ? "测试实验室"
-                  : v === "ledger"
-                    ? "额度流水"
-                    : v === "jobs"
-                      ? "生图任务"
-                      : v === "reports"
-                        ? "运营报表"
-                        : v === "campaigns"
-                          ? "活动"
-                          : v === "providers"
-                            ? "生图服务"
-                            : v === "flags"
-                              ? "功能开关"
-                              : v === "users"
-                                ? "用户检索"
-                                : v === "notices"
-                                  ? "公告"
-                                  : "访问审计",
-              )}
-            </button>
-          ))}
+      <nav className="sideMenu">
+        {Object.entries(modules).filter(([key]) => identity.views.includes(key)).map(([key, [label, Icon]]) => (
+          <button key={key} aria-pressed={key === active}
+            onClick={() => set({ view: key, page: 0, q: "", id: "" })}>
+            <Icon size={18} aria-hidden />{t(label)}
+          </button>
+        ))}
       </nav>
+      <section className="workspace">
+        <header>
+          <h1>{t(modules[active][0])}</h1>
+          {data?.environment && <b>{t(writable ? "可写入" : "只读")}</b>}
+        </header>
+        {data?.environment && !writable && ["flags","providers","campaigns","notices"].includes(active) &&
+          <p className="reason">{t("当前环境未开放此模块的写入权限。")}</p>}
       {lastWrite && identity.views.includes("audit") && view !== "audit" && (
         <button
           onClick={() => set({ view: "audit", q: lastWrite, id: "", page: 0 })}
@@ -651,7 +624,9 @@ function Dashboard({ identity }) {
                     set({ view: "detail", page: 0, id: r.id, q: "" });
                   }}
                 >
-                  {r.nickname || "—"} <small>{r.id}</small> ›
+                  <span className="initial">{Array.from(String(accountName(r)))[0]}</span>
+                  <span>{accountName(r)}{r.nickname && r.username && r.username !== r.nickname && <small>{r.username}</small>}</span>
+                  <small title={r.id}>ID · {r.id.slice(0,8)}</small><ChevronRight size={18} aria-hidden />
                 </button>
               ) : (
                 <article key={r.id}>
@@ -691,8 +666,9 @@ function Dashboard({ identity }) {
                 </button>
               )}
               <h2>
-                {data.account.nickname} <small>{id}</small>
+                {accountName(data.account)} <small>{id}</small>
               </h2>
+              {identity.views.includes("flags") && <button onClick={() => set({view:"flags", q:id, page:0, id:""})}>{t("功能开关")}</button>}
               <p>
                 {t("剩余生图额度")} {data.quota.remaining} · {t("已用")}{" "}
                 {data.quota.used} · {t("额外额度")} {data.quota.bonus}
@@ -814,6 +790,7 @@ function Dashboard({ identity }) {
           </nav>
         </>
       )}
+      </section>
     </main>
   );
 }

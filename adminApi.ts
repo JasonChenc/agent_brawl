@@ -10,6 +10,9 @@ import { scanHealth } from "./atlasHealth";
 import type { FastifyInstance } from "fastify";
 import type { PrismaClient } from "@prisma/client";
 import { features, flagGroup, isGroup, explainRules } from "./accessRules";
+function adminAccount(a) {
+  return a && { ...a, username: /[:@]/.test(a.username) ? null : a.username };
+}
 export function adminApi(
   app: FastifyInstance,
   db: PrismaClient,
@@ -146,9 +149,9 @@ export function adminApi(
       return reply.code(400).send({});
     const row = await db.account.findUnique({
       where: { email: email.toLowerCase() },
-      select: { id: true, nickname: true },
+      select: { id: true, nickname: true, username: true, providerName: true },
     });
-    return { environment, rows: row ? [row] : [] };
+    return { environment, rows: row ? [adminAccount(row)] : [] };
   });
   app.post("/api/admin/jobs/:operation", async (req, reply) => {
     const { operation } = req.params as { operation: string };
@@ -438,7 +441,9 @@ export function adminApi(
         campaigns: process.env.CAMPAIGNS_ENABLED === "1",
         jobs: true,
       };
+      const self = await db.account.findUnique({where:{id:actor},select:{username:true,nickname:true,providerName:true}});
       return {
+        self: adminAccount(self),
         actor,
         environment,
         roles,
@@ -891,14 +896,12 @@ export function adminApi(
         anchor: anchor || rows[0]?.id,
       };
     }
-    const select = { id: true, nickname: true };
-    if (view === "users")
-      return {
-        environment,
-        rows: q
-          ? await db.$queryRaw`
-          SELECT a.id, a.nickname FROM "Account" a
-          WHERE a.id = ${q} OR a.username = ${q}
+    const select = { id: true, nickname: true, username: true, providerName: true };
+    if (view === "users") {
+      const rows = q
+          ? await db.$queryRaw<any[]>`
+          SELECT a.id, a.nickname, a.username, a."providerName" FROM "Account" a
+          WHERE a.id = ${q} OR a.username IN (${q}, lower(${q}))
              OR strpos(lower(a.nickname),lower(${q})) > 0
              OR a.id IN (
                SELECT f->>'owner' FROM "RecordKV" r
@@ -911,8 +914,9 @@ export function adminApi(
               select,
               orderBy: { id: "asc" },
               ...paging,
-            }),
-      };
+            });
+      return { environment, rows: rows.map(adminAccount) };
+    }
     const account = await db.account.findUnique({ where: { id }, select });
     if (!account) return reply.code(404).send({});
     const state: any = (
@@ -960,7 +964,7 @@ export function adminApi(
       await db.$queryRaw`SELECT g."campaignId",g."createdAt" FROM "RewardGrant" g JOIN "Campaign" c ON c.id=g."campaignId" WHERE g."accountId"=${id} AND c.environment=${environment} ORDER BY g."createdAt" DESC LIMIT 10`;
     return {
       environment,
-      account,
+      account: adminAccount(account),
       quota: {
         used: image?.used ?? 0,
         bonus: image?.bonus ?? 0,

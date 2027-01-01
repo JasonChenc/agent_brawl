@@ -294,7 +294,7 @@ export function NoticeCenter({
                   choose(k);
                 }}
               >
-                {tr(k)}
+                {k === "公告" && language === "en" ? "Notices" : tr(k)}
               </button>
             ))}
         </div>
