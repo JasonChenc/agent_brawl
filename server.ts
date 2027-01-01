@@ -505,6 +505,11 @@ if (db && !test) {
     res.header("Cache-Control", "no-store");
     const a = await account(req.headers.cookie);
     return {
+      admin: env.ADMIN_ENABLED === "1" && !!(await db.adminGrant.findFirst({
+        where: {accountId:a.id,environment,role:{in:["root","service","publisher","editor","support","audit",...(!prod?["tester"]:[])]},
+          OR:[{expiresAt:null},{expiresAt:{gt:new Date()}}]},
+        select:{role:true},
+      })),
       username: a.username,
       email: a.email,
       providerName: a.providerName,

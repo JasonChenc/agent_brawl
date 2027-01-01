@@ -1,3 +1,4 @@
+import { adminApi } from "./adminApi";
 import { campaigns } from "./campaigns";
 import { providerRoutes } from "./providerConfig";
 import { notices } from "./notices";
@@ -296,11 +297,12 @@ try {
   assert.ok((await providerConfig(db, false, 1))?.key === cfg.key);
   const isolated = Fastify();
   const prodActor = () => createHash("sha256").update(tokens[0]).digest("hex");
+  adminApi(isolated, db, "production", prodActor);
   campaigns(isolated, db, "production", prodActor);
   providerRoutes(isolated, db, "production", prodActor);
   const productionDraft = randomUUID();
   const isolatedModel = "fixture-" + randomUUID();
-  const controls = ["ADMIN_PROVIDER_WRITES", "ADMIN_CAMPAIGN_WRITES"];
+  const controls = ["ADMIN_GRANT_WRITES", "ADMIN_PROVIDER_WRITES", "ADMIN_CAMPAIGN_WRITES"];
   const savedControls = controls.map((k) => process.env[k]);
   const submitProd = async (path: string, payload: any) =>
     (
@@ -365,6 +367,16 @@ try {
         passwordHash: (await derivePassword(proof, salt)).toString("hex"),
       },
     });
+    const assignment = { ...delegation, role: "editor", password: proof };
+    delete process.env.ADMIN_GRANT_WRITES;
+    assert.equal(await submitProd("grants", assignment), 403);
+    process.env.ADMIN_GRANT_WRITES = "1";
+    assert.equal(await submitProd("grants", {...assignment, password:""}), 403);
+    assert.equal(await submitProd("grants", {...assignment, id:ids[0]}), 403);
+    assert.equal(await submitProd("grants", {...assignment, role:"tester"}), 400);
+    assert.equal(await submitProd("grants", assignment), 200);
+    assert.equal(await db.adminGrant.count({where:{environment:"production",accountId:ids[1],role:"editor"}}),1);
+    assert.equal(await submitProd("grants", {...assignment, grant:false}), 200);
     assert.equal(await write(""), 403);
     assert.equal(await write(randomUUID()), 403);
     delete process.env.ADMIN_NOTICE_WRITES;
@@ -441,7 +453,14 @@ try {
         environment: "production",
       },
     });
-    assert.equal(audit.filter((a) => a.result === "ok").length, 6);
+    const roleChanges = await db.adminAudit.findMany({
+      where: {environment:"production",actor:ids[0],target:ids[1],action:{in:["grant.editor","revoke.editor"]}},
+    });
+    assert.deepEqual(roleChanges.map(r=>r.action).sort(),["grant.editor","revoke.editor"]);
+    const verified = audit.filter(a => a.result === "ok");
+    for (const change of roleChanges)
+      assert.equal(verified.filter(a => a.requestId === change.requestId).length,1);
+    assert.equal(verified.filter(a => !roleChanges.some(r=>r.requestId === a.requestId)).length,6);
     assert.ok(!JSON.stringify(audit).includes(proof));
   } finally {
     if (previous === undefined) delete process.env.ADMIN_FLAG_WRITES;
@@ -587,6 +606,45 @@ try {
     title: { "zh-CN": "维护", "zh-TW": "維護", en: "Maintenance" },
     content: { "zh-CN": "测试", "zh-TW": "測試", en: "Test" },
   };
+  {
+    const editor = {...delegation, role:"editor"};
+    assert.equal((await post("admin/grants", 0, editor)).status, 200);
+    const id = randomUUID();
+    const draft = {...notice, id, action:"save", recipients:[], version:0};
+    const send = async body => (await post("admin/notices", 1, body)).status;
+    for (const action of ["publish","deliver","stop","withdraw","revise","batchRevise","deliveryPreview"])
+      assert.equal(await send({...draft,action}),403);
+    assert.equal(await send(draft),200);
+    const self = randomUUID();
+    assert.equal(await send({...notice,id:self,recipient:ids[0],action:"self"}),200);
+    assert.equal((await db.announcement.findUniqueOrThrow({where:{id:self}})).recipient,ids[1]);
+    const view = await (await get("notices",1)).json();
+    assert.equal(view.canPublish,false);
+    assert.deepEqual(view.rows,[]);
+    assert.ok(view.publishers.some(p=>p.accountId===ids[0]));
+    const transfer = {action:"handoff",id,publisher:ids[0],version:1};
+    assert.equal(await send({...transfer,publisher:randomUUID()}),409);
+    assert.equal(await send({...transfer,version:2}),409);
+    const screen = await browser.newPage({locale:"en-US"});
+    screen.setDefaultTimeout(5000);
+    await screen.context().addCookies([{url:base,name:"brawl",value:tokens[1]}]);
+    await screen.goto(base+"/admin");
+    await screen.locator("select[name=publisher]").selectOption(ids[0]);
+    assert.equal(await screen.locator("button[value=publish]").count(),0);
+    screen.on("dialog",dialog=>dialog.accept());
+    await Promise.all([
+      screen.waitForResponse(r=>r.url().endsWith("/admin/notices") && r.request().method()==="POST" && r.ok()),
+      screen.getByRole("button",{name:"Hand off draft"}).click()
+    ]);
+    await screen.close();
+    assert.equal(await send(transfer),409);
+    assert.equal(await send({...draft,version:2}),409);
+    assert.equal((await db.noticeDraft.findUniqueOrThrow({where:{id}})).owner,ids[0]);
+    assert.equal(await db.adminAudit.count({where:{actor:ids[1],action:"handoff",target:id,reason:ids[0]}}),1);
+    await db.noticeDraft.delete({where:{id}});
+    await db.announcement.delete({where:{id:self}});
+    assert.equal((await post("admin/grants",0,{...editor,grant:false})).status,200);
+  }
   assert.equal((await post("admin/notices", 1, notice)).status, 403);
   assert.equal(
     (await post("admin/notices", 0, { ...notice, priority: 3 })).status,
@@ -1170,6 +1228,9 @@ try {
   }
   await db.account.deleteMany({ where: { id: { in: recipients } } });
   await db.announcement.deleteMany({ where: { recipient: ids[1] } });
+  assert.equal((await get("users?filter=invalid")).status,400);
+  assert.equal((await (await get("users?filter=unnamed&q=Fixture1")).json()).rows.length,0);
+  assert.equal((await (await get("users?filter=named&q=Fixture1")).json()).rows.length,1);
   const list = await (await get("users?q=Fixture1")).json();
   assert.deepEqual(list.rows, [{ id: ids[1], nickname: "Fixture1", username: ids[1], providerName: null }]);
   assert.deepEqual(
@@ -1215,6 +1276,11 @@ try {
         .filter({ hasText: "Build" })
         .first()
         .click();
+      const reader=page.locator(".buildReader:visible").first();
+      await reader.locator("input").fill("name");
+      assert.ok(await reader.locator("tbody tr").count()>0);
+      await reader.locator("summary").click();
+      assert.equal(JSON.parse(await reader.locator("pre").innerText()).name,"FixtureKnight");
       await page.locator(".compensation summary").click();
       await page.locator(".compensation input[name=ticket]").fill("test-001");
       assert.ok(

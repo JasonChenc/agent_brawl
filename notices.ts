@@ -394,7 +394,8 @@ export function notices(
         where: {
           accountId: actor,
           environment,
-          role: { in: ["root", "publisher"] },
+          role: { in: ["save","self","handoff"].includes((req.body as any)?.action)
+            ? ["root","publisher","editor"] : ["root","publisher"] },
           OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
         },
       }))
@@ -445,6 +446,7 @@ export function notices(
       ![
         "publish",
         "withdraw",
+        "handoff",
         "save",
         "self",
         "deliver",
@@ -461,6 +463,26 @@ export function notices(
       (typeof audience !== "string" || !audience || action !== "save")
     )
       return res.code(400).send({});
+    if (action === "handoff") {
+      const publisher = (req.body as any).publisher;
+      if (typeof publisher !== "string" || !publisher || publisher === actor ||
+          !Number.isSafeInteger(version) || version < 1) return res.code(400).send({});
+      try {
+        await db.$transaction(async tx => {
+          const active = {environment, OR:[{expiresAt:null},{expiresAt:{gt:new Date()}}]};
+          await tx.adminGrant.findFirstOrThrow({where:{...active, accountId:publisher, role:{in:["root","publisher"]}}});
+          await tx.adminGrant.findFirstOrThrow({where:{...active, accountId:actor, role:{in:["root","publisher","editor"]}}});
+          await tx.noticeDraft.update({
+            where:{id,environment,owner:actor,version,closed:false,sent:0,ends:{gt:new Date()}},
+            data:{owner:publisher,version:{increment:1}},
+          });
+          await tx.adminAudit.create({data:{actor,environment,action,target:id,reason:publisher,result:"ok",requestId:req.id}});
+        }, {isolationLevel:"Serializable"});
+        return {ok:true};
+      } catch {
+        return res.code(409).send({});
+      }
+    }
     const audit = db.adminAudit.create({
       data: {
         actor,

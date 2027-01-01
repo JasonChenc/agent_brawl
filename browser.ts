@@ -5,7 +5,7 @@ const app = (await import("./server")).default;
 const base = await app.listen({ host: "127.0.0.1", port: 0 });
 const browser = await chromium.launch({ channel: "chrome" });
 try {
-  const inbox = await browser.newPage();
+  const inbox = await browser.newPage({locale:"zh-CN"});
   inbox.setDefaultTimeout(6000);
   await inbox.route("**/api/v1/config", async route => {
     const response = await route.fetch();
@@ -19,9 +19,9 @@ try {
     await route.fulfill({json:{signed:true, unread:1, rows}});
   });
   for (const language of ["zh-CN","zh-TW","en"]) {
-    await inbox.goto(base);
+    await inbox.goto(base,{waitUntil:"domcontentloaded"});
     await inbox.evaluate(lang => localStorage.setItem("brawl.language",lang), language);
-    await inbox.goto(base);
+    await inbox.goto(base,{waitUntil:"domcontentloaded"});
     await inbox.locator(".noticeTrigger").click();
     const panel = inbox.locator(".noticeCenter[open]");
     await panel.locator("article").waitFor();
@@ -35,6 +35,11 @@ try {
           Math.abs(rect.top + rect.height/2 - innerHeight/2)<2 && el.scrollWidth<=el.clientWidth;
       }));
       assert(await panel.locator(".noticeTabs").evaluate(el => el.scrollWidth <= el.clientWidth));
+      const wide = await inbox.addStyleTag({content:".noticeTabs button {letter-spacing:3px;font-size:18px}"});
+      assert(await panel.locator(".noticeTabs").evaluate(el =>
+        el.scrollWidth <= el.clientWidth && [...el.children].every(b => b.scrollWidth <= b.clientWidth)
+      ), language + " wide tabs at " + width);
+      await wide.evaluate(el => el.parentNode?.removeChild(el));
       if (process.env.INBOX_SHOTS) await panel.screenshot({path:process.env.INBOX_SHOTS+"/inbox-"+language+width+".png"});
     }
     await tabs.last().click();
@@ -45,6 +50,21 @@ try {
     await panel.waitFor({state:"hidden"});
   }
   await inbox.close();
+  for (const admin of [false,true]) {
+    const profile = await browser.newPage({locale:"zh-CN",viewport:{width:390,height:844}});
+    profile.setDefaultTimeout(8000);
+    await profile.route("**/api/v1/config",async route=>{
+      const response=await route.fetch();
+      await route.fulfill({response,json:{...await response.json(),local:false,loggedIn:true,displayName:"FixtureUser"}});
+    });
+    await profile.route("**/api/v1/auth/account",route=>route.fulfill({json:{username:"FixtureUser",displayName:"FixtureUser",admin}}));
+    await profile.goto(base);
+    await profile.getByRole("button",{name:"FixtureUser"}).first().click();
+    await profile.getByText("保存昵称",{exact:true}).waitFor();
+    assert.equal(await profile.locator(".adminEntry").count(),admin?1:0);
+    if(admin) assert.equal(await profile.locator(".adminEntry").getAttribute("href"),"/admin");
+    await profile.close();
+  }
   const localized = await browser.newPage({
     locale: "en-US",
     viewport: { width: 390, height: 844 },
@@ -801,6 +821,12 @@ try {
   await a.p.getByText("删除角色").click();
   await a.p.getByText("删除角色").waitFor({ state: "hidden" });
   console.log("Two browser contexts OK");
+} catch (error) {
+  if (process.env.GITHUB_ACTIONS) {
+    const line = String((error as Error).stack).match(/browser\.ts:\d+:\d+/)?.[0];
+    console.error("::error::Chrome flow failed at " + line + " (" + (error as Error).name + ")");
+  }
+  throw error;
 } finally {
   await browser.close();
   await app.close();

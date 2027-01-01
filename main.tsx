@@ -185,6 +185,7 @@ function AccountForm({ member = false, create = false }) {
     return (
       <div className="grid gap-3">
         <h2>{tr("我的账户")}</h2>
+        {user.admin && <a className="adminEntry" href="/admin">{tr("管理后台")} <span aria-hidden>↗</span></a>}
         {user.displayName && (
           <form
             className="grid gap-2"

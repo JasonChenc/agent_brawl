@@ -19,6 +19,8 @@ export function adminApi(
   environment: string,
   sessionHash: (cookie?: string) => string,
 ) {
+  const grantsEnabled = () => environment === "test" ||
+    (environment === "production" && process.env.ADMIN_GRANT_WRITES === "1");
   const compensationEnabled = () =>
     environment === "test" ||
     (environment === "production" &&
@@ -266,13 +268,28 @@ export function adminApi(
   });
   app.post("/api/admin/grants", async (req, reply) => {
     const hash = sessionHash(req.headers.cookie);
-    if (!hash || req.headers.authorization || environment === "production")
+    if (!hash || req.headers.authorization || !grantsEnabled())
       return reply.code(403).send({});
     const { id, role, grant, expires, reason } = (req.body as any) || {};
+    let verified: string | undefined;
+    if (environment === "production") {
+      if (role === "tester") return reply.code(400).send({});
+      const session = await db.session.findFirst({
+        where: { hash, expiresAt: { gt: new Date() } },
+        select: { accountId: true },
+      });
+      verified = session?.accountId;
+      if (!verified || verified === id ||
+          !(await db.adminGrant.findFirst({
+            where: { environment, accountId: verified, role: "root", expiresAt: null },
+          })) ||
+          !(await verifyAdmin(db, verified, environment, req.id, (req.body as any)?.password)))
+        return reply.code(403).send({});
+    }
     const expiresAt = expires ? new Date(expires) : null;
     if (
       typeof id !== "string" ||
-      !["root", "support", "service", "audit", "publisher", "tester"].includes(
+      !["root", "support", "service", "audit", "publisher", "editor", "tester"].includes(
         role,
       ) ||
       typeof grant !== "boolean" ||
@@ -292,6 +309,7 @@ export function adminApi(
         )?.accountId;
         if (
           !actor ||
+          (verified && verified !== actor) ||
           actor === id ||
           !(await tx.adminGrant.findFirst({
             where: {
@@ -336,13 +354,14 @@ export function adminApi(
       q?: string;
       id?: string;
       page?: string;
+      filter?: string;
       result?: string;
       anchor?: string;
     };
   }>("/api/admin/:view", async (req, reply) => {
     reply.header("Cache-Control", "private, no-store");
     const { view } = req.params,
-      { q = "", id, page = "0" } = req.query;
+      { q = "", id, page = "0", filter = "" } = req.query;
     if (
       ![
         "users",
@@ -361,6 +380,12 @@ export function adminApi(
       ].includes(view) ||
       typeof q !== "string" ||
       q.length > 80 ||
+      typeof filter !== "string" ||
+      (filter && !({
+        users:["named","unnamed"], jobs:["running","review","queued","failed","idle"],
+        ledger:["reserve","release","settle","campaign","compensation"],
+        notices:["personal","public","withdrawn"],reports:["wins","games"]
+      }[view]?.includes(filter))) ||
       typeof page !== "string" ||
       !/^\d{1,5}$/.test(page) ||
       ((view === "detail" || view === "rewards") &&
@@ -404,14 +429,14 @@ export function adminApi(
       : [];
     const root = roles.find((r) => r.role === "root");
     const access = (v: string) =>
-      root || roles.find((r) => r.role === required[v]);
+      root || roles.find((r) => r.role === required[v] || (v === "notices" && r.role === "editor"));
     const allowed =
       view === "lab" && environment !== "test"
         ? false
         : view === "identity"
           ? roles.find(
               (r) =>
-                Object.values(required).includes(r.role) &&
+                (Object.values(required).includes(r.role) || r.role === "editor") &&
                 (environment === "test" || r.role !== "tester"),
             )
           : access(view);
@@ -455,7 +480,7 @@ export function adminApi(
             (environment === "test" ||
               (v === "providers" && productionProviders(environment)) ||
               (v === "campaigns" && productionCampaigns(environment)) ||
-              (v === "users" && compensationEnabled()) ||
+              (v === "users" && (compensationEnabled() || grantsEnabled())) ||
               (v === "notices" && productionNotices(environment)) ||
               (v === "flags" && productionFlags(environment))),
         ),
@@ -491,6 +516,7 @@ export function adminApi(
         rows: await db.quotaLedger.findMany({
           where: {
             environment,
+            ...(filter ? {action:filter} : {}),
             ...(q ? { OR: [{ job: q }, { accountId: q }] } : {}),
           },
           orderBy: [{ createdAt: "desc" }, { job: "desc" }],
@@ -534,8 +560,8 @@ export function adminApi(
       if (view === "jobs") {
         const filtered = jobs.filter(
           (j) =>
-            !q ||
-            (q === "review" ? j.review : j.job === q || j.accountId === q),
+            (!filter || (filter === "idle" ? !j.job && !j.failed : j[filter])) &&
+            (!q || (q === "review" ? j.review : j.job?.includes(q) || j.accountId.includes(q))),
         );
         return {
           environment,
@@ -642,8 +668,10 @@ export function adminApi(
         active: jobs.filter((j) => j.running).length,
         failed: jobs.filter((j) => j.failed).length,
         rows: [...stats.values()]
+          .filter(r=>!q || r.name.toLowerCase().includes(q.toLowerCase()) || r.id.includes(q))
           .sort(
             (a, b) =>
+              (filter === "wins" ? b.wins / b.games - a.wins / a.games : 0) ||
               b.games - a.games ||
               a.id.localeCompare(b.id) ||
               b.version - a.version,
@@ -780,10 +808,16 @@ export function adminApi(
       };
     }
     if (view === "notices") {
-      const rows =
+      const canPublish = roles.some(r => ["root", "publisher"].includes(r.role));
+      const rows = canPublish &&
         process.env.NOTICES_ENABLED === "1"
           ? await db.announcement.findMany({
-              where: { environment },
+              where: { environment,
+                ...(filter === "withdrawn" ? {withdrawn:true} :
+                    filter === "public" ? {recipient:null} :
+                    filter === "personal" ? {recipient:{not:null}} : {}),
+                ...(q ? {OR:[{recipient:q},{id:q},{batchId:q}]} : {}),
+              },
               orderBy: [{ createdAt: "desc" }, { id: "desc" }],
               ...paging,
               include: { _count: { select: { reads: true } } },
@@ -816,10 +850,18 @@ export function adminApi(
           })
         : [];
       return {
+        canPublish,
+        publishers: !canPublish && process.env.NOTICES_ENABLED === "1"
+          ? await db.adminGrant.findMany({
+              where: {environment, role: {in:["root","publisher"]},
+                OR: [{expiresAt:null},{expiresAt:{gt:new Date()}}]},
+              distinct:["accountId"],
+              select:{accountId:true,account:{select:{nickname:true}}},
+            }) : [],
         drafts:
           process.env.NOTICES_ENABLED === "1"
             ? await db.noticeDraft.findMany({
-                where: { environment, owner: actor, closed: false },
+                where: { environment, owner: actor, closed: false, ...(!canPublish && {sent:0}) },
                 orderBy: { updatedAt: "desc" },
                 ...paging,
               })
@@ -898,16 +940,18 @@ export function adminApi(
     }
     const select = { id: true, nickname: true, username: true, providerName: true };
     if (view === "users") {
-      const rows = q
+      const rows = q || filter
           ? await db.$queryRaw<any[]>`
           SELECT a.id, a.nickname, a.username, a."providerName" FROM "Account" a
-          WHERE a.id = ${q} OR a.username IN (${q}, lower(${q}))
+          WHERE (${filter} = '' OR (${filter} = 'named') = (coalesce(a.nickname,'') <> ''))
+          AND (${q} = '' OR a.id = ${q} OR a.username = ${q}
+             OR (strpos(a.username,':')=0 AND strpos(a.username,'@')=0 AND strpos(lower(a.username),lower(${q}))>0)
              OR strpos(lower(a.nickname),lower(${q})) > 0
              OR a.id IN (
                SELECT f->>'owner' FROM "RecordKV" r
                CROSS JOIN LATERAL jsonb_array_elements(r.data->'fighters') f
                WHERE r.id='state' AND strpos(lower(f->'versions'->-1->>'name'),lower(${q})) > 0
-             )
+             ))
           ORDER BY a.id LIMIT 25 OFFSET ${paging.skip}
         `
           : await db.account.findMany({
@@ -976,7 +1020,7 @@ export function adminApi(
       matches,
       grants,
       canCompensate: !!grants && actor !== id && compensationEnabled(),
-      canGrant: !!grants && actor !== id && environment === "test",
+      canGrant: !!grants && actor !== id && grantsEnabled(),
     };
   });
 }

@@ -13,6 +13,7 @@ const BattleLab = React.lazy(() => import("./BattleLab"));
 const roleNames = {
   root: "超级管理员",
   publisher: "公告发布人",
+  editor: "运营编辑",
   audit: "审计员",
   support: "客服",
   service: "服务管理员",
@@ -107,6 +108,14 @@ const modules = {
 function accountName(a) {
   return a?.nickname || a?.providerName || a?.username || a?.id?.slice(0,8);
 }
+const filters: Record<string,{hint:string,options:string[][]}> = {
+  users:{hint:"昵称、战士名、账号、ID 或完整邮箱",options:[["named","已设置昵称"],["unnamed","未设置昵称"]]},
+  jobs:{hint:"账号或任务 ID",options:[["running","生图中"],["queued","排队中"],["failed","最近一次失败"],["review","待核对"],["idle","空闲"]]},
+  reports:{hint:"战士名或战士 ID",options:[["wins","按胜率排序"]]},
+  ledger:{hint:"账号或任务 ID",options:[["reserve","预留"],["release","释放"],["settle","扣减"],["campaign","活动奖励"],["compensation","定向补偿"]]},
+  notices:{hint:"消息、批次或收件人 ID",options:[["public","公告"],["personal","个人消息"],["withdrawn","已撤回"]]},
+  flags:{hint:"账号 ID，留空表示全服",options:[]}
+};
 function Dashboard({ identity }) {
   const [copies, setCopies] = useState<any[]>([null, null]);
   const [lastWrite, rememberWrite] = useState("");
@@ -120,6 +129,7 @@ function Dashboard({ identity }) {
     page: number;
     q: string;
     id: string;
+    filter?: string;
     result?: string;
     anchor?: string;
   }>({
@@ -149,6 +159,7 @@ function Dashboard({ identity }) {
               q,
               id,
               page: String(page),
+              filter:query.filter || "",
               ...(view === "audit"
                 ? { result: query.result || "", anchor: query.anchor || "" }
                 : {}),
@@ -178,13 +189,13 @@ function Dashboard({ identity }) {
   return (
     <main className="consoleShell">
       <header>
-        <strong>AGENT BRAWL / ADMIN</strong>
+        <strong>AGENT BRAWL <span> / {t("管理后台")}</span></strong>
         <span className={identity.environment}>
           {t(identity.environment === "production" ? "正式环境" : "测试环境")} ·{" "}
           {location.host}
         </span>
         <ServerTime identity={identity} />
-        <small>
+        <small className="operator">
           {t("当前账号")} · {accountName(identity.self)} <span className="actorId">{identity.actor}</span>
         </small>
         {identity.roles.map((r) => (
@@ -250,31 +261,21 @@ function Dashboard({ identity }) {
           <button>{t("检索")}</button>
         </form>
       )}
-      {(view === "users" || view === "flags" || view === "ledger") && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            set({
-              ...query,
-              page: 0,
-              q: String(new FormData(e.currentTarget).get("q")).trim(),
-            });
-          }}
-        >
-          <input
-            name="q"
-            key={view + q}
-            defaultValue={q}
-            maxLength={view === "users" ? 254 : 80}
-            placeholder={t(
-              view === "ledger"
-                ? "账号或任务 ID"
-                : view === "flags"
-                  ? "账号 ID，留空表示全服"
-                  : "昵称、战士名、账号、ID 或完整邮箱",
-            )}
-          />
-          <button>{t("检索")}</button>
+      {filters[view] && (
+        <form className="searchBar" key={JSON.stringify(query)} onSubmit={e=>{
+          e.preventDefault();
+          const fields=new FormData(e.currentTarget);
+          const q=String(fields.get("q")).trim();
+          set({...query,page:0,q,filter:q.includes("@") && view==="users" ? "" : String(fields.get("filter")||"")});
+        }}>
+          <input name="q" defaultValue={q} maxLength={view==="users"?254:80}
+            aria-label={t("检索")} placeholder={t(filters[view].hint)} />
+          {filters[view].options.length>0 && <select name="filter" defaultValue={query.filter||""} aria-label={t("筛选条件")}>
+            <option value="">{t(view==="reports"?"按场次排序":"全部")}</option>
+            {filters[view].options.map(([value,label])=><option key={value} value={value}>{t(label)}</option>)}
+          </select>}
+          <button type="submit">{t("检索")}</button>
+          {(query.filter || q) && <button type="button" onClick={()=>set({view,q:"",page:0,id:""})}>{t("重置筛选")}</button>}
         </form>
       )}
       {!data ? (
@@ -614,7 +615,9 @@ function Dashboard({ identity }) {
           ) : view === "notices" ? (
             <Publisher data={data} refresh={() => set({ ...query })} />
           ) : (
-            data.rows?.map((r) =>
+            <div className="records">
+            {view==="users" && <div className="rowHeader"><span>{t("公开昵称")} / {t("登录账号")}</span><span>ID</span></div>}
+            {data.rows?.map((r) =>
               view === "users" ? (
                 <button
                   className="row"
@@ -653,7 +656,8 @@ function Dashboard({ identity }) {
                   </details>
                 </article>
               ),
-            )
+            )}
+            </div>
           )}
           {data.account && (
             <>
@@ -701,9 +705,10 @@ function Dashboard({ identity }) {
               {data.grants && (
                 <Roles data={data} refresh={() => set({ ...query })} />
               )}
+              <h2>{t("战士与构筑")}</h2>
               {data.fighters.map((f) => (
                 <article key={f.id}>
-                  {f.versions.at(-1)?.name} · Elo {f.elo}
+                  <strong>{f.versions.at(-1)?.name}</strong> · Elo {f.elo} · Build {f.versions.length}
                   <small>{f.id}</small>
                   {f.versions
                     .map((v, i) => (
@@ -737,7 +742,7 @@ function Dashboard({ identity }) {
                             </small>
                           </div>
                         )}
-                        <pre>{JSON.stringify(v, null, 2)}</pre>
+                        <BuildReader value={v} previous={f.versions[i-1]} index={i} />
                       </details>
                     ))
                     .reverse()}
@@ -794,13 +799,46 @@ function Dashboard({ identity }) {
     </main>
   );
 }
+function buildFields(value, path="", fields=new Map<string,string>()) {
+  if (value && typeof value === "object" && Object.keys(value).length) {
+    for (const [k,v] of Object.entries(value)) buildFields(v,path ? path+"."+k : k,fields);
+  } else fields.set(path,JSON.stringify(value));
+  return fields;
+}
+function BuildReader({value,previous,index}) {
+  const [search,find]=useState("");
+  const [changes,compare]=useState(false);
+  const [status,feedback]=useState("");
+  const json=JSON.stringify(value,null,2);
+  const current=buildFields(value), before=previous?buildFields(previous):new Map();
+  const keys=[...new Set([...current.keys(),...before.keys()])].filter(k=>
+    (!changes || before.get(k)!==current.get(k)) &&
+    [k,current.get(k),before.get(k)].join(" ").toLowerCase().includes(search.toLowerCase()));
+  return <section className="buildReader">
+    <div className="buildTools">
+      <input type="search" placeholder={t("搜索字段或值")} aria-label={t("搜索字段或值")} value={search} onChange={e=>find(e.target.value)} />
+      {previous && <button aria-pressed={changes} onClick={()=>compare(!changes)}>{t("仅看变更")}</button>}
+      <button onClick={async()=>{try{await navigator.clipboard.writeText(json);feedback("已复制")}catch{feedback("复制失败")}}}>{t("复制 JSON")}</button>
+      <span role="status">{t(status)}</span>
+    </div>
+    <div className="buildTable"><table>
+      <thead><tr><th>{t("字段")}</th>{previous && <th>Build {index}</th>}<th>Build {index+1}</th></tr></thead>
+      <tbody>{keys.map(k=><tr key={k} className={previous && before.get(k)!==current.get(k)?"changed":""}>
+        <th scope="row">{k}</th>{previous && <td>{before.get(k)??"—"}</td>}<td>{current.get(k)??"—"}</td>
+      </tr>)}</tbody></table>{!keys.length && <p>{t("暂无记录")}</p>}</div>
+    <details><summary>JSON</summary><pre>{json.split(/("(?:[^"\\]|\\.)*"(?=\s*:))/g).map((part,i)=>i%2?<b key={i}>{part}</b>:part)}</pre></details>
+  </section>
+}
 function Roles({ data, refresh }) {
+  const proof = useAdminProof(data);
   const [error, fail] = useState(false);
   const names = roleNames;
   return (
     <details>
       <summary>{t("后台权限")}</summary>
+      {data.canGrant && proof.field}
       {Object.keys(names).map((role) => {
+        if (data.environment === "production" && role === "tester") return null;
         const current = data.grants.find((g) => g.role === role);
         return (
           <article key={role}>
@@ -829,6 +867,7 @@ function Roles({ data, refresh }) {
                         id: data.account.id,
                         role,
                         grant: !current,
+                        ...proof.read(),
                         reason: fields.get("reason"),
                         expires: fields.get("expires")
                           ? new Date(
@@ -2029,7 +2068,7 @@ function Publisher({ data, refresh }) {
         !["save", "self", "batchRevise"].includes(body.action) &&
         !confirm(
           t(
-            body.action === "revise"
+            body.action === "handoff" ? "移交后将无法继续编辑，确认移交？" : body.action === "revise"
               ? "发布修订版？原接收范围不变，已读玩家会收到新提醒。"
               : body.action === "stop"
                 ? "停止后续投放？已发送的消息仍然可见。"
@@ -2364,7 +2403,7 @@ function Publisher({ data, refresh }) {
             >
               {t("取消")}
             </button>
-          ) : scope && scope !== "existing" ? null : (
+          ) : !data.canPublish || (scope && scope !== "existing") ? null : (
             <button value="publish" disabled={busy}>
               {t("发布公告")}
             </button>
@@ -2438,6 +2477,21 @@ function Publisher({ data, refresh }) {
                 {t("编辑草稿")}
               </button>
             )}
+            {!data.canPublish ? (
+              <form onSubmit={e => {
+                e.preventDefault();
+                const publisher = new FormData(e.currentTarget).get("publisher");
+                void submit({action:"handoff", id:d.id, version:d.version, publisher});
+              }}>
+                <select name="publisher" required aria-label={t("公告发布人")} defaultValue="">
+                  <option value="" disabled>{t("公告发布人")}</option>
+                  {data.publishers.map(p => <option key={p.accountId} value={p.accountId}>
+                    {p.account.nickname} · {p.accountId.slice(0,8)}
+                  </option>)}
+                </select>
+                <button disabled={busy || !!editing || !data.publishers.length}>{t("移交草稿")}</button>
+              </form>
+            ) : <>
             <button
               disabled={busy || !!editing}
               onClick={() =>
@@ -2462,7 +2516,7 @@ function Publisher({ data, refresh }) {
               }
             >
               {t("停止投放")}
-            </button>
+            </button></>}
           </article>
         ))}
       {data.batches.map((b) => (
