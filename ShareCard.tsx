@@ -126,7 +126,25 @@ export function ShareCard({ fighter, match, map, copy }) {
     url.searchParams.set("duel", fighter.id);
     url.searchParams.set("map", String(map));
   }
-  const href = url.href;
+  const link = new URL("/api/v1/invite", location.origin);
+  link.search = url.search;
+  link.searchParams.set("lang", language);
+  const href = match ? url.href : link.href;
+  const inviteTitle = match ? "" : name(fighter) + " · " + tr("好友擂台");
+  const description = match ? "" : tr(arenas[map].name) + " · " + tr("不计排位") + " · " + tr("接受挑战");
+  const [manual, setManual] = useState("");
+  async function share() {
+    if (navigator.share) {
+      try {
+        await navigator.share({title: inviteTitle, text: inviteTitle + "\n" + description, url: href});
+        return;
+      } catch (error) {
+        if (error instanceof Error && error.name === "AbortError") return;
+      }
+    }
+    const text = inviteTitle + "\n" + description + "\n" + href;
+    try { await copy(text); } catch { setManual(text); }
+  }
   const title = tr(match ? "战绩海报" : "挑战邀请卡");
   useEffect(() => {
     let live = true;
@@ -155,8 +173,9 @@ export function ShareCard({ fighter, match, map, copy }) {
       <h2>{title}</h2>
       {image && <img src={image} alt={title} />}
       <div>
+        {!match && <button className="yellow" onClick={share}>{tr("直接分享")}</button>}
         <button
-          className="yellow"
+          className={match ? "yellow" : ""}
           onClick={() => copy(href).catch(() => fail(true))}
         >
           {tr(match ? "复制回放链接" : "复制挑战链接")}
@@ -170,6 +189,7 @@ export function ShareCard({ fighter, match, map, copy }) {
           </a>
         )}
       </div>
+      {manual && <textarea readOnly aria-label={title} value={manual} onFocus={e=>e.target.select()} />}
       {failed && (
         <input
           aria-label={title}

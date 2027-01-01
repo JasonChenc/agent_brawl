@@ -934,6 +934,7 @@ get("rules", () => ({
   arenas,
 }));
 get("fighters", ({ list }) => list);
+get("challenge-ids", ({ list }) => list.flatMap(f => f.mine ? f.inbox.map(h => h.id) : []));
 get("leaderboard", async ({ list, s }) => {
   const names = await creators(s.fighters);
   return list
@@ -1905,6 +1906,32 @@ get("matches/:id/report", ({ m }) => ({
 get("matches/:id", ({ m }) => {
   const { frames, events, report, ...info } = m;
   return info;
+});
+app.get("/api/v1/invite", async (req, reply) => {
+  const {duel, map, lang} = req.query as Record<string,string>;
+  const arena = arenas[Number(map)];
+  if (typeof map !== "string" || !arena || !Number.isInteger(Number(map)) || typeof duel !== "string")
+    return reply.code(400).send({});
+  const fighter = await run(false, s => s.fighters.find(f => f.id === duel)?.versions.at(-1));
+  if (!fighter?.name) return reply.redirect("/");
+  const language = languageOf(typeof lang === "string" ? lang : "zh-CN");
+  const t = (s:string) => translate(s, language);
+  const escape = (s:string) => s.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
+  const title = escape(fighter.name + " · " + t("好友擂台"));
+  const desc = escape([t(arena.name), t("不计排位"), t("接受挑战")].join(" · "));
+  const target = "/?" + new URLSearchParams({duel, map:String(Number(map))});
+  const origin = prod ? "https://pixbrawl.com" : "http://" + req.host;
+  const image = escape(origin + (/^[a-f0-9-]{36}$/.test(fighter.atlas)
+    ? "/api/v1/atlas/" + fighter.atlas + "/invite.png" : "/invite.png"));
+  return reply.type("text/html; charset=utf-8").send(`<!doctype html>
+<html lang="${language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${title}</title><meta name="description" content="${desc}">
+<meta property="og:site_name" content="PIX BRAWL"><meta property="og:type" content="website">
+<meta property="og:title" content="${title}"><meta property="og:description" content="${desc}">
+<meta property="og:image" content="${image}"><meta name="twitter:card" content="summary">
+</head><body><img width="96" src="${image}" alt="PIX BRAWL"><h1>${title}</h1><p>${desc}</p>
+<a href="${escape(target)}">${escape(t("接受挑战"))}</a>
+<script>location.replace(document.querySelector('a').href)</script></body></html>`);
 });
 app.get("/openapi.json", () => ({
   openapi: "3.1.0",

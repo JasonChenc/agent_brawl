@@ -2570,6 +2570,60 @@ function App() {
       strip.scrollLeft = selected.offsetLeft - (strip.clientWidth - selected.offsetWidth) / 2;
     }
   }, [map, previewMaps, page]);
+  effect(() => {
+    if (!ready || (!me && !authOptions.notices)) return;
+    const original = document.title;
+    let blink = 0, poll = 0, epoch = 0;
+    const seen = new Map<string, Set<string>>();
+    const away = () => document.hidden || !document.hasFocus();
+    async function check(source: string, generation: number) {
+      try {
+        const data = await api(source);
+        if (generation !== epoch) return;
+        const ids: string[] = Array.isArray(data) ? data : data.ids;
+        if (!Array.isArray(ids)) return;
+        const previous = seen.get(source);
+        seen.set(source, new Set(ids));
+        if (!previous || !away() || blink || !ids.some(id => !previous.has(id) &&
+          (Array.isArray(data) || data.signed || !localStorage.getItem("notice." + id)))) return;
+        const alertTitle = "【" + tr("新消息") + "】" + original;
+        document.title = alertTitle;
+        blink = window.setInterval(() => {
+          document.title = document.title === original ? alertTitle : original;
+        }, 1200);
+      } catch { /* Retry on the next background check. */ }
+    }
+    function sample() {
+      if (me) void check("challenge-ids", epoch);
+      if (authOptions.notices) void check("notices?summary=ids", epoch);
+    }
+    function sync() {
+      epoch++;
+      clearInterval(poll);
+      if (!away()) {
+        clearInterval(blink);
+        blink = 0;
+        document.title = original;
+        seen.clear();
+        return;
+      }
+      sample();
+      poll = window.setInterval(sample, 30000);
+    }
+    sync();
+    window.addEventListener("blur", sync);
+    window.addEventListener("focus", sync);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      epoch++;
+      clearInterval(poll);
+      clearInterval(blink);
+      document.title = original;
+      window.removeEventListener("blur", sync);
+      window.removeEventListener("focus", sync);
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, [ready, me, language]);
   const mine = list.filter((x) => x.mine),
     all = [...bots, ...list],
     roster = mine.length ? [...mine,...bots] : bots,

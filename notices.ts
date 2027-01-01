@@ -163,6 +163,13 @@ export function notices(
         ...base,
         reads: { none: { accountId: accountId || "" } },
       };
+      if ((req.query as any).summary === "ids") {
+        const fresh = await db.announcement.findMany({
+          where: unreadWhere, select: { id: true },
+          orderBy: [{ starts: "desc" }, { id: "desc" }], take: 100,
+        });
+        return { signed: !!viewer, ids: fresh.map(r => r.id) };
+      }
       const [unread, rows, urgent] = await db.$transaction(
         [
           db.announcement.count({ where: unreadWhere }),

@@ -5,6 +5,29 @@ const app = (await import("./server")).default;
 const base = await app.listen({ host: "127.0.0.1", port: 0 });
 const browser = await chromium.launch({ channel: "chrome" });
 try {
+  const alerts = await browser.newPage({locale:"zh-CN"});
+  await alerts.addInitScript(() => {
+    sessionStorage.setItem("user","one");
+    const schedule = window.setInterval.bind(window);
+    window.setInterval = ((fn,ms,...args) => schedule(fn,ms===30000?250:ms,...args)) as typeof window.setInterval;
+  });
+  let samples = 0;
+  await alerts.route("**/api/v1/challenge-ids", route => route.fulfill({json:++samples===1?["old"]:["old","new"]}));
+  await alerts.goto(base);
+  await alerts.getByText("本地用户",{exact:true}).first().waitFor({timeout:5000});
+  const originalTitle = await alerts.title();
+  await alerts.evaluate(() => {
+    Object.defineProperty(document,"hidden",{value:true,configurable:true});
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await alerts.waitForFunction(()=>document.title.includes("新消息"),null,{timeout:5000});
+  await alerts.evaluate(() => {
+    Object.defineProperty(document,"hidden",{value:false});
+    Object.defineProperty(document,"hasFocus",{value(){return true}});
+    window.dispatchEvent(new Event("focus"));
+  });
+  assert.equal(await alerts.title(), originalTitle);
+  await alerts.close();
   const inbox = await browser.newPage({locale:"zh-CN"});
   inbox.setDefaultTimeout(6000);
   await inbox.route("**/api/v1/config", async route => {
@@ -449,6 +472,28 @@ try {
   await arena.addInitScript(()=>sessionStorage.setItem("user","one"));
   await arena.goto(base);
   await arena.locator(".friendLink").waitFor();
+  await arena.evaluate(() => Object.defineProperty(navigator, "share", {
+    configurable: true, async value(data) { (window as any).invitation = data; }
+  }));
+  await arena.locator(".friendLink").click();
+  await arena.getByText("直接分享", {exact:true}).click();
+  const invitation = await arena.evaluate(() => (window as any).invitation);
+  assert.match(invitation.text, /不计排位/);
+  const preview = await arena.request.get(invitation.url);
+  assert.equal(preview.status(),200);
+  const html = await preview.text();
+  assert(html.includes('property="og:title" content="' + invitation.title + '"'));
+  const thumbnail = html.match(/property="og:image" content="([^"]+)"/)?.[1];
+  assert(thumbnail);
+  const thumb = await arena.request.get(thumbnail);
+  assert.equal(thumb.headers()["content-type"], "image/png");
+  const recipient = await browser.newPage({locale:"zh-CN"});
+  await recipient.goto(invitation.url);
+  await recipient.getByText("接受挑战",{exact:true}).waitFor({timeout:8000});
+  assert.equal(new URL(recipient.url()).searchParams.get("duel"),new URL(invitation.url).searchParams.get("duel"));
+  await recipient.close();
+  await arena.bringToFront();
+  await arena.locator(".overlay .float-right").first().click();
   for (const width of [390,1440]) {
     await arena.setViewportSize({width,height:844});
     await arena.locator(".quickActions").screenshot({path:"actions-"+width+".png"});

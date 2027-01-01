@@ -14,6 +14,7 @@ tree-check.jpg
 *.dump
 *.png
 *.log
+!public/invite.png
 !public/muses/*.png
 !public/shared/*.png
 !public/shared/hd/*.png

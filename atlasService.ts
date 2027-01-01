@@ -56,6 +56,16 @@ export function atlasService({
     check(bytes.length,"图集不存在",404);
     return res.header("Cache-Control","public,max-age=31536000,immutable").type("image/webp").send(bytes);
   });
+  app.get("/api/v1/atlas/:id/invite.png", async (req: any, res: any) => {
+    const {id} = req.params;
+    check(/^[a-f0-9-]{36}$/.test(id), "图集不存在", 404);
+    const data = await load(id);
+    if (!data.length) return res.redirect("/invite.png");
+    const portrait = await sharp(data)
+      .extract({left:0, top:0, width:512, height:512})
+      .resize(320,320).flatten({background:"#17162c"}).png().toBuffer();
+    return res.header("Cache-Control","public,max-age=86400").type("image/png").send(portrait);
+  });
   app.get("/api/v1/atlas/:id", async (req: any, res: any) => {
     const id = req.params.id;
     check(/^[a-f0-9-]{36}$/.test(id), "图集不存在", 404);
