@@ -321,7 +321,7 @@ try {
   providerRoutes(isolated, db, "production", prodActor);
   const productionDraft = randomUUID();
   const isolatedModel = "fixture-" + randomUUID();
-  const controls = ["ADMIN_GRANT_WRITES", "ADMIN_PROVIDER_WRITES", "ADMIN_CAMPAIGN_WRITES"];
+  const controls = ["ADMIN_JOB_WRITES", "ADMIN_GRANT_WRITES", "ADMIN_PROVIDER_WRITES", "ADMIN_CAMPAIGN_WRITES"];
   const savedControls = controls.map((k) => process.env[k]);
   const submitProd = async (path: string, payload: any) =>
     (
@@ -386,6 +386,15 @@ try {
         passwordHash: (await derivePassword(proof, salt)).toString("hex"),
       },
     });
+    const jobCapacity = {version:0,limit:2,queue:5,reason:"fixture",password:proof};
+    delete process.env.ADMIN_JOB_WRITES;
+    assert.equal(await submitProd("jobs/capacity",jobCapacity),403);
+    process.env.ADMIN_JOB_WRITES="1";
+    const snapshot = await db.recordKV.findUniqueOrThrow({where:{id:"state"}});
+    assert.equal(await submitProd("jobs/capacity",jobCapacity),200);
+    const changed = await db.recordKV.findUniqueOrThrow({where:{id:"state"}});
+    assert.deepEqual((changed.data as any).imageCapacity,{limit:2,queue:5,version:1});
+    await db.recordKV.update({where:{id:"state"},data:{data:snapshot.data as any}});
     const assignment = { ...delegation, role: "editor", password: proof };
     delete process.env.ADMIN_GRANT_WRITES;
     assert.equal(await submitProd("grants", assignment), 403);
@@ -491,7 +500,7 @@ try {
     const verified = audit.filter(a => a.result === "ok");
     for (const change of roleChanges)
       assert.equal(verified.filter(a => a.requestId === change.requestId).length,1);
-    assert.equal(verified.filter(a => !roleChanges.some(r=>r.requestId === a.requestId)).length,6);
+    assert.equal(verified.filter(a => !roleChanges.some(r=>r.requestId === a.requestId)).length,7);
     assert.ok(!JSON.stringify(audit).includes(proof));
   } finally {
     if (previous === undefined) delete process.env.ADMIN_FLAG_WRITES;

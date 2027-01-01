@@ -195,6 +195,7 @@ function Dashboard({ identity }) {
     if(view==="detail" && data?.matches && (query.replay || page)) document.getElementById("replays")?.scrollIntoView();
   },[data,query]);
   const active = view === "detail" ? "users" : view;
+  const jobProof = useAdminProof(identity);
   const writable = identity.writable.includes(active);
   return (
     <main className="consoleShell">
@@ -228,7 +229,7 @@ function Dashboard({ identity }) {
           <h1>{t(modules[active][0])}</h1>
           {data?.environment && <b>{t(writable ? "可写入" : "只读")}</b>}
         </header>
-        {data?.environment && !writable && ["flags","providers","campaigns","notices"].includes(active) &&
+        {data?.environment && !writable && ["flags","providers","campaigns","notices","jobs"].includes(active) &&
           <p className="reason">{t("当前环境未开放此模块的写入权限。")}</p>}
       {lastWrite && identity.views.includes("audit") && view !== "audit" && (
         <button
@@ -457,6 +458,7 @@ function Dashboard({ identity }) {
             </>
           ) : view === "jobs" ? (
             <>
+              {data.writable && jobProof.field}
               <h2>
                 {t("全服生图并发")} {data.occupied} / {data.capacity.limit}
               </h2>
@@ -479,7 +481,7 @@ function Dashboard({ identity }) {
                 </p>
               )}
               <p>{t("设为 0 暂停新任务，已有任务继续处理。")}</p>
-              {data.environment === "test" && (
+              {data.writable && (
                 <form
                   className="compose"
                   onSubmit={async (e) => {
@@ -492,15 +494,18 @@ function Dashboard({ identity }) {
                           " " +
                           data.capacity.limit +
                           " → " +
-                          limit,
+                          limit + " · " + t("等待队列上限") + " " + (data.capacity.queue ?? 0) + " → " + values.get("queue"),
                       )
                     )
                       return;
                     try {
+                      const auth = await jobProof.read();
+                      if (!auth) return;
                       const res = await adminWrite("/api/admin/jobs/capacity", {
                         method: "POST",
                         headers: { "Content-Type": "application/json" },
                         body: JSON.stringify({
+                          ...auth,
                           version: data.capacity.version,
                           queue: Number(values.get("queue")),
                           limit,
@@ -571,7 +576,7 @@ function Dashboard({ identity }) {
                     )}
                     {r.job && <small>{r.job}</small>}
                   </small>
-                  {(r.review || r.queued) && data.environment === "test" && (
+                  {(r.review || r.queued) && data.writable && (
                     <form
                       onSubmit={async (e) => {
                         e.preventDefault();
@@ -589,6 +594,8 @@ function Dashboard({ identity }) {
                         )
                           return;
                         try {
+                          const auth = await jobProof.read();
+                          if (!auth) return;
                           const res = await adminWrite(
                             r.queued
                               ? "/api/admin/jobs/cancel"
@@ -597,6 +604,7 @@ function Dashboard({ identity }) {
                               method: "POST",
                               headers: { "Content-Type": "application/json" },
                               body: JSON.stringify({
+                                ...auth,
                                 accountId: r.accountId,
                                 job: r.job,
                                 reason,

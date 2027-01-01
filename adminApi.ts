@@ -19,6 +19,9 @@ export function adminApi(
   environment: string,
   sessionHash: (cookie?: string) => string,
 ) {
+  const jobsEnabled = () => environment === "test" ||
+    (environment === "production" && process.env.ADMIN_ENABLED === "1" &&
+      process.env.ADMIN_JOB_WRITES === "1");
   const grantsEnabled = () => environment === "test" ||
     (environment === "production" && process.env.ADMIN_GRANT_WRITES === "1");
   const compensationEnabled = () =>
@@ -161,7 +164,7 @@ export function adminApi(
       return reply.code(404).send({});
     const { limit, version, queue = 0 } = (req.body as any) || {};
     const { accountId, job, reason } = (req.body as any) || {};
-    if (environment === "production" || req.headers.authorization)
+    if (!jobsEnabled() || req.headers.authorization)
       return reply.code(403).send({});
     if (
       (operation === "capacity"
@@ -198,6 +201,9 @@ export function adminApi(
         },
       }))
     )
+      return reply.code(403).send({});
+    if (environment === "production" &&
+        !(await verifyAdmin(db, actor, environment, req.id, (req.body as any)?.password)))
       return reply.code(403).send({});
     const ok = await db.$transaction(async (tx) => {
       const row = await tx.recordKV.findUnique({ where: { id: "state" } });
@@ -483,6 +489,7 @@ export function adminApi(
           (v) =>
             writes[v] &&
             (environment === "test" ||
+              (v === "jobs" && jobsEnabled()) ||
               (v === "providers" && productionProviders(environment)) ||
               (v === "campaigns" && productionCampaigns(environment)) ||
               (v === "users" && (compensationEnabled() || grantsEnabled())) ||
@@ -570,6 +577,7 @@ export function adminApi(
         );
         return {
           environment,
+          writable: jobsEnabled(),
           capacity: snapshot?.capacity ?? { limit: 3, version: 0 },
           worker:
             process.env.ATLAS_PROCESS === "web"
