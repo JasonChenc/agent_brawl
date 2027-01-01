@@ -1382,6 +1382,8 @@ try {
           await modal.waitFor({state:"hidden"});
           assert.equal(await modal.locator("input").inputValue(),"");
           assert.equal(await page.locator("input[name=key]").inputValue(),"changed-value");
+          await page.locator("input[name=base]").fill("https://another.invalid/v1");
+          assert.equal(await page.locator("input[name=key]").inputValue(),"");
           await page.unroute("**/api/admin/providers");
         }
         if (i === 5) {
@@ -1981,6 +1983,8 @@ try {
     },
   });
   await db.recordKV.update({ where: { id: "state" }, data: { data: saved } });
+  const usage = (await (await get("providers")).json()).usage;
+  assert.ok(usage.some(row=>row.version===1 && row.running===1 && row.queued===0));
   const worker = () =>
     new Promise<string>((resolve, reject) => {
       const child = spawn(

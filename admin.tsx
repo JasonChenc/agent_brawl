@@ -1793,6 +1793,17 @@ function Providers({ data, refresh, page }) {
   return (
     <>
       {data.enabled && data.writable && proof.field}
+      {data.usage?.length > 0 && (
+        <section>
+          <strong>{t("仍有任务的配置版本")}</strong>
+          {data.usage.map(row => (
+            <p key={row.version}>
+              v{row.version} · {t("生图中")} {row.running} · {t("排队中")} {row.queued}
+            </p>
+          ))}
+          <small>{t("撤销密钥会影响使用同一密钥的所有版本，请先核对未完成任务。")}</small>
+        </section>
+      )}
       {data.enabled && data.writable && !page && (
         <form
           className="compose"
@@ -1823,7 +1834,8 @@ function Providers({ data, refresh, page }) {
             ))}
           </details>
           <label>API Key
-            <input type="password" autoComplete="new-password" name="key" required minLength={8} maxLength={1024} disabled={loading} onChange={clearModels}/>
+            <small>{t("更换服务地址后请重新填写密钥。")}</small>
+            <input key={imageBase(base)} type="password" autoComplete="new-password" name="key" required minLength={8} maxLength={1024} disabled={loading} onChange={clearModels}/>
           </label>
           <button type="button" disabled={loading} onClick={e=>discover(e.currentTarget.form!)}>{loading?"…":t("获取模型")}</button>
           {lookupError && <p role="alert">{lookupError}</p>}

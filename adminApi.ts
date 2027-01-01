@@ -760,6 +760,14 @@ export function adminApi(
       };
     if (view === "providers")
       return {
+        usage: await db.$queryRaw`
+          SELECT COALESCE((a->>'providerVersion')::int, 0) AS version,
+            count(*) FILTER (WHERE NOT queued)::int AS running,
+            count(*) FILTER (WHERE queued)::int AS queued
+          FROM "RecordKV" s, jsonb_each(s.data->'imageAccounts') AS jobs(k,a),
+            LATERAL (SELECT COALESCE(a#>>'{checkpoint,queued}', 'false') = 'true' AS queued) flags
+          WHERE s.id='state' AND a->>'job' IS NOT NULL
+          GROUP BY 1 ORDER BY 1 DESC`,
         environment,
         latest:
           (

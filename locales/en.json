@@ -1,4 +1,7 @@
 {
+  "仍有任务的配置版本": "Versions with unfinished jobs",
+  "撤销密钥会影响使用同一密钥的所有版本，请先核对未完成任务。": "Check unfinished jobs before revoking a key. Revocation affects every version sharing that key.",
+  "更换服务地址后请重新填写密钥。": "Enter the key again after changing the service URL.",
   "生图额度释放率偏高": "High image quota release rate",
   "近一小时同一配置释放至少 3 次且占比达到 20%，含人工释放。最多显示最近 10 个版本。": "At least 3 releases and a 20% release rate per version in the last hour, including manual releases. Up to 10 recent versions.",
   "查看最近释放任务": "View latest released job",
