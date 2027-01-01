@@ -5,6 +5,46 @@ const app = (await import("./server")).default;
 const base = await app.listen({ host: "127.0.0.1", port: 0 });
 const browser = await chromium.launch({ channel: "chrome" });
 try {
+  const inbox = await browser.newPage();
+  inbox.setDefaultTimeout(6000);
+  await inbox.route("**/api/v1/config", async route => {
+    const response = await route.fetch();
+    await route.fulfill({response, json:{...await response.json(), notices:true}});
+  });
+  await inbox.route("**/api/v1/notices**", async route => {
+    const content = {"zh-CN":"竞技场开放挑战", "zh-TW":"競技場開放挑戰", en:"Arena challenge"};
+    const rows = route.request().url().endsWith("=archive") ? [] : [
+      {id:"sample", title:content, content:Object.fromEntries(Object.entries(content).map(([k,v]) => [k,v.repeat(20)])), starts:new Date().toISOString(), read:false}
+    ];
+    await route.fulfill({json:{signed:true, unread:1, rows}});
+  });
+  for (const language of ["zh-CN","zh-TW","en"]) {
+    await inbox.goto(base);
+    await inbox.evaluate(lang => localStorage.setItem("brawl.language",lang), language);
+    await inbox.goto(base);
+    await inbox.locator(".noticeTrigger").click();
+    const panel = inbox.locator(".noticeCenter[open]");
+    await panel.locator("article").waitFor();
+    const tabs = panel.locator(".noticeTabs button");
+    assert.equal(await tabs.count(),5);
+    for (const width of [1440,390,320]) {
+      await inbox.setViewportSize({width,height:800});
+      assert(await panel.evaluate(el => {
+        const rect = el.getBoundingClientRect();
+        return Math.abs(rect.left + rect.width/2 - innerWidth/2)<2 &&
+          Math.abs(rect.top + rect.height/2 - innerHeight/2)<2 && el.scrollWidth<=el.clientWidth;
+      }));
+      assert(await panel.locator(".noticeTabs").evaluate(el => el.scrollWidth <= el.clientWidth));
+      if (process.env.INBOX_SHOTS) await panel.screenshot({path:process.env.INBOX_SHOTS+"/inbox-"+language+width+".png"});
+    }
+    await tabs.last().click();
+    await panel.locator(".noticeEmpty").waitFor();
+    await tabs.first().click();
+    await panel.locator("article").waitFor();
+    await inbox.keyboard.press("Escape");
+    await panel.waitFor({state:"hidden"});
+  }
+  await inbox.close();
   const localized = await browser.newPage({
     locale: "en-US",
     viewport: { width: 390, height: 844 },

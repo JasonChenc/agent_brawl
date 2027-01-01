@@ -1,4 +1,6 @@
 {
+  "v2.7.1 · 消息分类 · 2027-01-02": "v2.7.1 · Inbox tabs · 2027-01-02",
+  "消息中心改为居中显示，可通过顶部标签切换分类，未读消息会高亮显示。": "The message center now opens in the middle of the screen. Switch categories with the tabs at the top and spot unread messages by their highlight.",
   "v2.7.0 · 消息中心 · 2027-01-02": "v2.7.0 · Message center · 2027-01-02",
   "在大厅查看公告和个人消息，已读状态会在同一账号的设备间同步。": "Read announcements and personal messages in the lobby. Read status syncs across devices on the same account.",
   "生图完成、任务失败或退回额度后，可在消息中心查看通知。": "Check the message center for image generation results, failed tasks and credit refunds.",
@@ -286,7 +288,7 @@
   "消息中心": "Inbox",
   "全部": "All",
   "未读": "Unread",
-  "公告": "Announcements",
+  "公告": "Notices",
   "个人消息": "Personal",
   "本页全部已读": "Mark page as read",
   "消息同步失败": "Could not sync messages",

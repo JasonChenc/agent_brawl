@@ -1,3 +1,4 @@
+import { Inbox, Mail, X } from "lucide-react";
 import { useEffect, useState, useRef } from "react";
 import { language, tr } from "./i18n";
 type Notice = {
@@ -255,105 +256,122 @@ export function NoticeCenter({
         </>
       )}
       <button
-        className="patchLink"
+        className="noticeTrigger"
         onClick={() => {
           modal.current?.showModal();
           void load();
         }}
       >
-        ✉ {tr("消息中心")}{" "}
+        <Mail size={18} aria-hidden /> {tr("消息中心")}{" "}
         {(signed ? info.unread : unread.length) > 0 && (
           <b>({signed ? info.unread : unread.length})</b>
         )}
       </button>
       <dialog ref={modal} className="noticeCenter" aria-label={tr("消息中心")}>
-        <button
-          style={{ float: "right" }}
-          onClick={() => modal.current?.close()}
-        >
-          {tr("关闭")}
-        </button>
-        <h2>{tr("消息中心")}</h2>
-        <select
-          value={filter}
-          onChange={(e) => {
-            set([]);
-            turn(0);
-            choose(e.target.value);
-          }}
-        >
+        <div className="noticeHeading">
+          <h2>
+            <Mail aria-hidden />
+            {tr("消息中心")}
+          </h2>
+          <button
+            aria-label={tr("关闭")}
+            onClick={() => modal.current?.close()}
+          >
+            <X aria-hidden />
+          </button>
+        </div>
+        <div className="noticeTabs" role="group" aria-label={tr("消息中心")}>
           {Object.keys(filters)
             .filter((k) => signed || !["个人消息", "已归档"].includes(k))
             .map((k) => (
-              <option key={k} value={k}>
+              <button
+                key={k}
+                aria-pressed={filter === k}
+                onClick={() => {
+                  if (filter === k) return;
+                  set([]);
+                  turn(0);
+                  choose(k);
+                }}
+              >
                 {tr(k)}
-              </option>
+              </button>
             ))}
-        </select>
-        {signed ? (
-          <button disabled={!info.unread} onClick={() => mark([], false, true)}>
-            {tr("全部标为已读")}
-          </button>
-        ) : (
-          <button
-            disabled={!unread.length}
-            onClick={() => mark(unread.map((r) => r.id))}
-          >
-            {tr("本页全部已读")}
-          </button>
-        )}
-        {(page > 0 || info.more) && (
-          <nav>
+        </div>
+        <div className="noticeTools">
+          {signed ? (
             <button
-              disabled={!page}
-              onClick={() => {
-                set([]);
-                turn(page - 1);
-              }}
+              disabled={!info.unread}
+              onClick={() => mark([], false, true)}
             >
-              {tr("上一页")}
-            </button>{" "}
-            {page + 1}{" "}
-            <button
-              disabled={!info.more}
-              onClick={() => {
-                set([]);
-                turn(page + 1);
-              }}
-            >
-              {tr("下一页")}
+              {tr("全部标为已读")}
             </button>
-          </nav>
-        )}
-        {error ? (
-          <p role="alert">{tr("消息同步失败")}</p>
-        ) : !items.length ? (
-          <p>{tr("暂无记录")}</p>
-        ) : (
-          items.map((r) => (
-            <article key={r.id} data-notice-id={r.id}>
-              {r.pinned && <strong>{tr("置顶")} · </strong>}
-              {r.priority > 0 && (
-                <strong>{tr(r.priority === 2 ? "紧急" : "重要")} · </strong>
-              )}
-              <small>
-                {tr(r.personal ? "个人消息" : "公告")} ·{" "}
-                {new Date(r.starts).toLocaleString(language)}
-              </small>
-              <strong>{r.title?.[language]}</strong>
-              <p data-notice-id={r.id}>{r.content[language]}</p>
-              {action(r.id, r.destination)}
-              {!r.read && (
-                <button onClick={() => mark([r.id])}>{tr("标为已读")}</button>
-              )}
-              {signed && (
-                <button onClick={() => mark([r.id], filter !== "已归档")}>
-                  {tr(filter === "已归档" ? "移回收件箱" : "归档")}
-                </button>
-              )}
-            </article>
-          ))
-        )}
+          ) : (
+            <button
+              disabled={!unread.length}
+              onClick={() => mark(unread.map((r) => r.id))}
+            >
+              {tr("本页全部已读")}
+            </button>
+          )}
+          {(page > 0 || info.more) && (
+            <nav>
+              <button
+                disabled={!page}
+                onClick={() => {
+                  set([]);
+                  turn(page - 1);
+                }}
+              >
+                {tr("上一页")}
+              </button>{" "}
+              {page + 1}{" "}
+              <button
+                disabled={!info.more}
+                onClick={() => {
+                  set([]);
+                  turn(page + 1);
+                }}
+              >
+                {tr("下一页")}
+              </button>
+            </nav>
+          )}
+        </div>
+        <div className="noticeList" key={filter + page}>
+          {error ? (
+            <p role="alert">{tr("消息同步失败")}</p>
+          ) : !items.length ? (
+            <p className="noticeEmpty">
+              <Inbox size={42} aria-hidden />
+              {tr("暂无记录")}
+            </p>
+          ) : (
+            items.map((r) => (
+              <article data-unread={!r.read} key={r.id} data-notice-id={r.id}>
+                {r.pinned && <strong>{tr("置顶")} · </strong>}
+                {r.priority > 0 && (
+                  <strong>{tr(r.priority === 2 ? "紧急" : "重要")} · </strong>
+                )}
+                <small>
+                  {tr(r.personal ? "个人消息" : "公告")} ·{" "}
+                  {new Date(r.starts).toLocaleString(language)}
+                </small>
+                <h3>{r.title?.[language]}</h3>
+                <p data-notice-id={r.id}>{r.content[language]}</p>
+                {action(r.id, r.destination)}
+                {!r.read && (
+                  <button onClick={() => mark([r.id])}>{tr("标为已读")}</button>
+                )}
+                {signed && (
+                  <button onClick={() => mark([r.id], filter !== "已归档")}>
+                    {tr(filter === "已归档" ? "移回收件箱" : "归档")}
+                  </button>
+                )}
+              </article>
+            ))
+          )}
+        </div>
       </dialog>
     </>
   );
