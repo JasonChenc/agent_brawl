@@ -36,6 +36,9 @@ const designs = [
   ["超越之阶", "b381ff", "72faff"],
   ["原初棱核", "69ffd2", "fff3a6"],
   ["群星幻影", "ffba4a", "fff3b9"],
+  ["流金锦鲤", "ffad31", "ffe396"],
+  ["月蝶伴影", "949aff", "eaceff"],
+  ["星愿彗尾", "5bcfff", "ffed94"],
 ] as const;
 
 export const secretRewardNames = designs.map((d) => d[0]);
@@ -242,6 +245,21 @@ function drawSecret(
   const top = raised ? -105 : -94;
   const radius = muse ? 51 : wings ? 55 : 39;
   const alpha = c.globalAlpha;
+  if (id >= 29) {
+    const x = radius + 6 + 6*cos(a);
+    c.imageSmoothingEnabled = true;
+    if (id === 29) item(x, -56+12*sin(a), 34);
+    if (id === 30) {
+      item(-x, -62+9*sin(a), 21+5*cos(a*5));
+      item(x, -38-9*sin(a), 16+4*sin(a*5));
+    }
+    if (id === 31) {
+      item(-x, -74+9*sin(a), 29);
+      star(-x-9, -86+9*sin(a), 1);
+    }
+    c.restore();
+    return;
+  }
   if (id === 18) {
     // Stagger depth, descent and flutter. Keep the central face clear.
     for (let i = 0; i < 22; i++) {

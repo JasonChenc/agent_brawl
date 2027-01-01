@@ -86,3 +86,12 @@ test("real replay, both perspectives and no match mutation",()=>{
   for(const i of [0,1]) assert.ok(discover({}, {owner:"x"},m,i).includes(14));
   assert.deepEqual(m,before);
 });
+
+test("rare encounters are ranked only and keep the Muse reward separate",()=>{
+  for (const [index, encounter] of ["金鲤游天","月蝶成群","星愿划空"].entries()) {
+    assert.deepEqual(play({encounter}),[29+index]);
+    assert.deepEqual(play({encounter,winner:1}),[29+index]);
+    assert.deepEqual(play({encounter,mode:"指定挑战 · 非排位"}),[]);
+  }
+  assert.deepEqual(play({weather:"雷雨",events:[hit]}),[16]);
+});

@@ -297,7 +297,9 @@ export function compile(c: any) {
     (Math.min(1, Math.max(0, (a + b - 45) / 35)) * Math.min(a, b)) / 40;
   const shotScale =
     (1 + (Math.max(0, b - 40) / 40) * 0.26) *
-    (1 - synergy * 0.16);
+    (1 - synergy * 0.16) *
+    // Extended contact attacks combine short travel time with extra reach.
+    (c.basicMode === "reach" ? 1 - .23 * Math.max(0, Math.min(1, (b - 15) / 25)) : 1);
   const chargeTicks =
     h >= 40 ? Math.round(210 - (h - 40) * 2.5) : 0;
   const passives = [
@@ -888,7 +890,9 @@ export function simulate(
         const impact = (s:any) => s.segments
           ? s.start + (s.times??shapes[s.kind].times)[s.next ?? 0]
           : s.kind==="mine" && p.muse>=0 ? s.end-60 : s.end;
-        const rangedSkill = (s:any) => p.muse>=0 && s.j!==3 &&
+        // Evaluate the landing zone when closing on ranged skills or avoiding roots.
+        const rangedSkill = (s:any) => (p.muse >= 0 ||
+          ((p.contactBasic || s.effect === "root") && !players[s.i].contactBasic)) && s.j!==3 &&
           (s.kind==="mine" || !players[s.i].contactBasic || Math.hypot(s.x-s.fromX,s.y-s.fromY)>170);
         const dodgeDistance=85 + Math.max(0, p.speed - 300) * 0.25;
         const incoming = shots.some(
@@ -925,6 +929,8 @@ export function simulate(
             ({ aggressive: 0.13, balanced: 0.2, counter: 0.27, agile: 0.27 }[
               style
             ] ?? 0.27) +
+            // Aggressive fighters still guard against fast contact strings.
+            (style === "aggressive" && p.muse < 0 && players[1-i].contactBasic ? .035 : 0) +
             (trapped ? .4 : 0) + (danger ? 0.12 : 0) +
             (p.hp < 450 ? 0.06 : 0);
           if (
@@ -1078,10 +1084,11 @@ export function simulate(
           }
           if (a === "chase" || a === "retreat") {
             // Ease into agile pursuit only after closing the opening gap.
+            const chasingKiter = !players[1-i].contactBasic && input[1-i].guardStyle === "agile";
             const pursuit = style==="agile" ? .115 + .045 * Math.max(0, Math.min(1, (850 - r) / 200)) : .115;
             const v =
               p.speed *
-              (a==="chase" && p.contactBasic && !canStrike ? pursuit : p.muse>=0 && a==="chase" ? .106 : .1) *
+              (a==="chase" && p.contactBasic && !canStrike ? pursuit * (chasingKiter ? 1.3 : 1) : p.muse>=0 && a==="chase" ? .106 : .1) *
               (p.slow > t ? 0.75 : 1) *
               (a === "chase" ? 1 : -1);
             const approach =
@@ -1620,7 +1627,7 @@ export function simulate(
     seed,
     map,
     ...(signal ? { signal } : {}),
-    version: 27,
+    version: 28,
     input,
     frames,
     events,

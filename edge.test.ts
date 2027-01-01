@@ -1,9 +1,10 @@
 import { simulate, presets, bounds } from "./engine";
 import assert from "node:assert/strict";
+import { arenas } from "./maps";
 let short = 0,
   dodges = 0,
   pinned = 0;
-for (let map = 0; map < 9; map++)
+for (let map = 0; map < arenas.length; map++)
   for (let n = 0; n < 108; n++) {
     const m = simulate(
       [presets[n % 6], presets[Math.floor(n / 6) % 6]],

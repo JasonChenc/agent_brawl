@@ -29,7 +29,7 @@ type Props = {
 const t = (cn: string, tw: string, en: string) =>
   language === "en" ? en : language === "zh-TW" ? tw : cn;
 const serial = (id: number) => "#" + String(id + 1).padStart(2, "0");
-const group = (i: number) => (i < 10 ? 1 : i < 16 ? 2 : i < 22 ? 3 : 4);
+const group = (i: number) => (i < 10 ? 1 : i < 16 ? 2 : i < 22 || i >= 29 ? 3 : 4);
 
 async function poster(id: number, owner: string, date: string, share: boolean) {
   const item = secrets[id];

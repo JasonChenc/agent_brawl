@@ -11,7 +11,7 @@ for (const [map, arena] of arenas.entries()) {
     ];
     const m = simulate(input, n, true, undefined, map);
     assert.equal(m.map, map);
-    assert.equal(m.version, 21);
+    assert.equal(m.version, 28);
     assert.deepEqual(replayObstacles(map, m.version), []);
     assert(
       !m.events.some(

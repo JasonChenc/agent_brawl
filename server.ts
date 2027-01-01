@@ -10,7 +10,7 @@ import nodemailer from "nodemailer";
 import { oauth, providers } from "./oauth";
 import { readableRules, readableInput, labeledCounts } from "./analysis-data";
 import { skillLabels, skillActions } from "./controls";
-import { equippedPet,hasPartner,pets,seasonAt,weatherFor } from "./world";
+import { equippedPet,hasPartner,pets,seasonAt,weatherFor,weatherPool,encounters,encounterFor,secretCount } from "./world";
 import { arenas } from "./maps";
 import { frameLevel, badges,honors, syncRankGear, recordRank, award, career, candidates, ranks, rank } from "./career";
 import { weekly, signals, omens, plans, strategy } from "./arena";
@@ -891,7 +891,7 @@ get("rules", () => ({
   posture,
   cooldowns,
   guardStyles,
-  version: 21,
+  version: 28,
   arenas,
 }));
 get("fighters", ({ list }) => list);
@@ -919,14 +919,14 @@ get("fighters/:id", async ({ fighter, id, s }) => {
   };
 });
 post("fighters/:id/secrets", {
-  equip:{type:"integer",minimum:-1,maximum:28},
-  seen:{type:"array",items:{type:"integer"},maxItems:29}
+  equip:{type:"integer",minimum:-1,maximum:secretCount-1},
+  seen:{type:"array",items:{type:"integer"},maxItems:secretCount}
 },({user,id,fighter,b})=>{
   const f=fighter(id);
   check(user && f?.owner===user);
-  const owned=(k:number)=>Number.isInteger(k)&&k>=0&&k<29&&!!f.secrets?.[k];
+  const owned=(k:number)=>Number.isInteger(k)&&k>=0&&k<secretCount&&!!f.secrets?.[k];
   const {equip,seen=[]}=b;
-  check(Array.isArray(seen)&&seen.length<=29&&seen.every(owned)&&
+  check(Array.isArray(seen)&&seen.length<=secretCount&&seen.every(owned)&&
     (equip===undefined||equip===-1||owned(equip)),"秘藏未解锁",400);
   for(const k of seen) f.secrets[k].seen=true;
   if(equip!==undefined)f.secret=equip;
@@ -969,7 +969,9 @@ post(
     return { outfit: f.outfit };
   },
 );
-get("arena", () => ({ omens, weekly: weekly(Date.now()), plans }));
+get("arena", () => ({ encounters,
+  weatherPools: arenas.map((_,id)=>[0,1,2,3].map(s=>[...new Set(weatherPool(id,s))])),
+  omens, weekly: weekly(Date.now()), plans }));
 post(
   "fighters/:id/honors",
   {
@@ -1663,6 +1665,7 @@ post(
     const at = Date.now();
     const season = ranked || b.season === undefined ? seasonAt(at) : b.season;
     const map = ranked ? randomInt(arenas.length) : (b.map ?? 0);
+    check(b.weather === undefined && b.encounter === undefined, "天气与奇遇由系统随机决定", 400);
     const eligible = ranked ? candidates(pool, a, s.history) : pool;
     const other = b.opponent
       ? bot(b.opponent) || fighter(b.opponent)
@@ -1737,6 +1740,7 @@ post(
     const summary = {
       season,
       weather: weatherFor(map, season, seed),
+      encounter: encounterFor(seed),
       pets: pair.map(f => equippedPet(f)),
       outfits: pair.map((f) => f.outfit ?? -1),
       newTiers: pair.map((f) => {

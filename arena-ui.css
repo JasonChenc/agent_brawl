@@ -169,26 +169,13 @@ main .rankFighter {display:flex;align-items:center;gap:16px;background:linear-gr
   main .podium article .fighterActions button {padding:6px 8px;flex:auto;font-size:13px}
 }
 /* Arena motion. Keep the controls stationary while the scenery changes. */
-.mapBackdrop,.arenaDust {position:absolute;inset:0;pointer-events:none}
+.mapBackdrop {position:absolute;inset:0;pointer-events:none}
 .mapBackdrop {z-index:-2;background-position:50% 12%;background-size:cover}
 @media (prefers-reduced-motion:no-preference) {
   .arenaLobby,.stage,.scoreboard {--snap:cubic-bezier(.16,1,.3,1)}
   .mapBackdrop {animation:openStage 280ms var(--snap)}
   @keyframes openStage {
     from {opacity:.4;transform:scale(1.09) translateY(-2%)}
-  }
-  .arenaDust:before,.arenaDust:after {
-    content:"";position:absolute;top:85%;left:0;width:4px;height:4px;
-    box-shadow:6vw 0 #ffb972,14vw -75px #fff4ab,22vw 24px #ff907e,29vw -124px #ffdb87,
-      38vw -12px #ff964e,47vw -64px #ffefb1,54vw -25px #ffbe70,65vw -104px #ffc281,
-      73vw 10px #ff9783,80vw -22px #ffde78,94vw -60px #ffcc99;
-    animation:drift 6s linear infinite;
-  }
-  .arenaDust:after {left:-5%;animation-delay:-3s;animation-duration:8s}
-  @keyframes drift {
-    0% {opacity:0;transform:translate(0,30px)}
-    20%,65% {opacity:.8}
-    100% {opacity:0;transform:translate(35px,-165px)}
   }
   .arenaLobby .contender .wingPortrait canvas {animation:takePosition 280ms var(--snap)}
   @keyframes takePosition {
@@ -380,3 +367,64 @@ main .loadout .quickActions:has(.friendLink):has(.dayLink)>button {grid-column:a
 .daySteps button[aria-pressed=true]{border-color:#ffcf65;color:#ffdf84;background:#3b3140}
 .vaultPanel .pinSwap{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px}
 .vaultPanel .pinSwap button{margin:0;padding:4px 7px;font-size:12px}
+
+/* Battle setup stays beside the two portraits at every width. */
+.arenaLobby .swapFighter {
+  position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;
+  background:transparent;border:none;box-shadow:none;cursor:pointer;
+}
+.arenaLobby .contender:has(.swapFighter:is(:hover,:focus-visible)) strong {
+  box-shadow:0 0 0 2px var(--accent),0 5px #090b1b;
+}
+.arenaLobby .contender strong {max-width:100%;overflow-wrap:anywhere}
+.arenaLobby .contender strong::after {content:" ›";color:var(--accent)}
+.arenaLobby .contender strong b {display:block;margin:0 0 2px;font-family:inherit}
+.mapBackdrop canvas {width:100%;height:100%;object-fit:cover;object-position:50% 12%}
+.arenaLobby .mapSwitch {z-index:3;width:max-content;max-width:98%}
+.arenaLobby .mapSwitch button:not(#setup) {flex-shrink:0}
+main .quickActions:only-child>button:only-child {grid-column:1/-1;justify-content:center;flex-direction:row}
+.duelPicker input[type=search] {background:#0e1123;border:1px solid #59587b;border-radius:4px;padding:0 12px;color:white}
+.duelPicker input[type=search]:focus-visible {outline:2px solid #ffda77}
+.mapSwitch #setup {padding:0 8px;overflow-wrap:anywhere;white-space:normal;line-height:1.25}
+.mapSwitch #setup svg {width:16px;flex-shrink:0}
+.matchRules,.pickerHead {display:flex;align-items:center;gap:10px;justify-content:space-between}
+.matchRules {padding:0 16px;color:#c6c6dc;font-size:13px;background:#191c33}
+.matchRules button {padding:0;margin:0;background:none;color:#ffdc88;min-height:44px}
+.matchRules span {text-align:right}
+body:has(.duelPicker[open]) {overflow:hidden}
+.duelPicker {
+  width:min(1040px,94vw);max-width:none;max-height:88dvh;overscroll-behavior:contain;
+  padding:0;margin:auto;color:#f6f5ff;background:#16182d;border:2px solid #514b73;
+  border-radius:8px;box-shadow:0 8px 0 #090919;
+}
+.duelPicker::backdrop {background:#060618ca}
+.duelPicker>div {padding:0 18px 18px}
+.pickerHead {position:sticky;top:0;z-index:4;padding:8px 0;background:#16182d;border-bottom:1px solid #383954}
+.pickerHead h2 {margin:0 auto 0 0;font-size:19px}
+.pickerHead>button {margin:0;font-size:24px;padding:0;width:44px;height:44px}
+.duelPicker input[type=search] {width:100%;margin:12px 0;min-height:44px;font-size:16px}
+main .duelPicker .lineup {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:8px}
+main .duelPicker .lineup button {min-width:0;margin:0;justify-content:start;text-align:left}
+.duelPicker .lineup span {min-width:0;overflow-wrap:anywhere}
+.duelPicker .lineup small {display:block;color:#bccee3}
+.duelPicker .lineup button:disabled {opacity:.55}
+.duelPicker .crewGroup {margin-bottom:16px}
+.duelPicker h3 {font-size:16px;text-align:left;margin:8px 0}
+.duelPicker .applyMap {display:flex;margin:0 auto;min-height:44px}
+.duelPicker .mapDeck img,.duelPicker .climate canvas,.arenaLobby .mapBackdrop {image-rendering:auto}
+.duelPicker .mapDeck img {object-position:50% 15%}
+.duelPicker .climate button {min-height:44px}
+@media(max-width:700px){
+  .duelPicker {width:100vw;margin:auto 0 0;max-height:91dvh;border-radius:12px 12px 0 0;border-bottom:none}
+  .duelPicker>div {padding:0 12px calc(16px + env(safe-area-inset-bottom))}
+  main .duelPicker .lineup {grid-template-columns:repeat(2,minmax(0,1fr))}
+  main .duelPicker .lineup button {padding:6px;gap:5px;font-size:14px}
+  .duelPicker .climate {grid-template-columns:1fr;gap:6px;padding:6px}
+  .duelPicker .climate canvas {width:100%;max-height:24dvh;object-fit:contain}
+  .duelPicker .climate button {padding:4px;font-size:13px}
+  .matchRules {padding:0 8px;font-size:12px}
+  .matchRules button {font-size:12px;flex-shrink:0}
+  .arenaLobby .contender strong {font-size:13px}
+  .arenaLobby .mapSwitch button {min-height:44px}
+  .duelPicker .applyMap {position:sticky;bottom:8px}
+}

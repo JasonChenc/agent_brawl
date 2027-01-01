@@ -1,5 +1,5 @@
 
-import { seasonAt, weatherFor } from "./world";
+import { seasonAt, weatherFor, encounterFor, encounters, weatherPool } from "./world";
 import { arenas } from "./maps";
 import { syncRankGear, recordRank, candidates, badges, rank, award, frameLevel } from "./career";
 import { readFileSync } from "node:fs";
@@ -117,6 +117,24 @@ async function call(p: string, token = "", payload?: any, status = 200) {
   return res.json();
 }
 assert.deepEqual([0,1,2,3,4].map(i => seasonAt(Date.UTC(2026,11,28+7*i))), [0,1,2,3,0]);
+for (const id of arenas.keys()) for (let season=0;season<4;season++) {
+  const pool = weatherPool(id,season);
+  for(let seed=0;seed<100;seed++) assert(pool.includes(weatherFor(id,season,seed)));
+}
+const rolls = Array.from({length:100000},(_,seed)=>encounterFor(seed));
+for (const event of encounters) {
+  const count = rolls.filter(value=>value===event).length;
+  assert(count>850 && count<1150);
+}
+const chosen = {fighter:"bot1", opponent:"bot4", map:10, season:0, weather:"雷雨", encounter:encounters[0]};
+await call("matches","",chosen,400);
+const exhibitionWeather = await call("matches","",{fighter:chosen.fighter,opponent:chosen.opponent,map:10,season:0});
+assert.deepEqual(exhibitionWeather.discoveries,[[],[]]);
+const replayWeather = await call("matches/"+exhibitionWeather.id+"/replay");
+assert.equal(replayWeather.weather,weatherFor(10,0,exhibitionWeather.seed));
+assert.equal(replayWeather.encounter,encounterFor(exhibitionWeather.seed));
+await call("matches","",{...chosen,map:6},400);
+await call("matches","",{...chosen,encounter:"invalid"},400);
 for (const map of arenas.keys()) {
   const setup = { fighter: "bot1", opponent: "bot4", map, season:map%4 };
   const match = await call("matches", "", setup);
@@ -538,9 +556,13 @@ assert.equal((await call("fighters/"+a.fighter)).pet,0);
 const outfit = "fighters/" + a.fighter + "/outfit";
 await call(outfit, "one", { tier: 0 }, 400);
 const secretRoute="fighters/"+a.fighter+"/secrets";
+await call(secretRoute,"one",{equip:31},400);
+await call(secretRoute,"one",{equip:32},400);
 await call(secretRoute,"one",{equip:14},400);
 await call("fighters/"+b.fighter+"/pet","two",{pet:0});
-const next = await call("matches", b.token, { fighter: b.fighter });
+const next = await call("matches", b.token, { fighter: b.fighter,map:10,season:0 });
+assert.equal(next.weather,weatherFor(next.map,next.season,next.seed));
+assert.equal(next.encounter,encounterFor(next.seed));
 assert.deepEqual(next.versions, [1, 2]);
 assert.equal(next.mode, "排位赛");
 assert.equal(next.season,seasonAt(next.at));

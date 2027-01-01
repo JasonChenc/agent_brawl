@@ -1,56 +1,65 @@
 import React, { useEffect, useRef } from "react";
 import { tr } from "./i18n";
-import { basePets, pets, seasons, seasonAt, weatherFor } from "./world";
+import { basePets, pets, seasons, seasonAt } from "./world";
 import { companion, idlePartnerSheet, paintPartner } from "./companion";
 import { muses } from "./muses";
-import { livingScene } from "./atmosphere";
+import { livingScene, mapPreview } from "./atmosphere";
 
-function Motion({ make, w, h, label, sceneKey }) {
+export function StagePreview({ map, season, large = false, paused = false }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const current = season < 0 ? seasonAt(Date.now()) : season;
+  const scale = large && (innerWidth > 1080 || devicePixelRatio > 1 && innerWidth > 700) ? 2 : 1;
   useEffect(() => {
-    const el = ref.current,
-      ctx = el.getContext("2d"),
-      frame = make();
-    let raf = 0,
-      last = -100;
+    if (paused) return;
+    const el = ref.current, ctx = el.getContext("2d");
     const calm = matchMedia("(prefers-reduced-motion: reduce)");
-    function draw(now) {
-      raf = requestAnimationFrame(draw);
-      if (calm.matches) now *= .75;
-      if (now - last < 40) return;
-      last = now;
-      ctx.clearRect(0, 0, w, h);
-      ctx.drawImage(frame(now * 0.03), 0, 0);
+    const image = new Image();
+    let cancelled = false, raf = 0, last = -100;
+
+    // Keep the previous canvas intact until the requested painting is ready.
+    async function load() {
+      image.src = mapPreview(map, current) || mapPreview(map, 1);
+      try {
+        await image.decode();
+      } catch {
+        // livingScene supplies the legacy landscape for missing images.
+      }
+      if (cancelled) return;
+      const frame = livingScene(map, current, 1, undefined, scale === 1, restart, image);
+      function draw(now: number) {
+        if (!calm.matches) raf = requestAnimationFrame(draw);
+        if (now - last < 40) return;
+        last = now;
+        ctx.drawImage(frame(now * .03), 0, 0, el.width, el.height);
+      }
+      function restart() {
+        if (cancelled) return;
+        cancelAnimationFrame(raf);
+        last = -100;
+        draw(performance.now());
+      }
+      calm.addEventListener("change", restart, {signal: controller.signal});
+      restart();
     }
-    function restart() {
-      cancelAnimationFrame(raf);
-      last = -100;
-      draw(0);
-    }
-    restart();
-    calm.addEventListener("change", restart);
+    const controller = new AbortController();
+    void load();
     return () => {
+      cancelled = true;
+      controller.abort();
       cancelAnimationFrame(raf);
-      calm.removeEventListener("change", restart);
     };
-  }, [sceneKey]);
-  return <canvas width={w} height={h} ref={ref} aria-label={label} />;
+  }, [map, current, scale, paused]);
+  return <canvas width={1080 * scale} height={520 * scale} ref={ref} aria-label={tr(seasons[current])} />;
 }
 export function Climate({ map, season, setSeason }) {
   const current = season < 0 ? seasonAt(Date.now()) : season;
   return (
     <div className="climate">
-      <Motion
-        sceneKey={map * 4 + current}
-        make={() => livingScene(map, current, 1, undefined, true)}
-        w={1080}
-        h={520}
-        label={tr(seasons[current])}
-      />
+      <StagePreview map={map} season={season} />
       <div>
         <b>{tr("训练季节")}</b>
         <span>
-          {tr(seasons[current])} · {tr(weatherFor(map, current, 1))}
+          {tr(seasons[current])}
         </span>
         <div>
           {["当季", ...seasons].map((s, i) => (
@@ -63,7 +72,6 @@ export function Climate({ map, season, setSeason }) {
             </button>
           ))}
         </div>
-        <small>{tr("每周一 UTC 零点换季。天气随对局变化，仅影响画面。")}</small>
       </div>
     </div>
   );

@@ -141,7 +141,7 @@ export const secrets = [
   {
     name: local("雷霆之子", "雷霆之子", "Thunderborn"),
     hint: local("落雷与落刃，同一声。", "落雷與落刃，同一聲。", "Thunder and steel strike as one."),
-    condition: local("在阵雨中以暴击击败对手。", "在陣雨中以暴擊擊敗對手。", "Finish a rival with a critical hit during a rain shower."),
+    condition: local("在阵雨或雷雨中以暴击击败对手。", "在陣雨或雷雨中以暴擊擊敗對手。", "Finish a rival with a critical hit in a shower or thunderstorm."),
     reward: local("雷电环绕特效", "雷電環繞特效", "Lightning Aura"),
     rarity: epic,
   },
@@ -235,4 +235,22 @@ export const secrets = [
   },
   {name:local("群星赴约","群星赴約","Star Reunion"),hint:local("最后一颗星也亮了。","最後一顆星也亮了。","Every star answers."),
    condition:local("击败全部 AI 娘。","擊敗全部 AI 娘。","Defeat every Muse."),reward:local("群星幻影","群星幻影","Stellar Apparitions"),rarity:legendary},
+  {
+    name: local("金鲤游天","金鯉遊天","Sky Koi"),
+    hint: local("抬头看，云间有一尾金色。","抬頭看，雲間有一尾金色。","A golden tail slips between clouds."),
+    condition: local("在排位赛中遇见金鲤游天。","在排位賽中遇見金鯉遊天。","Encounter the Sky Koi in a ranked match."),
+    reward: local("流金锦鲤","流金錦鯉","Golden Koi"), rarity: legendary,
+  },
+  {
+    name: local("月蝶成群","月蝶成群","Moon Moths"),
+    hint: local("月光落在了翅膀上。","月光落在了翅膀上。","Moonlight gathers on tiny wings."),
+    condition: local("在排位赛中遇见月蝶成群。","在排位賽中遇見月蝶成群。","Encounter Moon Moths in a ranked match."),
+    reward: local("月蝶伴影","月蝶伴影","Lunar Wings"), rarity: legendary,
+  },
+  {
+    name: local("星愿划空","星願劃空","Wishing Star"),
+    hint: local("在星光熄灭前许个愿。","在星光熄滅前許個願。","Make a wish before the light fades."),
+    condition: local("在排位赛中遇见星愿划空。","在排位賽中遇見星願劃空。","Encounter a Wishing Star in a ranked match."),
+    reward: local("星愿彗尾","星願彗尾","Comet Trail"), rarity: legendary,
+  },
 ];

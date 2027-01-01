@@ -33,8 +33,75 @@ try {
   });
   guest.setDefaultTimeout(6000);
   await guest.goto(base);
-  await guest.locator(".crewGroup").waitFor();
+  await guest.emulateMedia({reducedMotion:"reduce"});
+  await guest.locator("#setup").click();
+  const climate = guest.locator(".climate canvas");
+  const snapshot = () => climate.evaluate(el => (el as HTMLCanvasElement).toDataURL("image/jpeg", .2));
+  await guest.locator(".climate button").nth(4).click();
+  await guest.waitForFunction(() => {
+    const canvas = document.querySelector<HTMLCanvasElement>(".climate canvas");
+    return canvas?.getAttribute("aria-label")==="寒冬" && canvas.getContext("2d").getImageData(0,0,1,1).data[3]===255;
+  });
+  await guest.waitForLoadState("networkidle");
+  for (const [season, target] of [["[0-3]",guest.locator(".mapDeck button").last()],["2",guest.locator(".climate button").nth(3)]] as const) {
+    if (season === "2" && await climate.getAttribute("aria-label") === "金秋") {
+      await guest.locator(".climate button").nth(4).click();
+      await guest.waitForLoadState("networkidle");
+    }
+    const before = await snapshot();
+    const pattern = new RegExp("/14-"+season+"-(?!thumb).*webp");
+    let resume: () => void;
+    const hold = new Promise<void>(resolve => { resume = resolve; });
+    await guest.route(pattern, async route => { await hold; await route.continue(); });
+    const pending = guest.waitForRequest(pattern);
+    await target.click();
+    await pending;
+    await guest.evaluate(() => new Promise(resolve => requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    const loading = await snapshot();
+    resume();
+    assert(loading === before, "Keep the previous preview while loading");
+    await guest.waitForFunction(old => document.querySelector<HTMLCanvasElement>(".climate canvas").toDataURL("image/jpeg",.2)!==old,before);
+    await guest.unroute(pattern);
+  }
+  await guest.keyboard.press("Escape");
+  await guest.emulateMedia({reducedMotion:"no-preference"});
+  await guest.reload();
+  for (const lang of ["zh-CN","zh-TW","en"]) {
+    await guest.locator(".languagePicker").selectOption(lang);
+    for (const width of [320,390,1440]) {
+      await guest.setViewportSize({width,height:844});
+      for (const selector of [".swapFighter", ".contender:nth-child(2) .swapFighter","#setup"]) {
+        await guest.locator(selector).first().click();
+        const sheet = guest.locator(".duelPicker[open]");
+        await sheet.waitFor();
+        assert(await sheet.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+        assert(await guest.evaluate(()=>document.body.scrollWidth<=innerWidth));
+        assert(await guest.locator("#setup").evaluate(el=>el.clientHeight<=60));
+        if(lang==="en") assert.doesNotMatch(await sheet.innerText(), /\p{Script=Han}/u);
+        await guest.keyboard.press("Escape");
+        await sheet.waitFor({state:"hidden"});
+      }
+    }
+  }
+  await guest.locator(".languagePicker").selectOption("zh-CN");
+  await guest.setViewportSize({width:375,height:812});
+  await guest.locator(".swapFighter").first().click();
+  await guest.locator(".crewGroup").first().waitFor();
+  await guest.keyboard.press("Escape");
   assert.equal(await guest.locator(".friendLink,.vaultLink").count(),0);
+  await guest.getByText("立即试玩",{exact:true}).click();
+  const setupActions = guest.locator(".modePick .adjustSetup");
+  const oldPair = await guest.locator(".modePick h2").innerText();
+  await setupActions.first().click();
+  await guest.locator(".duelPicker .lineup button[aria-pressed=false]").first().click();
+  assert.notEqual(await guest.locator(".modePick h2").innerText(),oldPair);
+  await setupActions.last().click();
+  await guest.locator(".mapDeck button").last().click();
+  await guest.locator(".applyMap").click();
+  await guest.locator(".modePick").getByText(/幽冥鬼市/).waitFor();
+  const started = guest.waitForResponse(r=>r.url().endsWith("/matches") && r.request().method()==="POST");
+  await guest.getByRole("button",{name:/开始 Agent 对战/}).click();
+  assert.equal((await (await started).json()).map,14);
   await guest.goto(base + "/?duel=muse-deepseek&map=1");
   await guest.getByText("接受挑战").click();
   await guest.getByText("分享", { exact: true }).click();
@@ -322,12 +389,34 @@ try {
   }
   await arena.locator(".fxPanel .float-right").click();
   await arena.locator(".vaultPanel .float-right").click();
+  await arena.locator("#setup").click();
+  const maps = arena.locator(".mapDeck button");
+  assert.equal(await maps.count(),15);
+  const inactive = await maps.nth(1).locator("img").getAttribute("src");
+  await arena.locator(".climate").getByText("寒冬",{exact:true}).click();
+  assert.equal(await maps.nth(1).locator("img").getAttribute("src"), inactive);
+  await maps.last().click();
+  await arena.locator(".climate").getByText("金秋",{exact:true}).click();
+  assert.equal(await arena.locator(".climate select").count(),0);
+  await arena.locator(".applyMap").click();
+  await arena.locator(".swapFighter").last().click();
+  await arena.locator(".duelPicker input[type=search]").fill("two");
+  await arena.locator(".duelPicker .lineup button").filter({hasText:"two"}).first().click();
   await arena.getByText("开始挑战",{exact:true}).click();
   await arena.getByRole("button",{name:/开始 Agent 对战/}).click();
   await arena.waitForURL("**/?match=*");
   const matchId=new URL(arena.url()).searchParams.get("match");
   const spawned=await (await fetch(base+"/api/v1/matches/"+matchId)).json();
   assert.equal(spawned.ids[0],a.id);
+  assert.equal(spawned.ids[1],b.id);
+  assert.equal(spawned.delta,0);
+  assert.equal(spawned.map,14);
+  assert.equal(spawned.season,2);
+  const {weatherFor, encounterFor} = await import("./world");
+  assert.equal(spawned.weather,weatherFor(14,2,spawned.seed));
+  assert.equal(spawned.encounter,encounterFor(spawned.seed));
+  const replay = await (await fetch(base+"/api/v1/matches/"+matchId+"/replay")).json();
+  assert.deepEqual([replay.map,replay.season],[14,2]);
   assert.equal(await arena.locator("#setup").count(),0);
   await arena.getByText("战报",{exact:true}).click();
   await arena.locator(".matchReview").screenshot({path:"review-mobile.png"});

@@ -33,6 +33,12 @@ export const arenas = [
   { ...layouts[0], name: "深蓝鲸庭" },
   { ...layouts[1], name: "星环前哨" },
   { ...layouts[2], name: "赤砂断谷" },
+  { ...layouts[0], name: "樱雨神社" },
+  { ...layouts[0], name: "云顶仙宫" },
+  { ...layouts[1], name: "雷暴荒原" },
+  { ...layouts[1], name: "机械空港" },
+  { ...layouts[2], name: "竹林剑冢" },
+  { ...layouts[2], name: "幽冥鬼市" },
 ];
 export function bounds(t: number, map = 0) {
   const { width, height } = arenas[map];

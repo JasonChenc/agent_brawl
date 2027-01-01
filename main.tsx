@@ -34,18 +34,14 @@ import { regalia, tones, rankArt } from "./rankArt";
 import { schemeName } from "./controls";
 import { readableInput, labeledCounts } from "./analysis-data";
 import { arenas } from "./maps";
-import { Climate, PetPortrait } from "./Nature";
+import { Climate, PetPortrait, StagePreview } from "./Nature";
 import { seasons, pets, basePets, hasPartner } from "./world";
 import { companion,idlePartnerSheet,paintPartner } from "./companion";
 import { seasonAt } from "./world";
 
-// Static first frames from tools/render-map-previews.mjs. Only Climate animates the selected map.
-const previews = import.meta.glob<string>("./assets/maps/*.webp", {
-  eager: true, import: "default", query: "?url",
-});
+import { mapPreview as stagePreview } from "./atmosphere";
 function mapPreview(i: number, season = -1, thumbnail = false) {
-  const current = season < 0 ? seasonAt(Date.now()) : season;
-  return previews[`./assets/maps/${i}-${current}${thumbnail ? "-thumb" : ""}.webp`];
+  return stagePreview(i, season < 0 ? seasonAt(Date.now()) : season, thumbnail);
 }
 import { skillLabels, actionLabel } from "./controls";
 import { Glory, Medal } from "./Glory";
@@ -2503,10 +2499,21 @@ function App() {
     [m, show] = state<any>({ mode: "待出战" }),
     [scene] = state(() => mapPreview(0)),
     [drafts, setDrafts] = state<any[]>([]),
-    [season,setSeason]=state(-1),
+    [seasonByMap, setSeasons] = state<Record<number,number>>({}),
+    [picker, setPicker] = state<"出战人" | "对战人" | "地图" | null>(null),
+    [query, setQuery] = state(""),
     [map, setMap] = state(0),
-    [previewMaps, enablePreviews] = state(false),
+
     [plan, setPlan] = state("default");
+  const season = seasonByMap[map] ?? -1;
+  const setSeason = (value: number) => setSeasons(prev => ({...prev, [map]: value}));
+  const previewMaps = picker === "地图";
+  const panel = useRef<HTMLDialogElement>(null);
+  effect(() => {
+    if (picker) panel.current?.showModal();
+    else panel.current?.close();
+    setQuery("");
+  }, [picker]);
   const deck = useRef<HTMLDivElement>(null);
   effect(() => {
     const strip = deck.current;
@@ -2534,6 +2541,20 @@ function App() {
   const tasks = active.daily ? dailyTasks(active.daily) : [];
   const completed = tasks.filter(t=>t.value>=t.goal).length;
   const rivals = bots.filter((b) => b.id !== active.id);
+  function chooseOpponent(id: string) {
+    pick([active.id, id]);
+    if (dialog?.battle) open({...dialog, opponent: id});
+    setPicker(null);
+  }
+  const playerRivals = list.filter(x => !x.mine && x.v);
+  const groups = picker === "出战人"
+    ? [["我的战士", mine], ["预设 AI 战士", bots]] as const
+    : [["其他玩家", playerRivals], ["预设 AI 战士", rivals]] as const;
+  const filtered = !picker || previewMaps ? [] : groups.map(([title, entries]) => ({
+    title, entries: entries.filter(x =>
+      [fighterName(x.config, x.id), x.creator, tr(weaponLabel(x.config))]
+        .join(" ").toLowerCase().includes(query.trim().toLowerCase())),
+  }));
   const victories = (id: string, history = progress) =>
     new Set(
       Object.entries(history)
@@ -2719,7 +2740,8 @@ function App() {
     void import("./battleRenderer").catch(()=>{});
     setPlan(retry ? m.localPlan : "default");
     open({
-      battle: (plan: string) => startFight(fighter, opponent, plan, false, retry),
+      battle: true,
+      retry,
       fighter,
       opponent,
       random: !opponent && !fighter.startsWith("muse-"),
@@ -2922,7 +2944,7 @@ function App() {
     </button>
   );
   effect(() => {
-    if (!dialog) return;
+    if (!dialog || picker) return;
     const trigger = document.activeElement as HTMLElement;
     const panel = document.querySelector<HTMLElement>(".overlay [role=dialog]");
     if (!panel) return;
@@ -2938,7 +2960,7 @@ function App() {
       background.forEach(el => el.inert = false);
       trigger?.focus({ preventScroll: true });
     };
-  }, [!!dialog]);
+  }, [!!dialog, !!picker]);
 
   return (
     <>
@@ -2989,12 +3011,15 @@ function App() {
                   className="lobby arenaLobby"
                 >
                   <div className="duelScene">
-                    <div key={map} className="mapBackdrop" aria-hidden="true"
-                      style={{ backgroundImage: "url(" + mapPreview(map,season) + ")" }} />
-                    <div className="arenaDust" aria-hidden="true" />
+                    <div className="mapBackdrop" aria-hidden="true"
+                      style={{ backgroundImage: "url(" + mapPreview(map,season) + ")" }}>
+                      <StagePreview map={map} season={season} large paused={!!picker} />
+                    </div>
                     <div className="mapSwitch">
                       <button aria-label={tr("上一张地图")} onClick={() => setMap((map + arenas.length - 1) % arenas.length)}><ChevronRight /></button>
-                      <span aria-live="polite">{tr(arenas[map].name)}</span>
+                      <button id="setup" onClick={() => setPicker("地图")} aria-haspopup="dialog">
+                        <Compass /> {tr(arenas[map].name)} · {tr(seasons[season < 0 ? seasonAt(Date.now()) : season])}
+                      </button>
                       <button aria-label={tr("下一张地图")} onClick={() => setMap((map + 1) % arenas.length)}><ChevronRight /></button>
                     </div>
                     <div className="showdown">
@@ -3006,11 +3031,18 @@ function App() {
                             pet={choices[i].pet ?? -1}
                             tier={choices[i].outfit ?? -1}
                           />
-                          <strong><b>P{i+1}</b>{fighterName(config, choices[i].id)}<small>{tr(weaponLabel(config))}</small></strong>
+                          <strong><b>{tr(i ? "对战人" : "出战人")}</b>{fighterName(config, choices[i].id)}<small>{tr(weaponLabel(config))}</small></strong>
+                          <button className="swapFighter" aria-haspopup="dialog"
+                            aria-label={tr(i ? "对战人" : "出战人") + " · " + fighterName(config, choices[i].id)}
+                            onClick={() => setPicker(i ? "对战人" : "出战人")} />
                         </div>
                       ))}
                       <i aria-hidden="true">VS</i>
                     </div>
+                  </div>
+                  <div className="matchRules">
+                    <button onClick={() => setPicker("地图")}><Compass />{tr("地图")} · {tr(arenas[map].style)} ›</button>
+                    <span>{tr("自由挑战不计分")}{active.mine && " · " + tr("排位随机地图")}</span>
                   </div>
                   <div className="invitation" data-player={!!active.mine}>
                     {active.mine ? (
@@ -3034,7 +3066,7 @@ function App() {
                         <Swords />
                         {tr(active.v ? "开始挑战" : "立即试玩")}
                       </button>
-                      {mine.length ? (
+                      {active.mine ? (
                         <button onClick={() => play(active.id, null)}>
                           <Shuffle />
                           {tr("排位匹配")}
@@ -3050,45 +3082,11 @@ function App() {
                   </div>
                 </section>
                 <div className="loadout">
-                  {roster.length>1 && <div className="crew">
-                    {[mine,bots].map((group,index)=>group.length>0 && (
-                      <div className="crewGroup" key={index}>
-                        <div className="crewHead">
-                          <h2>{tr(index===0?"我的战士":"预设 AI 战士")}</h2>
-                          {group.some(x=>x.id===active.id) && <button onClick={() => detail(active)}>{tr("战士详情")}<ChevronRight /></button>}
-                        </div>
-                        <div className="lineup">
-                  {group.map((x) => (
-                    <button
-                      key={x.id}
-                      aria-pressed={x.id === active.id}
-                      onClick={() => {
-                        pick([
-                          x.id,
-                          pair[1] === x.id || (!x.v && choices[1].v)
-                            ? bots.find((b) => b.id !== x.id)!.id
-                            : pair[1],
-                        ]);
-                      }}
-                    >
-                      <Avatar f={x.config} owner={x} size={62} />
-                      <span>
-                        {fighterName(x.config, x.id)}
-                        <small>
-                          {tr(weaponLabel(x.config))}
-                        </small>
-                      </span>
-                    </button>
-                  ))}
-                        </div>
-                      </div>
-                    ))}
-                  </div>}
-                  {(active.mine || roster.length===1) && <div className="quickActions">
-                    {roster.length === 1 && <button onClick={() => detail(active)}>
+                  <div className="quickActions">
+                    <button onClick={() => detail(active)}>
                       <ActionIcon name="blades" />
                       <span>{tr("战士详情")}<small>{tr(weaponLabel(active.config))}</small></span>
-                    </button>}
+                    </button>
                     {active.mine && active.daily && (
                       <button className="dayLink" onClick={() => detail(active, "荣耀殿堂")}>
                         <ActionIcon name="quest" />
@@ -3104,14 +3102,14 @@ function App() {
                       <ActionIcon name="invite" /><span>{tr("好友擂台")}<small>{tr("邀请好友")}</small></span>
                     </button>
                     </>}
-                  </div>}
+                  </div>
                 </div>
               </>
             ) : (
               <>
                 <div className="heading matchHeading">
                   <h2>
-                    {tr(arenas[m.map ?? 0].name)}{m.season != null && " · "+tr(seasons[m.season])+" · "+tr(m.weather)} · {tr(m.mode)}{" "}
+                    {tr(arenas[m.map ?? 0].name)}{m.season != null && " · "+tr(seasons[m.season])+" · "+tr(m.weather)}{m.encounter && " · ✦ " + tr(m.encounter)} · {tr(m.mode)}{" "}
                     {m.signal && omens[m.signal]?.[1]}
                   </h2>
                   <button className="ml-auto" onClick={home}>
@@ -3134,117 +3132,62 @@ function App() {
             {pending && m.mode==="待出战" && <button className="secretAlert" onClick={()=>open({secretId:pending.id,reveal:true})}>✦ {pending.config.name} · {tr("有新的秘藏待揭晓")} ›</button>}
             {active.mine && m.mode === "待出战" && <GrowthGoals fighter={active}/>}
             {m.mode === "待出战" && (
-              <details className="setup" onToggle={e => { enablePreviews(e.currentTarget.open); }}>
-                <summary id="setup">
-                  <Compass />
-                  {tr(
-                    mine.length
-                      ? "选择对手与地图"
-                      : "选择对手与地图 · 试玩设置",
-                  )}
-                  <span>{fighterName(opponent.config,opponent.id)} · {tr(arenas[map].name)}</span>
-                  <ChevronRight />
-                </summary>
-                <div className="heading">
-                  <label className="mapPick">
-                    {tr("地图")}
-                    <select
-                      aria-label={tr("地图")}
-                      value={map}
-                      onChange={(e) => setMap(+e.target.value)}
-                    >
+              <dialog className="duelPicker" ref={panel} aria-labelledby="pickerTitle"
+                onClose={() => setPicker(null)}
+                onClick={e => { if (e.target === e.currentTarget) setPicker(null); }}>
+                {picker && <div>
+                  <div className="pickerHead">
+                    <h2 id="pickerTitle">{tr(picker)}</h2>
+                    {previewMaps && <SoundControl />}
+                    <button aria-label={tr("关闭")} onClick={() => setPicker(null)}>×</button>
+                  </div>
+                  {previewMaps ? <div className="setup">
+                    <Climate map={map} season={season} setSeason={setSeason}/>
+                    <div className="mapDeck" ref={deck}>
                       {arenas.map((g, i) => (
-                        <option key={i} value={i}>
-                          {tr(g.name)} · {tr(g.style)} {g.width}×{g.height}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  {m.mode === "待出战" && <SoundControl />}
-                </div>
-                {previewMaps && <Climate map={map} season={season} setSeason={setSeason}/>}
-                <div className="mapDeck" ref={deck}>
-                  {arenas.map((g, i) => (
-                    <button key={g.name} aria-pressed={map === i} onClick={() => setMap(i)}>
-                      <img loading="lazy" decoding="async" src={previewMaps ? mapPreview(i,season,true) : undefined} alt="" />
-                      <span>{map === i && "✓ "}{tr(g.name)}</span>
-                      <small>{tr(g.style)}</small>
-                    </button>
-                  ))}
-                </div>
-                {mine.length ? (
-                  <div className="opponents">
-                    <h3>
-                      {fighterName(active.config, active.id)}
-                      {tr(" 出战 · 选择训练对手")}
-                    </h3>
-                    <div className="lineup">
-                      {bots.map((x) => (
-                        <button
-                          key={x.id}
-                          aria-pressed={x.id === pair[1]}
-                          onClick={() => pick([active.id, x.id])}
-                        >
-                          <Avatar f={x.config} size={54} />
-                          {fighterName(x.config, x.id)}
+                        <button key={g.name} aria-pressed={map === i} onClick={() => setMap(i)}>
+                          <img decoding="async" src={mapPreview(i,seasonByMap[i],true)} alt="" />
+                          <span>{map === i && "✓ "}{tr(g.name)}</span>
+                          <small>{tr(g.style)}</small>
                         </button>
                       ))}
                     </div>
-                    <button className="yellow" onClick={() => play()}>
-                      {tr("挑战")}
-                      {fighterName(opponent.config, opponent.id)}
+                    <button className="yellow applyMap" onClick={() => setPicker(null)}>
+                      {tr("使用地图")} · {tr(arenas[map].name)}
                     </button>
-                  </div>
-                ) : (
-                  <>
-                    <div className="gauntlet">
-                      <div>
-                        <b>{tr("选择对手")}</b>
-                        <span>{tr("试玩不计成就")}</span>
+                  </div> : <div className="crew">
+                    <input type="search" placeholder={tr("搜索战士或玩家")} aria-label={tr("搜索战士或玩家")}
+                      value={query} onChange={e => setQuery(e.target.value)} />
+                    {picker === "对战人" && !active.mine && <p>{tr("挑战玩家需要先选择自己的战士")}</p>}
+                    {!filtered.some(g => g.entries.length) && <p>{tr("没有匹配的战士")}</p>}
+                    {filtered.map(({title, entries}) => entries.length > 0 && (
+                      <div className="crewGroup" key={title}>
+                        <h3>{tr(title)}</h3>
+                        <div className="lineup">
+                          {entries.map(x => (
+                            <button key={x.id} aria-pressed={x.id === pair[picker === "出战人" ? 0 : 1]}
+                              disabled={title === "其他玩家" && !active.mine}
+                              onClick={() => {
+                                if (picker === "对战人") return chooseOpponent(x.id);
+                                pick([x.id, pair[1]]);
+                                setPicker(null);
+                              }}>
+                              <Avatar f={x.config} owner={x} size={54} />
+                              <span>{fighterName(x.config,x.id)}
+                                <small>{title === "其他玩家" ? x.creator : tr(weaponLabel(x.config))}</small>
+                              </span>
+                            </button>
+                          ))}
+                        </div>
                       </div>
-                      <div className="rivals">
-                        {rivals.map((x) => (
-                          <button
-                            key={x.id}
-
-                            aria-pressed={opponent.id === x.id}
-                            onClick={() => pick([active.id, x.id])}
-                          >
-                            <Avatar f={x.config} size={36} />
-                            <span>{fighterName(x.config, x.id)}</span>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="heading">
-                      <b>
-                        {fighterName(active.config, active.id)}
-                        {tr(" 对战 ")}
-                        {fighterName(opponent.config, opponent.id)}
-                      </b>
-                      <button
-                        className="ml-auto"
-                        onClick={() => {
-                          const others = rivals.filter(
-                            (x) => x.id !== opponent.id,
-                          );
-                          pick([
-                            active.id,
-                            others[Math.floor(Math.random() * others.length)]
-                              .id,
-                          ]);
-                        }}
-                      >
-                        <Shuffle />
-                        {tr("随机换对手")}
-                      </button>
-                      <button className="yellow" onClick={() => play()}>
-                        {tr("开始对战")}
-                      </button>
-                    </div>
-                  </>
-                )}
-              </details>
+                    ))}
+                    {picker === "对战人" && <button onClick={() => {
+                      const others = rivals.filter(x => x.id !== opponent.id);
+                      chooseOpponent(others[Math.floor(Math.random() * others.length)].id);
+                    }}><Shuffle />{tr("随机换对手")}</button>}
+                  </div>}
+                </div>}
+              </dialog>
             )}
             {m.mode === "待出战" && (
               <button className="patchLink" onClick={() => open({ patches: true })}>
@@ -3405,7 +3348,7 @@ function App() {
           </>
         )}
       </main>
-      {dialog && (
+      {dialog && !picker && (
         <div className="overlay" onClick={closeDialog}>
           <section
             role="dialog"
@@ -3491,7 +3434,7 @@ function App() {
                 <p>
                   {dialog.random ? tr("排位随机地图 · 三种场地等概率") : (
                     <>{tr(arenas[map].name)} · {tr(arenas[map].style)}
-                    {tr(" · 开局相距")} {arenas[map].gap}</>
+                    {tr(" · 开局相距")} {arenas[map].gap} · {tr("不计排位")}</>
                   )}
                 </p>
                 {!isMuse(dialog.fighter)&&<><label>
@@ -3509,18 +3452,16 @@ function App() {
                 </label>
                 <p className="planHint" aria-live="polite">{tr(planHints[plan])}</p></>}
                 {page === 0 && m.mode === "待出战" && !dialog.random && (
-                  <button className="adjustSetup" onClick={() => {
-                    open(null);
-                    const setup = document.querySelector<HTMLDetailsElement>("details.setup");
-                    if (!setup) return;
-                    setup.open = true;
-                    requestAnimationFrame(() => {
-                      setup.querySelector("summary")?.focus({preventScroll:true});
-                      setup.scrollIntoView({block:"start"});
-                    });
-                  }}>{tr("选择对手与地图")} <ChevronRight /></button>
+                  <div style={{display:"flex", gap:24}}>
+                    <button className="adjustSetup" onClick={() => setPicker("对战人")}>
+                      {tr("更换对手")} <ChevronRight />
+                    </button>
+                    <button className="adjustSetup" onClick={() => setPicker("地图")}>
+                      {tr("地图")} <ChevronRight />
+                    </button>
+                  </div>
                 )}
-                <button onClick={() => dialog.battle(plan)}>
+                <button onClick={() => startFight(dialog.fighter, dialog.opponent, plan, false, dialog.retry)}>
                   <Bot />
                   <span>
                     {tr("开始 Agent 对战")}

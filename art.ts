@@ -43,7 +43,7 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
   const walls = replayObstacles(m.map ?? 0, m.version);
   const audio = battleAudio(m);
   const groundId = m.map ?? 0,
-    scene = layered || m.season == null ? null : livingScene(groundId,m.season,m.seed),
+    scene = layered || m.season == null ? null : livingScene(groundId,m.season,m.seed,undefined,false,undefined,undefined,m.weather,m.encounter),
     bg = layered || scene ? null : ground(groundId),
     motionPreference = matchMedia("(prefers-reduced-motion: reduce)"),
     zoom = arenas[groundId].zoom;
@@ -210,7 +210,7 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
       battlePet(c,id,i,m.seed,m.winner,time,outro,highlights,calm,
         540+(x-540)*zoom,342+(Y(y)-342)*zoom,zoom,m.discoveries?.[i],m.pets[1-i]===id,partners[i],density);
     });
-    if (!scene && !calm) for (let z = 0; z < 38; z++) {
+    if (m.season == null && !scene && !calm) for (let z = 0; z < 38; z++) {
       const u = (z * 143 + time * 0.61 + Math.sin(time * 0.05 + z) * 14) % 1080,
         v = (z * 71 + time * 0.86) % 510;
       if (groundId === 1) r("#c6fbffbf", u, v, 2, 3);
@@ -1476,7 +1476,10 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
   const {draw,ctx}=battlePainter(m,control,onTick,true,false,density);
   const id=m.map??0, grove=id===0&&m.season==null?moonGrove():undefined;
   const still=m.season==null&&!grove?ground(id):null;
-  const scene=m.season==null ? grove??(()=>still!) : livingScene(id,m.season,m.seed);
+  const scene=m.season==null ? grove??(()=>still!) : livingScene(id,m.season,m.seed,undefined,false,()=>{
+    rendered=false;
+    backgroundTick=-1;
+  },undefined,m.weather,m.encounter);
   const calm=matchMedia("(prefers-reduced-motion: reduce)");
   const canvas=document.createElement("canvas");
   canvas.width=ctx.canvas.width;canvas.height=ctx.canvas.height;

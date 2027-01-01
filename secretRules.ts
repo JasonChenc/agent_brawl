@@ -1,3 +1,5 @@
+import { encounters, firstEncounter } from "./world";
+
 type Progress = {
   rivals?: Record<string, { first: number; count: number; crossed: boolean }>;
   streak?: string[];
@@ -115,5 +117,9 @@ export function discover(f: any, opponent: any, m: any, i: number): number[] {
     agent?.beatsOriginal,
     version === 1 && f.elo >= 1200,
   ];
-  return conditions.flatMap((ok, id) => ok ? [id] : []);
+  const found = conditions.flatMap((ok, id) => ok ? [id] : []);
+  // #28 is reserved for completing the Muse roster, settled separately.
+  const event = encounters.indexOf(m.encounter);
+  if (m.mode === "排位赛" && event >= 0) found.push(firstEncounter + event);
+  return found;
 }
