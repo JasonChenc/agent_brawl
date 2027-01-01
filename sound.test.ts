@@ -3,7 +3,7 @@ import {soundProfile,combatCue} from "./sound";
 import {sounds} from "./soundBank";
 import {readFileSync} from "node:fs";
 for (const [weaponName,expected] of Object.entries({
-  寒汐刃:"knife",赤阳飞轮:"disc",星霜杖:"ice",空手:"fist",长枪:"sword.beam",弩:"bow",手枪:"cannon",战锤:"axe"
+  寒汐刃:"knife",赤阳飞轮:"disc",星霜杖:"ice",空手:"fist",长枪:"pole",弩:"bow",手枪:"cannon",战锤:"hammer"
 })) {
   const p=soundProfile({weaponName,weapon:weaponName==="寒汐刃"?5:0,skills:[{name:"焰击"}]});
   assert.equal(combatCue({type:"cast",j:3},p),expected);
@@ -39,4 +39,13 @@ for(const [i,c] of museConfigs.entries()){
     if(e.type==="hit" && e.blocked)assert.equal(key,null);
   }
   assert.equal(slots.size,4);
+}
+
+for(const [name,key] of Object.entries({长枪:"pole",战锤:"hammer",飞轮:"disc",拳套:"fist"})){
+  const p=soundProfile({weaponName:name,skills:[{name:"冰刃"},{name:"焰击"}]});
+  assert.equal(combatCue({type:"hit",j:3},p),key+"Hit");
+  assert.equal(combatCue({type:"hit",j:0},p),"iceHit");
+  assert.equal(combatCue({type:"hit",j:1},p),"fireHit");
+  assert.equal(combatCue({type:"interrupt",broken:true},p),null);
+  for(const type of ["armor","interrupt"])assert.equal(combatCue({type},p),type);
 }

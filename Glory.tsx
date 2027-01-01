@@ -18,6 +18,38 @@ export function Medal({ id }) {
     </span>
   );
 }
+type Pins = { pins:string[], busy:boolean, wear:(ids:string[])=>Promise<void> };
+
+export function PinBar({pins,busy,wear}:Pins) {
+  return <div className="medalSlots" aria-live="polite">
+    <b>{tr("已佩戴")} {pins.length}/3</b>
+    {pins.map(id=><button key={id} disabled={busy} title={tr("卸下")}
+      aria-label={tr("卸下")+" "+tr(badge(id).name)}
+      onClick={()=>wear(pins.filter(k=>k!==id))}><Medal id={id}/> ×</button>)}
+  </div>;
+}
+
+export function PinAction({id,pins,busy,wear}:Pins & {id:string}) {
+  const dialog=React.useRef<HTMLDialogElement>(null);
+  const on=pins.includes(id), full=!on && pins.length>=3;
+  return <>
+    <button className={on?"":"yellow"} disabled={busy} onClick={()=>{
+      if(full) dialog.current?.showModal();
+      else wear(on?pins.filter(k=>k!==id):[...pins,id]);
+    }}>{tr(on?"卸下":full?"替换":"佩戴")}</button>
+    {full && <dialog className="choosePin" ref={dialog} aria-label={tr("替换徽章")}
+      onKeyDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()}>
+      <Medal id={id}/>
+      <p>{tr("已佩戴 3 枚，请选择要换下的徽章")}</p>
+      {pins.map(k=><button key={k} disabled={busy} onClick={()=>{
+        dialog.current?.close();
+        wear(pins.map(old=>old===k?id:old));
+      }}><Medal id={k}/></button>)}
+      <button onClick={()=>dialog.current?.close()}>{tr("取消替换")}</button>
+    </dialog>}
+  </>;
+}
+
 export function Glory({ item, api, refresh, tab, c, set }) {
   const [only, filter] = useState(false),
     [page, turn] = useState(0),
@@ -44,7 +76,7 @@ export function Glory({ item, api, refresh, tab, c, set }) {
     wait(true);
     try {
       set(await api(base + "/honors", { pins }));
-      refresh();
+      await refresh();
     } finally {
       wait(false);
     }
@@ -119,6 +151,7 @@ export function Glory({ item, api, refresh, tab, c, set }) {
             </div>
           )}
 
+          {item.mine && <PinBar pins={c.pins} busy={busy} wear={wear}/>}
           <div className="folio vaultHead">
             <b>{tr("徽章收藏")}</b>
             {tr("已获 ")}
@@ -178,24 +211,7 @@ export function Glory({ item, api, refresh, tab, c, set }) {
                           }
                         >
                           <Medal id={g.id} />
-                          {info ? (
-                            <>
-                              {item.mine && (
-                                <button
-                                  disabled={busy || (!on && c.pins.length >= 3)}
-                                  onClick={() =>
-                                    wear(
-                                      on
-                                        ? c.pins.filter((k) => k !== g.id)
-                                        : [...c.pins, g.id],
-                                    )
-                                  }
-                                >
-                                  {tr(on ? "卸下" : "佩戴")}
-                                </button>
-                              )}
-                            </>
-                          ) : (
+                          {info ? item.mine && <PinAction id={g.id} pins={c.pins} busy={busy} wear={wear}/> : (
                             <small>
                               {tr(g.goal)}
                               {tr(" 解锁")}

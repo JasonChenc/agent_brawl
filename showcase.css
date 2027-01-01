@@ -1,7 +1,7 @@
 .overlay .fxPanel {width:min(94vw,88dvh,800px);max-height:94dvh;padding:16px;align-self:flex-start;margin-top:max(3dvh,calc(50dvh - 390px))}
 .showcase h2 {font-size:21px;line-height:42px}
 .showTabs,.showOptions,.skillSamples {display:grid;gap:6px;margin:12px 0}
-.showTabs {grid-template-columns:repeat(6,1fr)}
+.showTabs {grid-template-columns:repeat(5,minmax(0,1fr))}
 .showOptions,.skillSamples {grid-template-columns:repeat(3,minmax(0,1fr))}
 .showOptions {max-height:min(22dvh,198px);overflow:auto;overscroll-behavior:contain}
 .showcase button,.skillSamples button {margin:0;justify-content:center;border:1px solid transparent;min-height:44px;padding:6px;min-width:0;overflow-wrap:anywhere}

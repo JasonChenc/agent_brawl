@@ -580,19 +580,23 @@ assert.equal(sampleSecret.secretGear[0],14);
 assert.deepEqual(sampleSecret.discoveries,[[],[]]);
 await call(secretRoute,"one",{equip:-1});
 await call(petRoute,"one",{pet:-1});
-await call(petRoute,"one",{pet:4},400);
+// The random training round above may already have granted its opponent.
+const {muses} = await import("./muses");
+const lockedMuse = muses.find(m=>m.id!==train.ids[1])!;
+const partnerId = lockedMuse.index + 4;
+await call(petRoute,"one",{pet:partnerId},400);
 for(let round=0;round<4;round++){
-  const encounter=await call("matches","one",{fighter:a.fighter,opponent:"muse-deepseek",map:0});
-  assert.equal(encounter.rewards[0].includes("缔思琪"),encounter.winner===0);
+  const encounter=await call("matches","one",{fighter:a.fighter,opponent:lockedMuse.id,map:0});
+  assert.equal(encounter.rewards[0].includes(lockedMuse.name),encounter.winner===0);
   if(encounter.winner!==0){
     assert.deepEqual(encounter.gained[0],[]);
-    await call(petRoute,"one",{pet:4},400);
+    await call(petRoute,"one",{pet:partnerId},400);
     continue;
   }
-  await call(petRoute,"one",{pet:4});
-  const rematch=await call("matches","one",{fighter:a.fighter,opponent:"muse-deepseek",map:0});
-  assert.equal(rematch.pets[0],4);
-  assert.ok(!rematch.rewards[0].includes("缔思琪"));
+  await call(petRoute,"one",{pet:partnerId});
+  const rematch=await call("matches","one",{fighter:a.fighter,opponent:lockedMuse.id,map:0});
+  assert.equal(rematch.pets[0],partnerId);
+  assert.ok(!rematch.rewards[0].includes(lockedMuse.name));
   await call(petRoute,"one",{pet:-1});
   break;
 }

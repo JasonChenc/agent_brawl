@@ -1,13 +1,12 @@
-import {hasAtlas,skillPreview,drawAtlasWeapon} from "./atlasMotion";
-import {musePreview,stamp} from "./museArt";
+import {hasAtlas,skillPreview} from "./atlasMotion";
+import {musePreview} from "./museArt";
 import {museOf} from "./muses";
 import {HonorPlate} from "./HonorPlate";
 import React, {useEffect,useRef,useState} from "react";
 import {RotateCcw} from "lucide-react";
 import {tr} from "./i18n";
-import {weaponPortrait} from "./weaponPortrait";
-import { standingBounds,shortWeapon } from "./playerAtlas";
-import {honors,badges, ranks, weaponNames} from "./career";
+import { standingBounds } from "./playerAtlas";
+import {honors,badges, ranks} from "./career";
 import {Medal} from "./Glory";
 import {presets,colors,skillColor} from "./engine";
 import {fighterCycle,tips,aura,sprite} from "./pixel";
@@ -17,19 +16,19 @@ import {pets} from "./world";
 import {contactFlash} from "./skillFx";
 import "./showcase.css";
 
-const tabs = ["徽章","段位翅膀","武器","技能","像素伙伴","称号"];
+const tabs = ["徽章","段位翅膀","技能","像素伙伴","称号"];
 
 
 export function Showcase({active,scene,initial}) {
-  const [tab,select]=useState([1,4,5,0][initial.group]);
-  const [choice,choose]=useState([initial.group===3?initial.i:0,initial.group===0?initial.i:8,0,0,initial.group===1?initial.i:0,initial.group===2?initial.i:0]);
+  const [tab,select]=useState([1,3,4,0][initial.group]);
+  const [choice,choose]=useState([initial.group===3?initial.i:0,initial.group===0?initial.i:8,0,initial.group===1?initial.i:0,initial.group===2?initial.i:0]);
   const [run,replay]=useState(0);
   const id=choice[tab];
   const fighter=active;
-  const skill=fighter.skills[choice[3]];
+  const skill=fighter.skills[choice[2]];
   const canvas=useRef<HTMLCanvasElement>(null);
   const groups=[badges.map(b=>tr(b.name)),regalia.map((v,i)=>tr(ranks[i]??"擂台挑战")+" · "+tr(v)),
-    [active.weaponTitle||shortWeapon(active.weaponName)||(active.atlas?tr("专属武器"):tr(museOf(active)?.weapon??weaponNames[active.weapon]))],active.skills.map(s=>presets.includes(active)||museOf(active)?tr(s.name):s.name),pets.map(p=>tr(p.name)),honors.map(h=>tr(h))];
+    active.skills.map(s=>presets.includes(active)||museOf(active)?tr(s.name):s.name),pets.map(p=>tr(p.name)),honors.map(h=>tr(h))];
   const medal=badges[id];
   useEffect(()=>{
     const c=canvas.current!.getContext("2d")!;
@@ -52,9 +51,9 @@ export function Showcase({active,scene,initial}) {
     const observer=new ResizeObserver(()=>{if(!closed){resize();}});
     observer.observe(c.canvas);
     resize();
-    const partner=tab===4?idlePartnerSheet(id):undefined;
+    const partner=tab===3?idlePartnerSheet(id):undefined;
     if(partner)partner.onload=()=>{if(!closed){last=-1;}};
-    for(const name of tab===1?["rankset","circles"]:tab===4&&Number.isFinite(pets[id]?.days)?["pet"+id]:[]){
+    for(const name of tab===1?["rankset","circles"]:tab===3&&Number.isFinite(pets[id]?.days)?["pet"+id]:[]){
       const image=new Image();
       image.src="/shared/hd/"+name+".png";
       image.decode().then(()=>{
@@ -98,20 +97,15 @@ export function Showcase({active,scene,initial}) {
           c.globalAlpha=Math.sin(t*Math.PI)**4*.85;
           c.fillRect(x-.5,y-1.8,1,3.6);c.fillRect(x-1.8,y-.5,3.6,1);
         }
-      } else if(muse && tab===3){
+      } else if(muse && tab===2){
         musePreview(c,fighter,id,phase);
-      } else if(tab===3 && hasAtlas(fighter)){
+      } else if(tab===2 && hasAtlas(fighter)){
         c.translate(-100,-48);
         skillPreview(c,fighter,id,phase,200,96);
-      } else if(muse?.index===0 && tab===2){
-        stamp(c,muse,Math.floor(phase*4),0,0,128);
-      } else if(tab===2){
-        c.imageSmoothingEnabled=true;
-        if(hasAtlas(active))drawAtlasWeapon(c,phase,active);else weaponPortrait(c,active.weapon,tick,false,active.weaponTint??colors[active.color]);
-      } else if(tab===5){
+      } else if(tab===4){
         c.translate(0,15);
         c.drawImage(cycle(tick),-36,-34,72,72);
-      } else if(tab===4){
+      } else if(tab===3){
         const img=hd["pet"+id];
         if(partner?.naturalWidth){
           c.save();
@@ -126,11 +120,11 @@ export function Showcase({active,scene,initial}) {
           c.drawImage(img,n%4*384,Math.floor(n/4)*384,384,384,-38,-37,76,76);
         }else{c.scale(1.18,1.18);c.translate(-32,-31);drawPet(c,id,tick)}
       } else {
-        const attack=tab===3;
+        const attack=tab===2;
         const action=attack && phase>=.22 && phase<.8;
         const f=action?strike:attack && phase<.22?windup:cycle(tick);
         const tip=tips.get(f)!;
-        const tint=tab===3?skillColor(skill,fighter.color):fighter.weaponTint??colors[fighter.color];
+        const tint=tab===2?skillColor(skill,fighter.color):fighter.weaponTint??colors[fighter.color];
         c.save();
         if(tab===1){
           c.translate(0,9);
@@ -173,7 +167,7 @@ export function Showcase({active,scene,initial}) {
     <div className="showTabs">{tabs.map((v,i)=><button key={v} aria-pressed={tab===i} onClick={()=>select(i)}>{tr(v)}</button>)}</div>
     <div className="showStage" style={{backgroundImage:"linear-gradient(#12112a88,#0e102680),url("+scene+")"}}>
       <canvas ref={canvas} width={960} height={432}/>
-      {tab===5 && <b key={id+"-"+run} className="titlePlate" style={{color:id<8?"#deb5ff":"#ffda77"}}><HonorPlate id={id}/></b>}
+      {tab===4 && <b key={id+"-"+run} className="titlePlate" style={{color:id<8?"#deb5ff":"#ffda77"}}><HonorPlate id={id}/></b>}
       {tab===0 && <div className="badgeStar" key={id+"-"+run}><Medal id={medal.id}/></div>}
     </div>
     <div className="showTitle"><strong aria-live="polite">{groups[tab][id]}</strong>

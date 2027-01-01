@@ -766,6 +766,7 @@ export function simulate(
     x: 540 + ((i ? 1 : -1) * arenas[map].gap) / 2,
     y: 260,
     spec:c.spec??-1,
+    interruptSafe: 0, recoilUntil: 0,
     contactBasic:museOf(c)?museProfiles[museOf(c)!.index].melee:basicMode(c).contact,
     lastStrike:-100,ward:0,wardEnd:0,wardReady:0,
     armorEnd:0,armorLoss:0,controlEnd:0,
@@ -827,6 +828,7 @@ export function simulate(
   const losses = players.map(() => [] as {
     t:number, damage:number, hp:number, j:number, kind:string, crit:boolean
   }[]);
+  let crowdedTicks=0;
   let t = 0;
   function emit(type: string, i: number, data: any) {
     if (record) {
@@ -931,6 +933,8 @@ export function simulate(
             ] ?? 0.27) +
             // Aggressive fighters still guard against fast contact strings.
             (style === "aggressive" && p.muse < 0 && players[1-i].contactBasic ? .035 : 0) +
+            // A ranged fighter can brace against an incoming gap closer.
+            (!p.contactBasic && threat.kind==="dash" ? .18 : 0) +
             (trapped ? .4 : 0) + (danger ? 0.12 : 0) +
             (p.hp < 450 ? 0.06 : 0);
           if (
@@ -1221,7 +1225,14 @@ export function simulate(
           else if(s.mod?.trap)end-=6;
           else if(s.mod?.speed>1 && s.delivery!=="bolt")end=t+Math.round((end-t)/s.mod.speed);
           if (j === 3) s.damage *= p.shotScale * 0.9;
+          // Release is independent of projectile travel. Movement, traps and
+          // autonomous effects are already committed when queued.
+          const windup = j === 3 ? (riposte ? 3 : p.windup)
+            : ["charge","cleave","slash","thrust","combo","spin","clone","snipe","burst","sweep"].includes(s.delivery)
+              ? (times ?? pattern?.times)?.[0] ?? 0
+              : ["beam","fan","pulse","blast"].includes(s.delivery) ? Math.min(6,end-t) : 0;
           const shot = {
+            release: Math.min(end,t+(s.delivery==="burst" ? Math.max(0,windup-5) : windup)),
             ...(contact ? { contact: dash ? 135 : s.reach } : {}),
             castTick: t,
             i,
@@ -1491,7 +1502,14 @@ export function simulate(
       if (s.segments) (stat as any).impacts = ((stat as any).impacts ?? 0) + 1;
       if (crit) stat.crits++;
       stat.damage += damage;
+      const heavyHit = s.effect==="heavy" || s.effect==="stun" || s.kind==="charge";
+      const victim = 1-s.i;
+      const cast = shots.find(a=>a.i===victim && a.release>t);
+      const strength = s.j===3 ? 0 : s.j===2 || s.effect==="root" || s.effect==="stun" || s.kind==="hook" ? 3 : heavyHit ? 2 : 1;
+      const armored = cast && (cast.j===2 || cast.kind==="charge") && cast.release-t<=3
+        && strength<3 && !blocked && !repeat;
       emit("hit", s.i, {
+        heavy: heavyHit || s.j===2,
         x: o.x,
         y: o.y,
         ...s.contactPoint,
@@ -1501,6 +1519,7 @@ export function simulate(
         j: s.j,
         ...(blocked ? { blocked: true } : {}),
       });
+      let broken=false;
       if (blocked) {
         defending.counterUntil = t + 31;
         defending.strong = perfect;
@@ -1531,6 +1550,7 @@ export function simulate(
           defending.counterUntil = 0;
           defending.blocking = false;
           o.gauge = 0;
+          broken=true;
           o.stun = t + posture.weak;
           // Breaking posture readies the basic attack, never a skill or a free hit.
           if (posture.refreshBasicOnBreak) source.ready[3] = t;
@@ -1538,8 +1558,21 @@ export function simulate(
           emit("stun", s.i, { until: o.stun, protectedUntil: o.immune });
         }
       }
+      if (cast && o.hp>0 && (broken || (!repeat && !blocked))) {
+        const required = cast.j===3 ? 1 : cast.j===2 ? 3 : 2;
+        if (broken || (!armored && strength>=required && t>=o.interruptSafe && t>=o.immune)) {
+          shots.splice(shots.indexOf(cast),1);
+          o.interruptSafe=t+30;
+          const remaining=Math.max(0,o.ready[cast.j]-t);
+          const refund=cast.j===3 ? 0 : Math.floor(remaining/2);
+          o.ready[cast.j]-=refund;
+          emit("interrupt",victim,{x:o.x,y:o.y,j:cast.j,castTick:cast.castTick,refund,broken});
+        } else if (armored) {
+          emit("armor",victim,{x:o.x,y:o.y,j:cast.j});
+        }
+      }
       if (repeat || blocked) continue;
-      if (s.j !== 3 && o.brace <= t && o.immune <= t) {
+      if (!armored && s.j !== 3 && o.brace <= t && o.immune <= t) {
         o.stagger = t + (s.j === 2 ? 8 : 5);
         o.brace = o.stagger + 24;
         emit("stagger", s.i, { until: o.stagger });
@@ -1565,7 +1598,9 @@ export function simulate(
             ? -Math.min(s.kind==="hook"?(s.evolution==="pull"?200:140):80, Math.max(0, dist - 96))
             : s.effect === "push"
               ? 64
-              : 12;
+              : (armored ? 4 : s.j===3 ? 12
+                : s.j===2 ? 24 : heavyHit ? 18 : 12) * (t<o.recoilUntil ? .5 : 1);
+      o.recoilUntil=t+12;
       impulses[1 - s.i][0] += Math.cos(angle) * force;
       impulses[1 - s.i][1] += Math.sin(angle) * force;
     }
@@ -1575,10 +1610,13 @@ export function simulate(
       [a.y, b.y] = [b.y, a.y];
     }
     players.forEach((p, i) => {
+      const startX=p.x, startY=p.y;
       p.x += impulses[i][0];
       p.y += impulses[i][1];
       p.x = clamp(p.x, left, 1080 - left);
       p.y = clamp(p.y, top, 520 - top);
+      if (record && (startX!==p.x || startY!==p.y))
+        emit("recoil",i,{x:startX,y:startY,dx:p.x-startX,dy:p.y-startY});
     });
     const [a, b] = players;
     const dist = Math.hypot(a.x - b.x, (a.y - b.y) * 0.72);
@@ -1600,6 +1638,15 @@ export function simulate(
       b.x = cx - dx;
       a.y = cy + dy;
       b.y = cy - dy;
+    }
+    // When both fighters stay pinned along the same rail, ease the pair
+    // inward together without changing their spacing or facing.
+    const railX=Math.max(a.x,b.x)-left<49 ? 1 : 1080-left-Math.min(a.x,b.x)<49 ? -1 : 0;
+    const railY=Math.max(a.y,b.y)-top<49 ? 1 : 520-top-Math.min(a.y,b.y)<49 ? -1 : 0;
+    crowdedTicks=(railX || railY) && dist<202 ? crowdedTicks+1 : 0;
+    if(crowdedTicks>=42) for(const p of players){
+      p.x+=railX*3;
+      p.y+=railY*3;
     }
     for(const shot of shots){
       if(shot.castTick===t&&shot.landing){
@@ -1627,7 +1674,7 @@ export function simulate(
     seed,
     map,
     ...(signal ? { signal } : {}),
-    version: 28,
+    version: 29,
     input,
     frames,
     events,

@@ -381,7 +381,8 @@ try {
   await arena.setViewportSize({width:390,height:844});
   await arena.locator(".vaultLink").click();
   await arena.locator(".vaultView").getByText("特效预览").click();
-  for(const tab of ["徽章","段位翅膀","武器","技能","像素伙伴"]){
+  assert.equal(await arena.locator(".showTabs").getByText("武器",{exact:true}).count(),0);
+  for(const tab of ["徽章","段位翅膀","技能","像素伙伴","称号"]){
     await arena.locator(".showTabs").getByText(tab,{exact:true}).click();
     await arena.locator(".showOptions button").last().click();
     await arena.locator(".showTitle button").click();

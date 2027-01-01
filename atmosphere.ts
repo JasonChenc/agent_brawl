@@ -1,7 +1,5 @@
 import { precipitation, position, drawRain } from "./precipitation";
 import { sheet } from "./pixel";
-import { moonGrove } from "./moonGrove";
-import { landscape } from "./landscapes";
 import { weatherFor, encounters, firstEncounter } from "./world";
 import atlasUrl from "./assets/weather.webp";
 
@@ -26,7 +24,12 @@ export function livingScene(id: number, season: number, seed: number,
   const stage = prepared ?? new Image(), atlas = new Image();
   let last = -1;
   stage.onload = atlas.onload = () => { last = -1; invalidate?.(); };
-  if (!prepared) stage.src = mapPreview(id, season) || mapPreview(id, 1);
+  const thumb = new Image();
+  if (!prepared) {
+    thumb.onload = stage.onerror = thumb.onerror = () => { last = -1; invalidate?.(); };
+    thumb.src = mapPreview(id, season, true) || mapPreview(id, 1, true);
+    stage.src = mapPreview(id, season) || mapPreview(id, 1);
+  }
   atlas.src = atlasUrl;
   const event = encounters.indexOf(encounter);
   const visitor = new Image();
@@ -75,16 +78,14 @@ export function livingScene(id: number, season: number, seed: number,
     c.setTransform(scale,0,0,scale,0,0);
     if (stage.complete && stage.naturalWidth) {
       c.drawImage(stage, 0, 0, 1080, 520);
-    } else {
-      if (!backdrop) {
-        const fallback = id < 9 ? id : [0,3,7,4,0,5][id - 9] ?? 0;
-        if (!fallback) backdrop = moonGrove(season);
-        else {
-          const still = landscape(fallback, false, season);
-          backdrop = () => still;
-        }
-      }
+    } else if (thumb.complete && thumb.naturalWidth) {
+      c.imageSmoothingEnabled = true;
+      c.drawImage(thumb, 0, 0, 1080, 520);
+    } else if (backdrop) {
       c.drawImage(backdrop(t), 0, 0, 1080, 520);
+    } else {
+      c.fillStyle = "#15172b";
+      c.fillRect(0,0,1080,520);
     }
     if (wet) {
       const sheen = c.createLinearGradient(0,230,0,520);

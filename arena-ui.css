@@ -428,3 +428,27 @@ main .duelPicker .lineup button {min-width:0;margin:0;justify-content:start;text
   .arenaLobby .mapSwitch button {min-height:44px}
   .duelPicker .applyMap {position:sticky;bottom:8px}
 }
+
+.medalSlots {display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px 0;color:#ffe0a2;font-size:13px}
+.medalSlots button {margin:0;display:inline-flex;align-items:center;gap:6px;font-size:12px;min-height:36px;padding:4px 8px;border:1px solid #625476;background:#27243d}
+.medalSlots .honor svg {width:21px;height:21px}
+dialog.choosePin {margin:auto;width:min(360px,92vw);background:#1c1e35;color:#fff;border:1px solid #706284;padding:18px;border-radius:12px;text-align:center}
+dialog.choosePin::backdrop {background:#07081ac9}
+dialog.choosePin p {margin:10px 0;color:#ddd4ec;font-size:14px}
+dialog.choosePin button {display:flex;justify-content:center;width:100%;margin:6px 0 0;min-height:44px;font-size:14px}
+dialog.choosePin button:last-child {background:transparent;color:#cbc5df}
+.vaultNew {display:inline-block;vertical-align:middle;flex:none;margin-inline:3px;font:700 11px/16px system-ui;color:#fff;background:#bc314e;border-radius:5px;padding:0 4px}
+.vaultGrid button {position:relative}
+.vaultGrid .vaultNew {position:absolute;right:0;top:0}
+
+.vaultTabs button {position:relative;min-width:0;overflow-wrap:anywhere}
+.vaultTabs .vaultNew {position:absolute;right:-5px;top:-9px}
+.vaultGrid button:has(.vaultNew) {padding-top:16px}
+@media(max-width:600px) {
+  .vaultTabs {margin-top:12px}
+  .vaultTabs button {font-size:11px;padding:6px 1px}
+  .vaultGrid button:has(.vaultNew) {min-height:56px}
+  .vaultGrid[data-pets=true] button .vaultNew {left:0;right:auto}
+  .vaultPanel .medalSlots {gap:4px}
+  .vaultPanel .medalSlots button {font-size:11px;min-height:34px;padding:3px 6px}
+}

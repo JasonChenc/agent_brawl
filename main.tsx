@@ -44,7 +44,8 @@ function mapPreview(i: number, season = -1, thumbnail = false) {
   return stagePreview(i, season < 0 ? seasonAt(Date.now()) : season, thumbnail);
 }
 import { skillLabels, actionLabel } from "./controls";
-import { Glory, Medal } from "./Glory";
+import { CircleCheck, CircleAlert } from "lucide-react";
+import { Glory, Medal, PinAction, PinBar } from "./Glory";
 import { badges, honors, styles, featsText, dailyTasks, frameLevel, badge, ranks, thresholds } from "./career";
 import { plans, omens } from "./arena";
 import { unlock, getSound, setSound, silence } from "./sound";
@@ -665,7 +666,38 @@ function RoundStats({m}) {
   </div>;
 }
 
-function Collection({play,f,scene,save,go,initial,preview,saveSecret}) {
+function collectionKeys(f) {
+  if(!f?.mine) return [];
+  return [
+    ...regalia.flatMap((_,i)=>(i===8?wingProgress(f)>=6:i<=f.unlockedTier)?["0:"+i]:[]),
+    ...pets.flatMap((_,i)=>hasPartner(f,i)?["1:"+i]:[]),
+    ...(f.titles??[]).map(i=>"2:"+i),
+    ...badges.flatMap((b,i)=>f.earned?.includes(b.id)?["3:"+i]:[]),
+  ];
+}
+
+// First visit establishes a baseline so existing collections do not light up.
+function seenCollection(f) {
+  const key="vault.seen."+f.id;
+  try {
+    const saved=localStorage.getItem(key);
+    if(saved) return new Set<string>(JSON.parse(saved));
+  } catch {}
+  return new Set<string>(collectionKeys(f));
+}
+function rememberCollection(f,seen:Set<string>) {
+  try { localStorage.setItem("vault.seen."+f.id,JSON.stringify([...seen])); } catch {}
+}
+function newCollection(f) {
+  const seen=seenCollection(f);
+  return new Set(collectionKeys(f).filter(k=>!seen.has(k)));
+}
+function hasNewSecrets(f) {
+  return Object.values<any>(f.secrets??{}).some(entry=>!entry.seen);
+}
+function NewMark() { return <em className="vaultNew">{tr("新")}</em>; }
+
+function Collection({play,f,scene,save,go,initial,preview,saveSecret,markRead}) {
   const [busy,wait]=state(false);
   const items=[
     ...regalia.map((name,i)=>({name,i,group:0,quality:Math.floor(i/2),
@@ -685,6 +717,12 @@ function Collection({play,f,scene,save,go,initial,preview,saveSecret}) {
   const owned=f.mine && a.owned;
   const field=["outfit","pet","honor"][a.group];
   const pins:string[]=f.pins??[];
+  const fresh=newCollection(f);
+  function inspect(x){
+    pick(x.name);
+    const id=x.group+":"+x.i;
+    if(fresh.has(id)) markRead(f,id);
+  }
   const medal=a.group===3?badges[a.i].id:null;
   async function pin(next:string[]){
     wait(true);
@@ -695,8 +733,9 @@ function Collection({play,f,scene,save,go,initial,preview,saveSecret}) {
   return <div className="vault">
     <h2>{tr("收藏图鉴")} <small>{tab===5 ? Object.keys(f.secrets??{}).length : items.filter(x=>f.mine&&x.owned).length} / {tab===5 ? secrets.length : items.length}</small></h2>
     <div className="vaultTabs">{["全部","段位翅膀","伙伴","称号","徽章"].map((name,j)=>
-      <button key={j} aria-pressed={tab===j} onClick={()=>{change(j);pick(j===1?regalia[wingIndex]:j===2&&f.pet>=0?pets[f.pet].name:items.find(x=>!j||x.group===j-1)!.name)}}>{tr(name)}</button>)}
-      <button className="secretTab" aria-pressed={tab===5} onClick={()=>change(5)}>{tr("秘藏")}</button></div>
+      <button key={j} aria-pressed={tab===j} onClick={()=>{change(j);pick(j===1?regalia[wingIndex]:j===2&&f.pet>=0?pets[f.pet].name:items.find(x=>!j||x.group===j-1)!.name)}}><span>{tr(name)}</span>{[...fresh].some(k=>!j||k.startsWith((j-1)+":"))&&<NewMark/>}</button>)}
+      <button className="secretTab" aria-pressed={tab===5} onClick={()=>change(5)}><span>{tr("秘藏")}</span>{hasNewSecrets(f)&&<NewMark/>}</button></div>
+    {f.mine && (tab===4 || (tab===0 && medal)) && <PinBar pins={pins} busy={busy} wear={pin}/>}
     {tab===5 ? <SecretVault embedded scene={scene} fighter={{...f,name:f.config.name}} reveal={false}
       ack={seen=>saveSecret({seen})} equip={equip=>saveSecret({equip})}/> : <div className="vaultBody">
       <div className="vaultView" style={{color:colors[a.quality]}}>
@@ -714,22 +753,20 @@ function Collection({play,f,scene,save,go,initial,preview,saveSecret}) {
             {tr(config.name)} <strong>{tr(f.museWins?.includes(id)?"✓ 已击败":"待挑战")}</strong>
           </button>)}
         </div>}
-        <button onClick={()=>preview(a,tab)}><Play/>{tr("特效预览")}</button>
-        {owned && medal ? pins.includes(medal) ?
-          <button disabled={busy} onClick={()=>pin(pins.filter(k=>k!==medal))}>{tr("卸下")}</button> :
-          pins.length<3 ? <button className="yellow" disabled={busy} onClick={()=>pin([...pins,medal])}>{tr("立即佩戴")} · {pins.length}/3</button> :
-          <div className="pinSwap"><span>{tr("替换徽章")}</span>{pins.map(k=><button key={k} disabled={busy} onClick={()=>pin(pins.map(old=>old===k?medal:old))}><Medal id={k}/></button>)}</div>
+        <button onClick={()=>{inspect(a);preview(a,tab)}}><Play/>{tr("特效预览")}</button>
+        {owned && medal ? <PinAction key={medal} id={medal} pins={pins} busy={busy} wear={ids=>{inspect(a);return pin(ids)}}/>
         : owned && field ? <button className="yellow" disabled={busy} onClick={async()=>{
-          wait(true);try{await save(field,equipped?-1:a.i)}finally{wait(false)}
+          inspect(a);wait(true);try{await save(field,equipped?-1:a.i)}finally{wait(false)}
         }}>{tr(a.group===0?(equipped?"卸下外观":"佩戴外观"):equipped?"卸下":"立即佩戴")}</button>:
         (a.group===0&&a.i===8||a.group===1&&a.i>=basePets.length)&&f.mine?null:<button onClick={()=>go(a)}>{tr(!f.mine?"创建我的战士":a.group===3||a.group===1?"荣耀殿堂":"前往排位")}</button>}
       </div>
       <div className="vaultGrid" data-pets={tab===2} key={tab}>{items.filter(x=>!tab||x.group===tab-1).map(x=>
-        <button key={x.group+"-"+x.i} aria-pressed={a===x} style={{color:colors[x.quality]}} onClick={()=>pick(x.name)}>
+        <button key={x.group+"-"+x.i} aria-pressed={a===x} style={{color:colors[x.quality]}} onClick={()=>inspect(x)}>
+          {fresh.has(x.group+":"+x.i)&&<NewMark/>}
           {x.group===1 ? <>
             <span className="petThumb"><PetPortrait i={x.i}/></span>
             <span className="petLabel">{f.mine&&x.owned?"✓":"◇"} {tr(x.name)}</span>
-          </> : <><span>{f.mine&&x.owned?"✓":"◇"}</span>{tr(x.name)}</>}
+          </> : <><span>{x.group===3&&pins.includes(badges[x.i].id)?tr("已佩戴"):f.mine&&x.owned?"✓":"◇"}</span>{tr(x.name)}</>}
         </button>)}</div>
     </div>}
   </div>;
@@ -2576,6 +2613,7 @@ function App() {
   }
   const q = trial(active.config, mods[active.id]).skills[0];
   const pending = mine.find(x=>Object.values<any>(x.secrets??{}).some(v=>!v.seen));
+  const [,redrawVault]=state(0);
   const vaultOwner = mine.find(x=>x.id===dialog?.vaultId) ?? active;
   const secretOwner = mine.find(x=>x.id===dialog?.secretId) ?? vaultOwner;
   async function saveSecret(body) {
@@ -2657,6 +2695,7 @@ function App() {
     const current = token;
     const fighters = await api("leaderboard");
     if (current !== token) return;
+    for(const f of fighters) if(f.mine) rememberCollection(f,seenCollection(f));
     set(fighters);
     setReady(true);
     if (token || signedIn) {
@@ -3090,14 +3129,17 @@ function App() {
                     {active.mine && active.daily && (
                       <button className="dayLink" onClick={() => detail(active, "荣耀殿堂")}>
                         <ActionIcon name="quest" />
-                        <span>{tr("每日任务")}
-                          <i className="taskMark" aria-hidden="true" data-done={completed===tasks.length}/>
+                        <span><span className="taskTitle">{tr("每日任务")}
+                          {completed===tasks.length
+                            ? <CircleCheck className="taskMark" size={17} strokeWidth={2.4} aria-hidden="true" data-done="true"/>
+                            : <CircleAlert className="taskMark" size={17} strokeWidth={2.4} aria-hidden="true"/>}
+                          </span>
                           <small>{completed} / {tasks.length}</small>
                         </span>
                       </button>
                     )}
                     {active.mine && !museOf(active.config) && <>
-                    <button className="vaultLink" onClick={()=>open({vault:true})}><ActionIcon name="cup" /><span>{tr("收藏图鉴")}</span></button>
+                    <button className="vaultLink" onClick={()=>open({vault:true})}><ActionIcon name="cup" /><span>{tr("收藏图鉴")}{(newCollection(active).size>0||hasNewSecrets(active))&&<NewMark/>}</span></button>
                     <button className="friendLink" onClick={()=>open({ invite:active })}>
                       <ActionIcon name="invite" /><span>{tr("好友擂台")}<small>{tr("邀请好友")}</small></span>
                     </button>
@@ -3368,7 +3410,10 @@ function App() {
             </button>
             {dialog.secretId && <SecretVault scene={scene} fighter={{...secretOwner,name:secretOwner.config.name}} reveal={!!dialog.reveal}
               ack={seen=>saveSecret({seen})} equip={equip=>saveSecret({equip})}/>}
-            {dialog.vault && <Collection play={play} saveSecret={saveSecret} preview={(a,tab)=>open({showcase:a,vaultId:dialog.vaultId,previous:{...dialog,initial:{tab,name:a.name}}})} f={vaultOwner} scene={scene} initial={dialog.initial}
+            {dialog.vault && <Collection markRead={(f,id)=>{
+              rememberCollection(f,seenCollection(f).add(id));
+              redrawVault(n=>n+1);
+            }} play={play} saveSecret={saveSecret} preview={(a,tab)=>open({showcase:a,vaultId:dialog.vaultId,previous:{...dialog,initial:{tab,name:a.name}}})} f={vaultOwner} scene={scene} initial={dialog.initial}
               save={async(field,id)=>{
                 if(field==="outfit") return equip(vaultOwner,id);
                 await api("fighters/"+vaultOwner.id+"/"+field,field==="honors"?{pins:id}:{[field]:id});await refresh();

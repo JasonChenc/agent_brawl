@@ -891,7 +891,7 @@ get("rules", () => ({
   posture,
   cooldowns,
   guardStyles,
-  version: 28,
+  version: 29,
   arenas,
 }));
 get("fighters", ({ list }) => list);

@@ -1,3 +1,4 @@
+import {partnerPosition} from "./partnerPosition";
 import {feedback} from "./combatFeedback";
 import {basePets} from "./world";
 import {drawPetSecret} from "./petSecrets";
@@ -62,7 +63,7 @@ export function battlePet(
   calm: boolean,
   ownerX: number,
   ownerY: number,
-  zoom: number,
+  zoom: number, map: number, rivalX: number,
   finds:number[]=[], same=false, layer?:ReturnType<typeof partnerLayer>, density=1,
 ) {
   const variant = ((seed + id * 17 + i * 31) >>> 0) % 3;
@@ -71,21 +72,12 @@ export function battlePet(
   const run = lost && variant === 2 && !calm;
   const side = i ? -1 : 1;
   const age = calm ? 45 : outro;
-  let x = i ? 1022 : 58,
-    y = 161,
-    face = side;
+  let {x,y} = partnerPosition(map,i,zoom,won ? age : 0,ownerX,ownerY,rivalX);
+  let face = side;
   let mood: Parameters<typeof companion>[2] = "idle";
   let icon = "";
   let phase = 0;
   if (won) {
-    const u = calm ? 1 : Math.min(1, age / 17);
-    const target = ownerX < 110 ? 1 : ownerX > 970 ? -1 : -side;
-    const jump = Math.max(0, Math.sin((Math.PI * (age - 9)) / 21));
-    x += (ownerX + target * 80 * zoom - x) * (1 - (1 - u) ** 3);
-    y +=
-      (Math.max(161, Math.min(470, ownerY - 33 * zoom)) - y) * u -
-      32 * Math.sin(u * Math.PI) -
-      (calm ? 0 : jump * 28 * zoom);
     face = x < ownerX ? 1 : -1;
     mood = "joy";
     phase = age / 45;
@@ -94,12 +86,10 @@ export function battlePet(
     mood = variant === 1 ? "sad" : "dizzy";
     if (!calm) {
       x += side * Math.round(5 * Math.sin(age * 0.44));
-      y += Math.min(10, age / 2);
     }
     if (run && age > 12) {
       face = -side;
       x -= side * (age - 12) * 4;
-      y -= 12 * Math.abs(Math.sin(age * 0.45));
       mood = "idle";
     }
     icon = variant === 1 ? "" : "stars";
@@ -127,7 +117,16 @@ export function battlePet(
   const size=id>=basePets.length?76:64;
   c.imageSmoothingEnabled=true;
   c.imageSmoothingQuality="high";
-  if(!layer?.paint(new DOMMatrix().scale(1/density).multiply(c.getTransform()),calm?0:time+outro,mood))
+  c.fillStyle="rgba(10,10,28,.38)";
+  c.beginPath();
+  c.ellipse(0,31,21,5,0,0,Math.PI*2);
+  c.fill();
+  // Composite into the arena below the fighters whenever their silhouettes can meet.
+  const behind = Math.min(Math.abs(x-ownerX),Math.abs(x-rivalX)) < 100*zoom;
+  if (layer) layer.canvas.style.visibility = behind ? "hidden" : "";
+  const painted = layer?.paint(new DOMMatrix().scale(1/density).multiply(c.getTransform()),calm?0:time+outro,mood);
+  if (painted && behind) c.drawImage(layer!.canvas,-size/2,32-size,size,size);
+  else if (!painted)
     c.drawImage(companion(id, calm ? 0 : time + outro, mood), -size/2, 32-size, size, size);
   const surprise=finds.find(k=>k>=10 && k<=15 && k!==14);
   if(!calm && ((same && time<65) || (outro>0 && surprise!==undefined))){

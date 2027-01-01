@@ -60,3 +60,8 @@ Trimmed, downmixed, gain adjusted, faded and resampled to 24 kHz.
 - https://opengameart.org/content/freeze-spell-0 — freeze.wav
 - https://opengameart.org/content/fireball-1 — Julien Matthey JM FX Fireball 01
 - https://opengameart.org/content/40-cc0-water-splash-slime-sfx — splash_01,04,07
+
+## Combat Foley v12 (CC0 1.0)
+Local edits of the v10/v11 clips above. Polearm, hammer, disc, interruption,
+armor and elemental hits combine short transients with pitch-shifted layers,
+three variations per cue. No third-party game recordings were used.

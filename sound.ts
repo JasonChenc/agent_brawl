@@ -30,6 +30,10 @@ export function cue(e: any, w: number) {
     case "root":
     case "dodge":
       return e.type;
+    case "interrupt":
+      return e.broken ? null : "interrupt";
+    case "armor":
+      return "armor";
     case "stun":
       return "break";
     case "bullet":
@@ -60,7 +64,7 @@ async function loadBank() {
   if (bank || loading) return;
   loading = true;
   try {
-    const response = await fetch("/sfx/combat.wav?v=11");
+    const response = await fetch("/sfx/combat.wav?v=12");
     if (!response.ok) throw Error(String(response.status));
     bank = await ctx.decodeAudioData(await response.arrayBuffer());
   } catch (error) {
@@ -147,7 +151,7 @@ function play(key: string, x: number, pitch: number, level: number) {
   source.playbackRate.value = pitch;
   pan.pan.value = Math.max(-0.56, Math.min(0.56, (x - 540) / 900));
   gain.gain.value = level;
-  const impact = key.endsWith("Hit") || key.endsWith("Crit");
+  const impact = key==="interrupt" || key==="armor" || key.endsWith("Hit") || key.endsWith("Crit");
   if (impact) {
     const now = ctx.currentTime;
     effects.gain.cancelScheduledValues(now);
@@ -165,8 +169,9 @@ const families: [RegExp, number, number, string?][] = [
   [/匕首|短刃|短剑|短刀|双刃|飞刀|苦无|dagger|knife/i,5,1.04],
   [/弓|弩|bow|crossbow/i,4,1],
   [/炮|火枪|手枪|步枪|狙击|铳|gun|rifle|cannon/i,3,1],
-  [/矛|戟|长枪|枪矛|spear|lance/i,0,.92,"pole"],
-  [/斧|锤|重剑|大剑|狼牙棒|axe|hammer/i,2,.94],
+  [/矛|戟|长枪|枪矛|枪戟|长矛|spear|lance|halberd/i,0,.92,"pole"],
+  [/锤|槌|狼牙棒|hammer|mace/i,2,.96,"hammer"],
+  [/斧|重剑|大剑|axe|greatsword/i,2,.94],
   [/杖|法书|魔典|水晶|法球|符咒|琴|玉笔|staff|wand/i,1,1],
   [/刀|剑|刃|sword|blade/i,0,1],
 ];
@@ -225,10 +230,14 @@ export function combatCue(e:any,p:ReturnType<typeof soundProfile>) {
   if (!base) return base;
   if (p.voice) return museCue(p.museId!,p.voice,e) ?? base;
   if (e.type==="bullet" && p.skills[e.j]) return p.skills[e.j];
+  if (e.type==="hit" && !e.crit) {
+    const material=e.j===3 ? p.special ?? p.basic : p.skills[e.j] ?? p.special;
+    if(material && Object.hasOwn(sounds,material+"Hit"))return material+"Hit";
+  }
   if (e.type==="hit" && p.special==="fist" && (e.j===3 || e.contact || !p.skills[e.j]))
     return e.crit ? "fistCrit" : "fistHit";
   if (e.type==="cast" && e.j===3)
-    return p.special==="pole" ? "sword.beam" : p.special ?? p.basic ?? base;
+    return p.special ?? p.basic ?? base;
   if (e.type==="cast" && !["counter","swap","dash"].includes(e.kind)) {
     if (p.skills[e.j]) return p.skills[e.j];
     if (p.special==="fist" && e.contact) return "fist";
@@ -260,9 +269,10 @@ export function battleAudio(m: any) {
       if (gap < (elements.some(([,sound])=>sound===key) ? 6 : 2)) continue;
       recent.set(id, t);
       const pitch = 1 + (((e.t * 7 + e.i * 3) % 11) - 5) * 0.003;
-      const gain = key === "block" ? 0.68 : key === "perfect" ? 0.88 : key === "break" ? 0.95
+      const accent=e.type==="armor" || e.type==="interrupt";
+      const gain = accent ? .48 : key === "block" ? 0.68 : key === "perfect" ? 0.88 : key === "break" ? 0.95
         : key.endsWith("Crit") ? 1.13 : key.endsWith("Hit") ? 1 : cast ? (e.j === 3 ? 0.54 : 0.61) : 0.88;
-      play(key, x, pitch*(cast || e.type==="bullet" ? profile.pitch : 1), gap < 6 && cast ? gain * .64 : gap < 6 && key.endsWith("Hit") ? gain * .76 : gain);
+      play(key, x, pitch*(accent ? 1 : e.heavy ? .92 : cast || e.type==="bullet" ? profile.pitch : 1), gap < 6 && cast ? gain * .64 : gap < 6 && key.endsWith("Hit") ? gain * .76 : gain);
     }
     if (last < m.t && t === m.t) play("end", 540, 1, 0.88);
   };

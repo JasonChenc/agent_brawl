@@ -19,13 +19,15 @@ import { combatStats, basicMode, skillColor, colors, sides, bounds } from "./eng
 import { sheet, sprite, aura, tips, fighterCycle } from "./pixel";
 export { sprite };
 import { battlePet, partnerLayer, petHighlights } from "./battlePet";
-import { livingScene } from "./atmosphere";
+import { livingScene, mapPreview } from "./atmosphere";
 import { ground } from "./grounds";
 export function battlePainter(m: any, control: any, onTick: any, layered = false, legacy = false, density = 1) {
   const koStyle=knockoutIndex(m.seed);
   warmCombat();
   // Include legacy agile pursuit, wind, lateral steering and coordinate rounding.
   const strides=m.input.map(f=>Math.max(34,combatStats(f).speed*.16*(m.signal==="wind"?1.2:1)*Math.SQRT2+2));
+  const impulsesByTick=new Map<number,any>();
+  for(const e of m.events)if(e.type==="recoil")impulsesByTick.set(e.t*2+e.i,e);
   const interruptions=m.input.map((_,i)=>new Set(m.events.filter(e=>
     e.i===i ? e.type==="cast" || e.type==="dodge" : e.type==="hit" || e.type==="stun" || e.type==="stagger"
   ).map(e=>e.t)));
@@ -160,11 +162,14 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
     const t = Math.floor(time),
       frame = m.frames[t],
       next = m.frames[Math.min(m.frames.length - 1, t + 1)];
-    const fx = m.events.filter(
+    const recent = m.events.filter(
       (e) =>
         time - e.t < (e.kind === "mine" ? 70 : e.type === "mark" ? 60 : 32) &&
         time >= e.t,
     );
+    const cancels=recent.filter(e=>e.type==="interrupt");
+    const fx=cancels.length ? recent.filter(e=>e.type!=="cast" ||
+      !cancels.some(stop=>stop.i===e.i && stop.castTick===e.t && stop.j===e.j)) : recent;
     const hits = fx.filter(e=>e.type==="hit"&&!e.blocked && time-e.t<4);
     const hit = hits.find(e=>e.crit) ?? hits.at(-1);
     const breaks = fx.filter(e=>m.version>=10 && e.type==="stun" && time-e.t<15);
@@ -175,7 +180,7 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
         const perfect = fx.some(e=>e.t>last && e.type==="block" && e.perfect);
         // Keep the break burst moving even when the breaking hit is critical.
         const hold = knockout && t===m.t ? 48 : breaks.length ? 0 :
-          t-lastImpact<7 ? 0 : hit?.crit && hit.t>last ? 42 : perfect ? 32 : 0;
+          t-lastImpact<7 ? 0 : hit?.crit && hit.t>last ? 42 : perfect ? 32 : hit?.heavy && hit.t>last ? 26 : 0;
         if(hold){ stop=hold; lastImpact=t; }
       }
       onTick(t,false);
@@ -208,7 +213,7 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
       if(id<0)return;
       const [x,y]=frame[i];
       battlePet(c,id,i,m.seed,m.winner,time,outro,highlights,calm,
-        540+(x-540)*zoom,342+(Y(y)-342)*zoom,zoom,m.discoveries?.[i],m.pets[1-i]===id,partners[i],density);
+        540+(x-540)*zoom,342+(Y(y)-342)*zoom,zoom,groundId,540+(frame[1-i][0]-540)*zoom,m.discoveries?.[i],m.pets[1-i]===id,partners[i],density);
     });
     if (m.season == null && !scene && !calm) for (let z = 0; z < 38; z++) {
       const u = (z * 143 + time * 0.61 + Math.sin(time * 0.05 + z) * 14) % 1080,
@@ -493,6 +498,21 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
         foot.x-=(landing[0]-dash.fromX)*(1-u);
         foot.y-=(landing[1]-dash.fromY)*(1-u);
       }
+      // Ease out the resolved displacement on the replay clock. Do not
+      // interpolate toward the next tick's impulse before contact.
+      if(!calm && !outro && m.version>=29) {
+        const incoming=m.frames[t+1] && !smooth && !jumpNext &&
+          impulsesByTick.get((t+1)*2+i);
+        if(incoming){
+          foot.x-=incoming.dx*mix;
+          foot.y-=incoming.dy*mix;
+        }
+        for(const e of fx) if(e.type==="recoil" && e.i===i && time-e.t<5){
+          const remaining=(1-(time-e.t)/5)**3;
+          foot.x-=e.dx*remaining;
+          foot.y-=e.dy*remaining;
+        }
+      }
       // Interpolation must not cut a chord through a solid corner.
       for (const w of walls)
         if (w.hp) {
@@ -523,6 +543,19 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
           c.translate(Math.round(x), Math.round(y));
           c.scale(dir, 1);
             if(dash?.kind==="leap"&&!calm)c.translate(0,-76*Math.sin(Math.PI*Math.min(1,(time-dash.t)/(dash.times?.[0]??12))));
+          const armor=fx.findLast(e=>e.type==="armor" && e.i===i && time-e.t<4);
+          const impact=fx.findLast(e=>e.type==="hit" && e.i!==i && time-e.t<6);
+          if(!calm && !outro && hp && impact && m.version>=29){
+            const u=(time-impact.t)/6;
+            const weight=armor?.t===impact.t ? 0 : impact.blocked ? .25 : impact.heavy || impact.crit ? 1 : .52;
+            const kick=Math.sin(Math.PI*u)*(1-u)**2*2.4*weight;
+            c.rotate(-.14*kick);
+            c.translate(-5*kick,2*kick);
+            if(armor){
+              c.shadowColor="#ffd569";
+              c.shadowBlur=12*(1-(time-armor.t)/4);
+            }else if(u<.3 && !impact.blocked)c.filter="brightness("+(1+weight*(1-u/.3))+")";
+          }
           if(customPose){
             const action=fx.findLast(e=>e.i===i && e.type==="cast" && time<Math.max(e.t+9,e.end+3));
             const reaction=frame[i][6]?21:fx.some(e=>e.i===i&&e.type==="dodge"&&time-e.t<5)?22:
@@ -530,7 +563,7 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
               fx.some(e=>e.i!==i&&e.type==="hit"&&!e.blocked&&time-e.t<5)?20:0;
             const won=m.winner===i;
             const striking=action?.j===3 && basicMode(m.input[i]).contact && time<=action.end;
-            const body=customPose(i,{time,moving,action,reaction:striking && reaction===20 ? 0 : reaction,outro,won});
+            const body=customPose(i,{time,moving,action,reaction:(armor || striking) && reaction===20 ? 0 : reaction,outro,won});
             if(body){
               if(striking && !outro){
                 const phase=(time-action.t)/Math.max(1,action.end-action.t);
@@ -562,7 +595,7 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
             const tick=outro?Math.min(15,outro*.65):action?(time-action.t)*(mode===2?12:16)/Math.max(9,action.end+3-action.t):time*(moving?.58:.32);
 
 
-            const reaction=!outro&&!calm&&fx.findLast(e=>time>=e.t&&time-e.t<5&&
+            const reaction=!armor&&!outro&&!calm&&fx.findLast(e=>time>=e.t&&time-e.t<5&&
               ((e.type==="hit"&&e.i!==i)||(e.type==="dodge"&&e.i===i&&!action)));
             const body=reaction?museFrame(m.input[i],8,reaction.type==="dodge"?0:reaction.blocked?2:1):museFrame(m.input[i],mode,calm?0:tick);
             if(fx.some(e=>e.type==="resonance"&&e.i===i&&time>=e.t&&time-e.t<10)){
@@ -704,7 +737,7 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
             c.translate(-5, stunned ? 4 : 0);
             c.rotate(stunned ? 0.15 * Math.sin(time * 0.94) : -0.24);
             if (hurt && time - hurt.t < 2) c.filter = "brightness(2.6)";
-          } else if (hurt) {
+          } else if (hurt && m.version<29) {
             const recoil = (6 - (time - hurt.t)) / 6;
             c.translate(-10 * recoil, 0);
             c.rotate(-0.18 * recoil);
@@ -828,6 +861,13 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
       });
     });
     layers.sort((a, b) => a.depth - b.depth).forEach((layer) => layer.paint());
+    if(!outro)for(const e of fx){
+      if((e.type!=="interrupt" && e.type!=="armor") || e.broken || time-e.t>=14)continue;
+      const {x,y}=anchor(e.i,-135);
+      const armor=e.type==="armor";
+      note(e,armor?"霸体":"打断",x,y,armor?"#ffdc78":"#ffad92",17);
+      if(!calm)feedback(c,armor?"halo":"glass",(time-e.t)/14,X(e.x),Y(e.y)-(armor?6:44),94,armor?38:80);
+    }
     if(!outro)for(const crack of breaks){
       const {x,y}=anchor(1-crack.i,-143);
       note(crack,"破防",x,y,"#ffca69",19);
@@ -1285,12 +1325,12 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
       if (e.type === "detonate" && a < 12)
         note(e,"伤害 +35%", x, y - 110 - a, col, 16);
       if (e.type === "hit") {
-        const kind=m.input[e.i].skills[e.j]?.effect;
+        const kind=e.heavy?"heavy":m.input[e.i].skills[e.j]?.effect;
         const big=e.crit || e.hp<=0;
         const hitDuration=big||kind==="heavy"?12:9;
         const drawn=!caster && !calm && !e.blocked && a>=0 && a<hitDuration &&
           feedback(c,big?"critical":kind==="heavy"?"heavy":"hit",a/hitDuration,x,y-32,big?104:kind==="heavy"?96:73);
-        if(!caster && !calm && !e.blocked && kind==="push" && a<12)
+        if(!caster && !calm && !e.blocked && (kind==="push" || e.heavy) && a<12)
           feedback(c,"dust",a/12,x,y-9,106,46);
         // Replay-clock burst. Anchor the sparks at contact, even if knockback moves the target.
         if (!drawn && !caster && !calm && !e.blocked && a < 12 && (e.crit || e.hp <= 0 || kind === "heavy")) {
@@ -1476,6 +1516,13 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
   const {draw,ctx}=battlePainter(m,control,onTick,true,false,density);
   const id=m.map??0, grove=id===0&&m.season==null?moonGrove():undefined;
   const still=m.season==null&&!grove?ground(id):null;
+  // Hold the replay clock until a matching image is available, even on a cold cache.
+  const cover = new Image();
+  let waiting = m.season != null;
+  if (waiting) {
+    cover.onload = cover.onerror = () => { waiting=false; };
+    cover.src = mapPreview(id,m.season,true) || mapPreview(id,1,true);
+  }
   const scene=m.season==null ? grove??(()=>still!) : livingScene(id,m.season,m.seed,undefined,false,()=>{
     rendered=false;
     backgroundTick=-1;
@@ -1510,6 +1557,7 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
   function frame(now:number){
     if(gone)return;
     raf=requestAnimationFrame(frame);
+    if(waiting && now-last<2500)return;
     if(rendered && control.seek==null){
       if(control.pause || finished){last=now;return}
       if(now<nextPaint-1)return;
