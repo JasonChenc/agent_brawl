@@ -1307,6 +1307,12 @@ try {
   );
   for (const locale of ["zh-CN", "zh-TW", "en-US"]) {
     const page = await browser.newPage({ locale });
+    await page.route("**/api/admin/reports?*", async route => {
+      const response = await route.fetch();
+      await route.fulfill({json:{...await response.json(),releaseAlerts:[
+        {version:901,total:15,released:3,job:"fixture-job",last:new Date().toISOString()},
+      ]}});
+    });
     await page.route("**/api/admin/providers?*", async route => {
       const response = await route.fetch();
       await route.fulfill({json:{...await response.json(),environment:"production"}});
@@ -1349,6 +1355,14 @@ try {
       for (let i = 1; i < 10; i++) {
         await page.locator("nav").first().locator("button").nth(i).click();
         await page.locator("header b").waitFor();
+        if (i === 7) {
+          const alert = page.locator(".releaseAlerts");
+          await alert.waitFor();
+          assert.ok(await alert.evaluate(el=>el.scrollWidth<=el.clientWidth));
+          const lookup = page.waitForRequest(req=>req.url().includes("/api/admin/ledger?q=fixture-job"));
+          await alert.locator("button").click();
+          await lookup;
+        }
         if (i === 4) {
           await page.route("**/api/admin/providers",route=>route.request().method()==="POST"
             ? route.fulfill({json:{models:["image-blue","image-gold"]}}):route.continue());
@@ -2057,6 +2071,21 @@ try {
   );
   assert.equal(report.completed, 2);
   assert.equal(report.released, 1);
+  assert.deepEqual(report.releaseAlerts, []);
+  const quotaSample = Array.from({length: 16}, (_, i) => ({
+    environment:"test", accountId:ids[0], job:randomUUID(), version:901,
+    action:i < 3 ? "release" : "settle", delta:i < 3 ? 0 : -1,
+    createdAt:new Date(Date.now() - 60000 + i * 100),
+  }));
+  await db.quotaLedger.createMany({data:quotaSample});
+  assert.deepEqual((await summary()).releaseAlerts, []);
+  await db.quotaLedger.updateMany({
+    where:{job:quotaSample[15].job}, data:{createdAt:new Date(Date.now()-3700000)},
+  });
+  const alerts = (await summary()).releaseAlerts;
+  assert.deepEqual(alerts,[{version:901,total:15,released:3,job:quotaSample[2].job,last:quotaSample[2].createdAt.toISOString()}]);
+  assert.equal((await (await get("ledger?q="+alerts[0].job)).json()).rows[0].action,"release");
+  await db.quotaLedger.deleteMany({where:{accountId:ids[0],job:{in:quotaSample.map(r=>r.job)}}});
   assert.ok(report.firstOutcome <= report.at);
   assert.equal(report.ranked, 0);
   const rankedFixture = Array.from({ length: 3 }, (_, i) => ({

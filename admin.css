@@ -256,3 +256,10 @@ body:has(.consoleShell) {background:#0e1220;font-family:Inter,"Segoe UI","Micros
 .adminProof input { width: 100%; min-width: 0; }
 .adminProof form div { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px; }
 .adminProof button[type=submit] { color: #161522; background: #ffdc89; }
+
+.releaseAlerts { margin: 16px 0; padding: 14px; border-left: 3px solid #ffb86b; background: #292331; }
+.releaseAlerts strong { color: #ffcf99; }
+.releaseAlerts small { display: block; margin: 6px 0; color: #dfd8e6; }
+.releaseAlerts > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding-top: 10px; }
+.releaseAlerts time { color: #d3cbda; font-variant-numeric: tabular-nums; }
+.releaseAlerts button { margin-left: auto; }

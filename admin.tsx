@@ -115,7 +115,7 @@ const filters: Record<string,{hint:string,options:string[][]}> = {
   users:{hint:"昵称、战士名、账号、ID 或完整邮箱",options:[["named","已设置昵称"],["unnamed","未设置昵称"]]},
   jobs:{hint:"账号或任务 ID",options:[["running","生图中"],["queued","排队中"],["failed","最近一次失败"],["review","待核对"],["idle","空闲"]]},
   reports:{hint:"战士名或战士 ID",options:[["wins","按胜率排序"]]},
-  ledger:{hint:"账号或任务 ID",options:[["reserve","预留"],["release","释放"],["settle","扣减"],["campaign","活动奖励"],["compensation","定向补偿"]]},
+  ledger:{hint:"账号或任务 ID",options:[["reserve","预留"],["release","释放"],["settle","扣减"],["refund","退回"],["campaign","活动奖励"],["compensation","定向补偿"]]},
   notices:{hint:"消息、批次或收件人 ID",options:[["public","公告"],["personal","个人消息"],["withdrawn","已撤回"]]},
   flags:{hint:"账号 ID，留空表示全服",options:[]}
 };
@@ -408,6 +408,21 @@ function Dashboard({ identity }) {
                 {data.firstOutcome &&
                   new Date(data.firstOutcome).toLocaleString()}
               </small>
+              {data.releaseAlerts?.length > 0 && (
+                <section className="releaseAlerts" role="status">
+                  <strong>{t("生图额度释放率偏高")}</strong>
+                  <small>{t("近一小时同一配置释放至少 3 次且占比达到 20%，含人工释放。最多显示最近 10 个版本。")}</small>
+                  {data.releaseAlerts.map(row => (
+                    <div key={row.version}>
+                      <b>v{row.version} · {(100 * row.released / row.total).toFixed(1)}% ({row.released}/{row.total})</b>
+                      <time dateTime={row.last}>{new Date(row.last).toLocaleString()}</time>
+                      <button onClick={() => set({view:"ledger", q:row.job, page:0, id:""})}>
+                        {t("查看最近释放任务")}
+                      </button>
+                    </div>
+                  ))}
+                </section>
+              )}
               {data.review > 0 && (
                 <p role="status">
                   <button

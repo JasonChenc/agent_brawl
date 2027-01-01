@@ -1,4 +1,7 @@
 {
+  "生图额度释放率偏高": "High image quota release rate",
+  "近一小时同一配置释放至少 3 次且占比达到 20%，含人工释放。最多显示最近 10 个版本。": "At least 3 releases and a 20% release rate per version in the last hour, including manual releases. Up to 10 recent versions.",
+  "查看最近释放任务": "View latest released job",
   "验证并提交": "Verify and submit",
   "地址未获批准，请检查 IMAGE_APPROVED_BASES。": "URL not approved. Check IMAGE_APPROVED_BASES.",
   "请检查 API Key 和模型访问权限。": "Check your API key and model access.",

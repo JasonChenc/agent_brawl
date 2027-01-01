@@ -388,7 +388,7 @@ export function adminApi(
       typeof filter !== "string" ||
       (filter && !({
         users:["named","unnamed"], jobs:["running","review","queued","failed","idle"],
-        ledger:["reserve","release","settle","campaign","compensation"],
+        ledger:["reserve","release","settle","refund","campaign","compensation"],
         notices:["personal","public","withdrawn"],reports:["wins","games"]
       }[view]?.includes(filter))) ||
       typeof page !== "string" ||
@@ -600,6 +600,21 @@ export function adminApi(
         CROSS JOIN LATERAL (
           SELECT count(*)::int claimed FROM "RewardGrant" WHERE "campaignId"=c.id
         ) g ORDER BY c.starts DESC,c.id`;
+      const releaseAlerts = await db.$queryRaw<Array<{
+        version: number; total: number; released: number; job: string; last: Date;
+      }>>`
+        SELECT version, count(*)::int AS total,
+          count(*) FILTER (WHERE action = 'release')::int AS released,
+          (array_agg(job ORDER BY "createdAt" DESC, job DESC)
+            FILTER (WHERE action = 'release'))[1] AS job,
+          max("createdAt") FILTER (WHERE action = 'release') AS last
+        FROM "QuotaLedger"
+        WHERE environment = ${environment} AND action IN ('settle','release')
+          AND "createdAt" BETWEEN (${new Date(at - 3600000)}::timestamptz AT TIME ZONE 'UTC') AND (${new Date(at)}::timestamptz AT TIME ZONE 'UTC')
+        GROUP BY version
+        HAVING count(*) FILTER (WHERE action = 'release') >= 3
+          AND count(*) FILTER (WHERE action = 'release') * 5 >= count(*)
+        ORDER BY last DESC, version DESC LIMIT 10`;
       const outcomes = await db.quotaLedger.groupBy({
         by: ["action"],
         where: {
@@ -666,6 +681,7 @@ export function adminApi(
         review: jobs.filter((j) => j.review).length,
         completed,
         released,
+        releaseAlerts,
         firstOutcome: completed
           ? Math.min(...outcomes.map((r) => +r._min.createdAt!))
           : null,
