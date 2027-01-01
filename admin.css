@@ -263,3 +263,42 @@ body:has(.consoleShell) {background:#0e1220;font-family:Inter,"Segoe UI","Micros
 .releaseAlerts > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding-top: 10px; }
 .releaseAlerts time { color: #d3cbda; font-variant-numeric: tabular-nums; }
 .releaseAlerts button { margin-left: auto; }
+
+.workspace form.noticeEditor {
+  grid-template-columns: minmax(0, 1.25fr) minmax(360px, 1fr);
+  align-items: stretch; gap: 20px; margin: 24px 0;
+}
+.noticeCopy, .noticeSettings {
+  padding: 20px; min-width: 0; border-radius: 12px;
+  background: #161b30; border: 1px solid #303a54;
+}
+.noticeCopy { grid-column: 1/-1; }
+.noticeEditor > .noticeCopy { grid-column: auto; }
+.noticeCopy h3, .noticeSettings h3 { font-size: 17px; color: #fff; margin: 0; }
+.noticeSettings, .noticeCopy, .noticeCopy > div:not([hidden]) {
+  display: grid; gap: 14px; align-content: start; min-width: 0;
+}
+.noticeCopy > .copyLanguages { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 4px !important; }
+.copyLanguages button { padding: 6px 3px; font-size: 14px; border-color: transparent; background: #101427; }
+.copyLanguages button[aria-pressed=true] { color: #ffda83; background: #332c27; border-color: #947444; }
+.noticeCopy label, .noticeSettings label { display: grid; gap: 6px; min-width: 0; color: #e0e5f4; }
+.noticeEditor :is(input, select), .noticeCopy textarea { min-width: 0; }
+.noticeCopy textarea { min-height: 232px; line-height: 1.65; }
+.noticeEditor small,.noticeCopy small,.noticeSettings p { margin: 0; font-size: 13px; color: #b9c4df; line-height: 1.55; }
+.noticeDates, .noticeOptions { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(190px,100%),1fr)); gap: 12px; align-items: end; }
+.noticeOptions label:last-child { display: flex; align-items: center; gap: 8px; }
+.noticeOptions input[type=checkbox] { flex: none; width: 18px !important; height: 18px; min-height: 0; accent-color: #ffdc89; }
+.noticePreview, .noticeActions { grid-column: 1/-1; display: flex; gap: 12px; flex-wrap: wrap; }
+.noticePreview p { flex: 1 1 220px; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; background: #101427; border-left: 3px solid #60d4d5; padding: 14px; }
+.noticePreview strong { display: block; margin: 6px 0; }
+.noticeActions { justify-content: end; border-bottom: 1px solid #303a54; padding-bottom: 20px; }
+.noticeActions button[value=publish] { background: #ffda83; color: #19182a; font-weight: 700; }
+@media(max-width: 1080px) {
+  .workspace form.noticeEditor { grid-template-columns: minmax(0,1fr); gap: 12px; }
+  .noticeCopy textarea { min-height: 160px; }
+}
+@media(max-width: 560px) {
+  .noticeCopy, .noticeSettings { padding: 12px; }
+  .noticeActions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+  .noticeActions button { padding: 8px; }
+}

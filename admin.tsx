@@ -2157,12 +2157,59 @@ function Flags({ data, subject, refresh, choose }) {
     </>
   );
 }
+const noticeLanguages = ["zh-CN", "zh-TW", "en"];
+const languageLabels = { "zh-CN": "简体中文", "zh-TW": "繁體中文", en: "English" };
 function messageFields(fields: FormData) {
-  const read = (prefix: string) =>
-    Object.fromEntries(
-      ["zh-CN", "zh-TW", "en"].map((k) => [k, fields.get(prefix + k)]),
-    );
-  return { title: read("title-"), content: read("") };
+  const pairs = noticeLanguages.map(k => ({
+    k, title: String(fields.get("title-" + k) ?? "").trim(),
+    body: String(fields.get(k) ?? "").trim(),
+  }));
+  const fallback = pairs.find(p => p.title && p.body);
+  if (!fallback || pairs.some(p => !!p.title !== !!p.body)) return null;
+  return {
+    title: Object.fromEntries(pairs.map(p => [p.k, p.title || fallback.title])),
+    content: Object.fromEntries(pairs.map(p => [p.k, p.body || fallback.body])),
+  };
+}
+function NoticeCopy({ source }) {
+  const first = noticeLanguages.find(k => source?.content?.[k]);
+  const [active, change] = useState<string>(first ?? lang);
+  const [filled, mark] = useState<Record<string, boolean>>({});
+  return <section className="noticeCopy">
+    <h3>{t("公告内容")}</h3>
+    <div className="copyLanguages">
+      {noticeLanguages.map(k => <button key={k} type="button" data-language={k}
+        aria-pressed={active === k} onClick={() => change(k)}>
+        {languageLabels[k]}{filled[k] ? " ✓" : ""}
+      </button>)}
+    </div>
+    <small>{t("只需填写一种语言的标题和正文。其他语言留空时显示原文。")}</small>
+    {noticeLanguages.map(k => {
+      const inherited = first && k !== first && source.title?.[k] === source.title?.[first] &&
+        source.content[k] === source.content[first];
+      return <div key={k} hidden={active !== k} onInput={e => {
+        const fields = new FormData((e.target as HTMLInputElement).form!);
+        mark({...filled, [k]: !!String(fields.get(k)).trim() && !!String(fields.get("title-"+k)).trim()});
+      }}>
+        <label>{t("消息标题")}
+          <input maxLength={80} name={"title-"+k} defaultValue={inherited ? "" : source?.title?.[k]} />
+        </label>
+        <label>{t("消息正文")}
+          <textarea name={k} defaultValue={inherited ? "" : source?.content?.[k]} maxLength={2000} />
+        </label>
+      </div>;
+    })}
+  </section>;
+}
+function readNotice(form: HTMLFormElement) {
+  const fields = new FormData(form);
+  const result = messageFields(fields);
+  if (!result) {
+    const missing = noticeLanguages.find(k => !!String(fields.get(k)).trim() !== !!String(fields.get("title-"+k)).trim());
+    if (missing) form.querySelector<HTMLButtonElement>('[data-language="'+missing+'"]')?.click();
+    alert(t("请在同一种语言下填写标题和正文，其他语言可全部留空。"));
+  }
+  return result;
 }
 function Publisher({ data, refresh }) {
   const [scope, chooseScope] = useState("");
@@ -2279,7 +2326,7 @@ function Publisher({ data, refresh }) {
       {writable && proof.field}
       {writable ? (
         <form
-          className="compose"
+          className="compose noticeEditor"
           key={editing?.id ?? "new"}
           onChange={() => show(null)}
           onSubmit={(e) => {
@@ -2307,8 +2354,10 @@ function Publisher({ data, refresh }) {
             const action =
               (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") ||
               "save";
+            const copy = readNotice(e.currentTarget);
+            if (!copy) return;
             if (action === "preview") {
-              show(Object.fromEntries(fields));
+              show(copy);
               return;
             }
             void submit({
@@ -2330,10 +2379,13 @@ function Publisher({ data, refresh }) {
                 ? new Date(String(fields.get("starts"))).toISOString()
                 : new Date().toISOString(),
               ends: new Date(String(fields.get("ends"))).toISOString(),
-              ...messageFields(fields),
+              ...copy,
             });
           }}
         >
+          <NoticeCopy source={editing} />
+          <section className="noticeSettings">
+          <h3>{t("投放设置")}</h3>
           <label>
             {t("投放范围")}
             <select
@@ -2400,17 +2452,17 @@ function Publisher({ data, refresh }) {
             <p>{t("到开始时间后确认名单并发送，每批最多 50 人。")}</p>
           ) : (
             <label>
-              {t(
-                "账号 ID 用逗号分隔，留空发给全服。多人请保存草稿后分批发送。",
-              )}
+              {t("账号 ID")}
               <input
                 name="recipient"
                 defaultValue={
                   editing?.audience ? "" : editing?.recipients.join(",")
                 }
               />
+              <small>{t("账号 ID 用逗号分隔，留空发给全服。多人请保存草稿后分批发送。")}</small>
             </label>
           )}
+          <div className="noticeDates">
           <label>
             {t("开始时间，留空立即发送")}
             <input
@@ -2428,6 +2480,8 @@ function Publisher({ data, refresh }) {
               required
             />
           </label>
+          </div>
+          <div className="noticeOptions">
           <label>
             {t("消息跳转")}
             <select
@@ -2457,39 +2511,17 @@ function Publisher({ data, refresh }) {
             />
             {t("置顶")}
           </label>
-          {["zh-CN", "zh-TW", "en"].map((k) => (
-            <div key={k}>
-              <label>
-                {k} · {t("消息标题")}
-                <input
-                  required
-                  maxLength={80}
-                  name={"title-" + k}
-                  defaultValue={editing?.title?.[k]}
-                />
-              </label>
-              <label key={"body-" + k}>
-                {k} · {t("消息正文")}
-                <textarea
-                  name={k}
-                  defaultValue={editing?.content[k]}
-                  maxLength={2000}
-                  required
-                />
-              </label>
-            </div>
-          ))}
-          <button value="preview" formNoValidate>
-            {t("三语预览")}
-          </button>
-          {preview &&
-            ["zh-CN", "zh-TW", "en"].map((k) => (
-              <p key={k}>
-                {k} · <strong>{preview["title-" + k]}</strong>
-                <br />
-                {preview[k]}
-              </p>
-            ))}
+          </div>
+          </section>
+          {preview && <section className="noticePreview">
+            {noticeLanguages.map(k => <p key={k}>
+              <small>{languageLabels[k]}</small>
+              <strong>{preview.title[k]}</strong>
+              {preview.content[k]}
+            </p>)}
+          </section>}
+          <footer className="noticeActions">
+          <button value="preview" formNoValidate>{t("三语预览")}</button>
           <button value="self" disabled={busy}>
             {t("仅发给自己")}
           </button>
@@ -2512,6 +2544,7 @@ function Publisher({ data, refresh }) {
               {t("发布公告")}
             </button>
           )}
+          </footer>
         </form>
       ) : (
         <p>{t("公告发布未开启")}</p>
@@ -2669,6 +2702,8 @@ function Publisher({ data, refresh }) {
                 className="compose"
                 onSubmit={(e) => {
                   e.preventDefault();
+                  const copy = readNotice(e.currentTarget);
+                  if (!copy) return;
                   void submit({
                     action:
                       (e.nativeEvent as SubmitEvent).submitter?.getAttribute(
@@ -2677,32 +2712,11 @@ function Publisher({ data, refresh }) {
                         ? "batchRevise"
                         : "revise",
                     id: r.id,
-                    ...messageFields(new FormData(e.currentTarget)),
+                    ...copy,
                   });
                 }}
               >
-                {["zh-CN", "zh-TW", "en"].map((k) => (
-                  <div key={k}>
-                    <label>
-                      {k} · {t("消息标题")}
-                      <input
-                        required
-                        maxLength={80}
-                        name={"title-" + k}
-                        defaultValue={r.title?.[k]}
-                      />
-                    </label>
-                    <label key={"body-" + k}>
-                      {k} · {t("消息正文")}
-                      <textarea
-                        name={k}
-                        defaultValue={r.content[k]}
-                        maxLength={2000}
-                        required
-                      />
-                    </label>
-                  </div>
-                ))}
+                <NoticeCopy source={r} />
                 <button disabled={busy}>{t("发布修订版")}</button>
                 {r.batchId && r.recipient && (
                   <button value="batchRevise" disabled={busy}>

@@ -1015,8 +1015,23 @@ try {
   await publisher.locator("[name=priority]").selectOption("2");
   await publisher.locator("[name=ends]").fill("2099-01-01T00:00");
   for (const k of ["zh-CN", "zh-TW", "en"]) {
-    await publisher.locator("input[name=title-" + k + "]").fill("Title-" + k);
-    await publisher.locator("textarea[name=" + k + "]").fill("Fixture-" + k);
+    await publisher.locator(".noticeEditor [data-language="+k+"]").click();
+    await publisher.locator(".noticeEditor input[name=title-" + k + "]").fill("Title-" + k);
+    await publisher.locator(".noticeEditor textarea[name=" + k + "]").fill("Fixture-" + k);
+    if (k==="zh-CN") {
+      await publisher.locator(".noticeEditor button[value=preview]").click();
+      assert.equal(await publisher.locator(".noticePreview p").filter({hasText:"Fixture-zh-CN"}).count(),3);
+      const posted=publisher.waitForResponse(r=>r.url().endsWith("/api/admin/notices") && r.request().method()==="POST");
+      await publisher.locator(".noticeEditor button[value=self]").click();
+      const response = await posted;
+      assert.equal(response.status(),200);
+      const sentId=response.request().postDataJSON().id;
+      const savedCopy=await db.announcement.findUniqueOrThrow({where:{id:sentId}});
+      assert.deepEqual(savedCopy.content,{"zh-CN":"Fixture-zh-CN","zh-TW":"Fixture-zh-CN",en:"Fixture-zh-CN"});
+      assert.equal(savedCopy.recipient,ids[0]);
+      await db.announcement.delete({where:{id:sentId}});
+      await publisher.locator(".noticeEditor button[value=self]:enabled").waitFor();
+    }
   }
   await publisher.locator(".compose button[value=preview]").click();
   await publisher
@@ -1364,6 +1379,12 @@ try {
       for (let i = 1; i < 10; i++) {
         await page.locator("nav").first().locator("button").nth(i).click();
         await page.locator("header b").waitFor();
+        if (i === 2) {
+          const editor=page.locator(".noticeEditor");
+          await editor.waitFor();
+          assert.ok(await editor.evaluate(el=>el.scrollWidth<=el.clientWidth));
+          if(process.env.ADMIN_SHOTS && locale==="zh-CN") await editor.screenshot({path:process.env.ADMIN_SHOTS+"/notice"+width+".png"});
+        }
         if (i === 7) {
           const alert = page.locator(".releaseAlerts");
           await alert.waitFor();

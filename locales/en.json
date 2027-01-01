@@ -1,4 +1,8 @@
 {
+  "公告内容": "Announcement",
+  "投放设置": "Delivery settings",
+  "只需填写一种语言的标题和正文。其他语言留空时显示原文。": "One language is enough. Blank languages will show the original text.",
+  "请在同一种语言下填写标题和正文，其他语言可全部留空。": "Enter both a title and body for each language you use. Leave other languages blank.",
   "仍有任务的配置版本": "Versions with unfinished jobs",
   "撤销密钥会影响使用同一密钥的所有版本，请先核对未完成任务。": "Check unfinished jobs before revoking a key. Revocation affects every version sharing that key.",
   "更换服务地址后请重新填写密钥。": "Enter the key again after changing the service URL.",
