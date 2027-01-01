@@ -274,12 +274,15 @@ try {
       assert.equal(url,"https://token-link.net/v1/models");
       assert.equal(options?.redirect,"error");
       assert.ok(new Headers(options?.headers).get("Authorization")==="Bearer "+cfg.key);
-      return Response.json({data:[{id:"image-beta"},{id:"image-beta"},{id:"bad name"},{id:cfg.key}]});
+      return Response.json({data:[{id:"image-beta"},{id:"image-beta"},{id:"bad name"},{id:"relay/art:free"},{id:cfg.key}]});
     });
     const models=(base:string)=>catalog.inject({method:"POST",url:"/api/admin/providers",payload:{base,key:cfg.key,action:"models"}});
     assert.equal((await models("https://example.invalid/v1/images")).statusCode,400);
-    assert.deepEqual((await models(defaultBase)).json(),{models:["image-beta"]});
-    assert.equal(calls,1);
+    assert.deepEqual((await models(defaultBase)).json(),{models:["image-beta","relay/art:free"]});
+    for (const path of ["", "/v1/", "/v1/models", "/v1/images/generations/async"]) {
+      assert.deepEqual((await models("https://token-link.net"+path)).json(),{models:["image-beta","relay/art:free"]});
+    }
+    assert.equal(calls,5);
     await catalog.close();
   }
   const changeProvider = async (

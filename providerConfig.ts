@@ -1,3 +1,5 @@
+import { imageBase } from "./providerAddress";
+const modelId = /^[-.\w/:+]{1,160}$/;
 import { verifyAdmin, productionProviders } from "./adminProof";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
@@ -7,10 +9,10 @@ export const defaultModel = "gpt-image-2.6-sunburst";
 function approved(base: string) {
   return (
     typeof base === "string" &&
-    /^https:\/\/(?:[a-z0-9-]+\.)+[a-z]{2,}\/v1\/images$/.test(base) &&
+    /^https:\/\/(?:[a-z0-9-]+\.)+[a-z]{2,}(?::[0-9]+)?(?:\/[a-zA-Z0-9_-]+)*\/v1\/images$/.test(base) &&
     [
       defaultBase,
-      ...(process.env.IMAGE_APPROVED_BASES || "").split(","),
+      ...(process.env.IMAGE_APPROVED_BASES || "").split(",").filter(Boolean).map(imageBase),
     ].includes(base)
   );
 }
@@ -96,7 +98,7 @@ export function providerRoutes(
       }))
     )
       return res.code(403).send({});
-    if (environment === "production") {
+    if (environment === "production" && (req.body as any)?.action !== "models") {
       if (
         !(await verifyAdmin(
           db,
@@ -112,18 +114,29 @@ export function providerRoutes(
     const body = (req.body as any) || {};
     const { expected, action, source } = body;
     let { base, model, key, enabled } = body;
+    if (typeof base === "string") base = imageBase(base);
+    if (typeof key === "string") key = key.trim().replace(/^Bearer\s+/i, "");
     if (action === "models") {
       res.header("Cache-Control","no-store");
       if(process.env.ADMIN_ENABLED!=="1" || process.env.PROVIDERS_ENABLED!=="1" ||
-         !approved(base) || typeof key!=="string" || !/^\S{8,1024}$/.test(key))
-        return res.code(400).send({});
+         !approved(base))
+        return res.code(400).send({error:"base"});
+      if(typeof key!=="string" || !/^\S{8,1024}$/.test(key))
+        return res.code(400).send({error:"key"});
+      let error = "network";
       const audit={actor,environment,action:"provider.models",requestId:req.id};
       try {
         const response=await fetchModels(base.replace(/\/images$/, "/models"),{
           headers:{Authorization:"Bearer "+key,Accept:"application/json"},
           redirect:"error",signal:AbortSignal.timeout(8000),
         });
-        if(!response.ok || !response.body) throw Error();
+        if (!response.ok || !response.body) {
+          error = [401, 403].includes(response.status) ? "key" :
+            response.status === 429 ? "limit" : response.status === 404 ? "endpoint" : "network";
+          await response.body?.cancel();
+          throw Error();
+        }
+        error = "format";
         const reader=response.body.getReader();
         const chunks:Uint8Array[]=[];
         let size=0;
@@ -134,16 +147,16 @@ export function providerRoutes(
           chunks.push(value);
         }
         const body=JSON.parse(Buffer.concat(chunks).toString("utf8"));
-        const list=body.data ?? body.models ?? body;
+        const list=body?.data?.models ?? body?.data ?? body?.models ?? body;
         if(!Array.isArray(list)) throw Error();
         const models=[...new Set(list.map(v=>typeof v==="string"?v:v?.id)
-          .filter(v=>typeof v==="string" && /^[-.\w]{1,100}$/.test(v) && !v.includes(key)))].sort();
-        if(!models.length) throw Error();
+          .filter(v=>typeof v==="string" && modelId.test(v) && !v.includes(key)))].sort();
+        if (!models.length) { error = "empty"; throw Error(); }
         await db.adminAudit.create({data:{...audit,result:"ok"}});
         return {models};
       } catch {
         await db.adminAudit.create({data:{...audit,result:"denied"}});
-        return res.code(502).send({});
+        return res.code(502).send({error});
       }
     }
     let keyVersion = expected + 1;
@@ -215,7 +228,7 @@ export function providerRoutes(
       (enabled &&
         (!approved(base) ||
           typeof model !== "string" ||
-          !/^[-.\w]{1,100}$/.test(model) ||
+          !modelId.test(model) ||
           typeof key !== "string" ||
           !/^\S{8,1024}$/.test(key)))
     )

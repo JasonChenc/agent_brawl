@@ -1,4 +1,12 @@
 {
+  "地址未获批准，请检查 IMAGE_APPROVED_BASES。": "URL not approved. Check IMAGE_APPROVED_BASES.",
+  "请检查 API Key 和模型访问权限。": "Check your API key and model access.",
+  "找不到模型接口，请检查地址前缀。": "Model endpoint not found. Check the URL prefix.",
+  "请求过于频繁，请稍后重试。": "Rate limited. Try again later.",
+  "模型列表格式不受支持，可手动填写。": "Unsupported model list. Enter an ID manually.",
+  "未找到可选模型，请检查密钥权限。": "No selectable models. Check key permissions.",
+  "无法连接模型服务，请稍后重试。": "Cannot reach the model service. Try again later.",
+  "请检查登录状态和生图管理权限。": "Check your login and provider management permissions.",
   "选择模型": "Select a model",
   "搜索模型": "Search models",
   "手动填写": "Enter manually",

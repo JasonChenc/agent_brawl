@@ -1,3 +1,4 @@
+import { imageBase } from "./providerAddress";
 import { Users, History, Megaphone, SlidersHorizontal, Images, CalendarDays, ListChecks, ChartColumn, Receipt, FlaskConical, ChevronRight } from "lucide-react";
 import React, { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
@@ -1687,22 +1688,35 @@ function Providers({ data, refresh, page }) {
   const [loading,loadingModels]=useState(false);
   const [manual,manualMode]=useState(false);
   const [model,setModel]=useState(current?.model || "gpt-image-2.6-sunburst");
-  const [lookupError,setLookupError]=useState(false);
+  const [lookupError,setLookupError]=useState("");
   const [search,searchModels]=useState("");
   function clearModels(){
-    list([]);searchModels("");setLookupError(false);manualMode(false);setModel("");
+    list([]);searchModels("");setLookupError("");manualMode(false);setModel("");
   }
   async function discover(form:HTMLFormElement){
     const fields=new FormData(form);
-    loadingModels(true);setLookupError(false);
+    loadingModels(true);setLookupError("");
     try {
       const res=await adminWrite("/api/admin/providers",{method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({action:"models",base,key:fields.get("key"),...proof.read()})});
-      if(!res.ok) throw Error();
-      const {models}=await res.json();
+        body:JSON.stringify({action:"models",base,key:fields.get("key")})});
+      const {models,error}=await res.json();
+      if (!res.ok) {
+        const hints: Record<string,string> = {
+          base: t("地址未获批准，请检查 IMAGE_APPROVED_BASES。"),
+          key: t("请检查 API Key 和模型访问权限。"),
+          endpoint: t("找不到模型接口，请检查地址前缀。"),
+          limit: t("请求过于频繁，请稍后重试。"),
+          format: t("模型列表格式不受支持，可手动填写。"),
+          empty: t("未找到可选模型，请检查密钥权限。"),
+          network: t("无法连接模型服务，请稍后重试。"),
+          session: t("请检查登录状态和生图管理权限。"),
+        };
+        setLookupError(res.status === 403 ? hints.session : hints[error] || hints.network);
+        return;
+      }
       list(models);searchModels("");manualMode(false);
       setModel(models.includes(model)?model:"");
-    }catch{setLookupError(true)}finally{loadingModels(false)}
+    }catch{setLookupError(t("无法连接模型服务，请稍后重试。"))}finally{loadingModels(false)}
   }
   async function publish(fields?: FormData, action?: string, source?: number) {
     if (
@@ -1761,9 +1775,10 @@ function Providers({ data, refresh, page }) {
           </label>
           <details>
             <summary>{t("请求地址预览")}</summary>
+            <small>GET {imageBase(base).replace(/\/images$/, "/models")}</small>
             {["generations/async", "edits/async", "tasks/{id}"].map((path) => (
               <small key={path}>
-                {base}/{path}
+                {imageBase(base)}/{path}
               </small>
             ))}
           </details>
@@ -1771,7 +1786,7 @@ function Providers({ data, refresh, page }) {
             <input type="password" autoComplete="new-password" name="key" required minLength={8} maxLength={1024} disabled={loading} onChange={clearModels}/>
           </label>
           <button type="button" disabled={loading} onClick={e=>discover(e.currentTarget.form!)}>{loading?"…":t("获取模型")}</button>
-          {lookupError && <p role="alert">{t("无法加载模型，请检查地址、密钥和管理员验证，或手动填写。")}</p>}
+          {lookupError && <p role="alert">{lookupError}</p>}
           {models.length>0 && <>
             <small>{t("服务商模型列表，部分模型可能不支持生图。")}</small>
             <label><input type="checkbox" checked={manual} onChange={e=>{manualMode(e.target.checked);setModel("")}}/>{t("手动填写")}</label>
