@@ -403,7 +403,7 @@ export function notices(
       return res.code(403).send({});
     if (
       environment === "production" &&
-      !["batchPreview", "deliveryPreview"].includes((req.body as any)?.action)
+      !["batchPreview", "deliveryPreview", "save", "self"].includes((req.body as any)?.action)
     ) {
       const password = (req.body as any)?.password;
       if (!(await verifyAdmin(db, actor, environment, req.id, password)))

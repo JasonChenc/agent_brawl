@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { imageBase } from "./providerAddress";
 import { Users, History, Megaphone, SlidersHorizontal, Images, CalendarDays, ListChecks, ChartColumn, Receipt, FlaskConical, ChevronRight } from "lucide-react";
 import React, { useState, useEffect } from "react";
@@ -894,6 +895,8 @@ function Roles({ data, refresh }) {
                   )
                     return;
                   try {
+                    const auth = await proof.read();
+                    if (!auth) return;
                     const result = await adminWrite("/api/admin/grants", {
                       method: "POST",
                       headers: { "Content-Type": "application/json" },
@@ -901,7 +904,7 @@ function Roles({ data, refresh }) {
                         id: data.account.id,
                         role,
                         grant: !current,
-                        ...proof.read(),
+                        ...auth,
                         reason: fields.get("reason"),
                         expires: fields.get("expires")
                           ? new Date(
@@ -1208,6 +1211,8 @@ function Compensation({ data, refresh }) {
             return;
           wait(true);
           try {
+            const auth = await proof.read();
+            if (!auth) return;
             const r = await adminWrite("/api/admin/compensation", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
@@ -1215,7 +1220,7 @@ function Compensation({ data, refresh }) {
                 accountId,
                 ticket,
                 reason,
-                ...proof.read(),
+                ...auth,
               }),
             });
             if (!r.ok) throw Error();
@@ -1255,26 +1260,42 @@ function Compensation({ data, refresh }) {
   );
 }
 function useAdminProof(data) {
-  const ref = React.useRef<HTMLInputElement>(null);
-  const required = data.environment === "production";
-  function read() {
-    if (!required) return {};
-    const input = ref.current;
-    if (!input?.value) {
-      input?.focus();
-      throw Error();
-    }
-    const password = input.value;
-    input.value = "";
-    return { password };
+  const dialog = React.useRef<HTMLDialogElement>(null);
+  const input = React.useRef<HTMLInputElement>(null);
+  function cancel() {
+    if (input.current) input.current.value = "";
+    dialog.current?.close();
+  }
+  async function read(): Promise<{ password?: string } | null> {
+    if (data.environment !== "production") return {};
+    const modal = dialog.current;
+    const field = input.current;
+    if (!modal || !field || modal.open) return null;
+    modal.returnValue = "";
+    modal.showModal();
+    field.focus();
+    await new Promise<void>(resolve =>
+      modal.addEventListener("close", () => resolve(), { once: true }),
+    );
+    const password = field.value;
+    field.value = "";
+    return modal.returnValue === "submit" && password ? { password } : null;
   }
   return {
     read,
-    field: required && (
-      <label>
-        {t("重新输入管理员密码")}
-        <input type="password" ref={ref} autoComplete="current-password" />
-      </label>
+    field: data.environment === "production" && createPortal(
+      <dialog ref={dialog} onCancel={cancel} className="adminProof" aria-label={t("重新输入管理员密码")}>
+        <form method="dialog" onSubmit={event => event.stopPropagation()}>
+          <label>
+            {t("重新输入管理员密码")}
+            <input required type="password" ref={input} autoComplete="current-password" />
+          </label>
+          <div>
+            <button type="button" onClick={cancel}>{t("取消")}</button>
+            <button type="submit" value="submit">{t("验证并提交")}</button>
+          </div>
+        </form>
+      </dialog>, document.body,
     ),
   };
 }
@@ -1287,10 +1308,12 @@ function Campaigns({ data, refresh }) {
   async function send(body) {
     if (!confirm(t("确认操作？"))) return;
     try {
+      const auth = body.action === "save" ? {} : await proof.read();
+      if (!auth) return;
       const res = await adminWrite("/api/admin/campaigns", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...body, ...proof.read() }),
+        body: JSON.stringify({ ...body, ...auth }),
       });
       if (!res.ok) {
         setConflict((await res.json()).error === "schedule");
@@ -1734,11 +1757,13 @@ function Providers({ data, refresh, page }) {
     )
       return;
     try {
+      const auth = await proof.read();
+      if (!auth) return;
       const res = await adminWrite("/api/admin/providers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          ...proof.read(),
+          ...auth,
           expected: data.latest,
           ...(action ? { action, source } : { enabled: !!fields }),
           ...(fields ? Object.fromEntries(fields) : {}),
@@ -1948,6 +1973,7 @@ function BatchRules({ features }) {
   );
 }
 function Flags({ data, subject, refresh, choose }) {
+  const proof = useAdminProof(data);
   const locked = subject.startsWith("@lock:");
   const label = (s) =>
     s === "*"
@@ -1962,6 +1988,7 @@ function Flags({ data, subject, refresh, choose }) {
   if (!data.enabled) return <p>{t("该功能暂不可用")}</p>;
   return (
     <>
+      {proof.field}
       <h2>{label(subject)}</h2>
       {subject === "*" && data.environment === "test" && (
         <BatchRules features={data.features} />
@@ -2030,16 +2057,15 @@ function Flags({ data, subject, refresh, choose }) {
                   )
                     return;
                   try {
-                    e.currentTarget.querySelector<HTMLInputElement>(
-                      'input[type="password"]',
-                    )?.value && e.currentTarget.reset();
+                    const auth = await proof.read();
+                    if (!auth) return;
                     const r = await adminWrite("/api/admin/flags", {
                       method: "POST",
                       headers: { "Content-Type": "application/json" },
                       body: JSON.stringify({
                         feature,
                         subject,
-                        password: values.get("password"),
+                        ...auth,
                         version: row?.version || 0,
                         decision: values.get("decision"),
                         reason: values.get("reason"),
@@ -2086,16 +2112,6 @@ function Flags({ data, subject, refresh, choose }) {
                       aria-label={t("结束时间")}
                       type="datetime-local"
                     />
-                    {data.environment === "production" && (
-                      <input
-                        required
-                        type="password"
-                        name="password"
-                        autoComplete="current-password"
-                        placeholder={t("重新输入管理员密码")}
-                        aria-label={t("重新输入管理员密码")}
-                      />
-                    )}
                     <button>{t("保存")}</button>
                   </>
                 )}
@@ -2126,7 +2142,7 @@ function Publisher({ data, refresh }) {
   const [busy, wait] = useState(false);
   const [error, fail] = useState(false);
   const writable = data.enabled && data.writable;
-  const proofInput = React.useRef<HTMLInputElement>(null);
+  const proof = useAdminProof(data);
   async function submit(body) {
     if (
       busy ||
@@ -2197,14 +2213,10 @@ function Publisher({ data, refresh }) {
           return;
         body.snapshot = snapshot;
       }
-      if (data.environment === "production") {
-        if (!proofInput.current?.value) {
-          proofInput.current?.focus();
-          fail(true);
-          return;
-        }
-        body = { ...body, password: proofInput.current.value };
-        proofInput.current.value = "";
+      if (!["save", "self"].includes(body.action)) {
+        const auth = await proof.read();
+        if (!auth) return;
+        body = { ...body, ...auth };
       }
       const res = await adminWrite("/api/admin/notices", {
         method: "POST",
@@ -2229,16 +2241,7 @@ function Publisher({ data, refresh }) {
   }
   return (
     <>
-      {writable && data.environment === "production" && (
-        <label>
-          {t("重新输入管理员密码")}
-          <input
-            ref={proofInput}
-            type="password"
-            autoComplete="current-password"
-          />
-        </label>
-      )}
+      {writable && proof.field}
       {writable ? (
         <form
           className="compose"

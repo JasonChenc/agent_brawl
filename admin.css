@@ -241,3 +241,18 @@ body:has(.consoleShell) {background:#0e1220;font-family:Inter,"Segoe UI","Micros
  .matchList a>small {grid-row:1;grid-column:4}
  .matchList a>span:last-child {display:none}
 }
+
+.adminProof, .adminProof * { box-sizing: border-box; }
+.adminProof {
+  width: min(24rem, 92vw);
+  color: #f3f5ff;
+  background: #191d33;
+  border: 1px solid #515b82;
+  border-radius: 12px;
+  padding: 20px;
+}
+.adminProof::backdrop { background: #060817bd; }
+.adminProof form, .adminProof label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; margin: 0; }
+.adminProof input { width: 100%; min-width: 0; }
+.adminProof form div { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px; }
+.adminProof button[type=submit] { color: #161522; background: #ffdc89; }

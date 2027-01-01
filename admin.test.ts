@@ -401,6 +401,17 @@ try {
     delete process.env.ADMIN_NOTICE_WRITES;
     assert.equal(await message(proof), 403);
     process.env.ADMIN_NOTICE_WRITES = "1";
+    const notice = {
+      id: messageId, version: 0, recipients: [], starts: Date.now(), ends: Date.now()+60000,
+      title: {"zh-CN":"测试","zh-TW":"測試",en:"Test"},
+      content: {"zh-CN":"测试","zh-TW":"測試",en:"Test"},
+    };
+    assert.equal(await submitProd("notices",{...notice,action:"save"}),200);
+    assert.equal(await db.announcement.count({where:{id:messageId}}),0);
+    assert.equal(await submitProd("notices",{...notice,action:"self",recipient:ids[1]}),200);
+    assert.equal((await db.announcement.findUniqueOrThrow({where:{id:messageId}})).recipient,ids[0]);
+    await db.announcement.delete({where:{id:messageId}});
+    await db.noticeDraft.delete({where:{id:messageId}});
     assert.equal(await message(proof), 200);
     assert.ok(
       !JSON.stringify(
@@ -419,6 +430,7 @@ try {
     assert.equal(await submitProd("campaigns", draft), 403);
     process.env.ADMIN_CAMPAIGN_WRITES = "1";
     assert.equal(await submitProd("campaigns", draft), 200);
+    assert.equal(await submitProd("campaigns", {...draft,version:1,password:undefined}),200);
     assert.equal(
       await submitProd("providers", {
         ...cfg,
@@ -485,6 +497,7 @@ try {
     if (previous === undefined) delete process.env.ADMIN_FLAG_WRITES;
     else process.env.ADMIN_FLAG_WRITES = previous;
     await db.announcement.deleteMany({ where: { id: messageId } });
+    await db.noticeDraft.deleteMany({where:{id:messageId}});
     if (beforeNotices === undefined) delete process.env.ADMIN_NOTICE_WRITES;
     else process.env.ADMIN_NOTICE_WRITES = beforeNotices;
     controls.forEach((k, i) => {
@@ -1294,6 +1307,10 @@ try {
   );
   for (const locale of ["zh-CN", "zh-TW", "en-US"]) {
     const page = await browser.newPage({ locale });
+    await page.route("**/api/admin/providers?*", async route => {
+      const response = await route.fetch();
+      await route.fulfill({json:{...await response.json(),environment:"production"}});
+    });
     page.setDefaultTimeout(4000);
     await page
       .context()
@@ -1340,6 +1357,17 @@ try {
           await page.locator("select[name=model]").selectOption("image-blue");
           await page.locator("input[name=key]").fill("changed-value");
           assert.equal(await page.locator("select[name=model]").count(),0);
+          const modal = page.locator("dialog.adminProof");
+          assert.equal(await modal.isVisible(),false);
+          page.once("dialog", d=>d.accept());
+          await page.locator("form.compose button[type=button]").last().click();
+          await modal.waitFor();
+          assert.ok(await modal.evaluate(el=>el.scrollWidth<=el.clientWidth));
+          await modal.locator("input").fill("fixture");
+          await page.keyboard.press("Escape");
+          await modal.waitFor({state:"hidden"});
+          assert.equal(await modal.locator("input").inputValue(),"");
+          assert.equal(await page.locator("input[name=key]").inputValue(),"changed-value");
           await page.unroute("**/api/admin/providers");
         }
         if (i === 5) {

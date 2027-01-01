@@ -203,11 +203,11 @@ PostgreSQL 环境启用 NOTICES_ENABLED=1 后，生图结算、任务释放和�
 
 ## 正式环境公告复核
 
-API 的 ADMIN_NOTICE_WRITES 默认关闭，独立于 ADMIN_FLAG_WRITES。启用前确认 HTTPS、日志脱敏和 ADMIN_ENABLED、NOTICES_ENABLED。root 或 publisher 每次保存、试投、发布、修订、撤回或停止投放前输入当前管理员密码。收件范围和批次预览只读。复核失败次数与功能开关共享。关闭写入不会自动撤回已发布的公告。
+API 的 ADMIN_NOTICE_WRITES 默认关闭，独立于 ADMIN_FLAG_WRITES。启用前确认 HTTPS、日志脱敏和 ADMIN_ENABLED、NOTICES_ENABLED。root、publisher 和 editor 保存草稿、试发给自己时沿用当前会话。正式投放、修订、撤回和停止投放仅限 root 或 publisher，提交时弹窗复核密码。收件范围和批次预览只读。复核失败次数与功能开关共享。关闭写入不会自动撤回已发布的公告。
 
 ## 正式环境活动和生图服务
 
-仅在 HTTPS 和日志脱敏配置完成后开放。独立部署默认关闭两个写入开关。管理员每次操作前重新输入本地密码。仅第三方登录的账号无法复核。
+仅在 HTTPS 和日志脱敏配置完成后开放。独立部署默认关闭两个写入开关。保存活动草稿沿用当前会话。发布、审批、回滚等敏感操作提交时弹窗复核本地密码。仅第三方登录的账号无法复核。
 
 - CAMPAIGNS_ENABLED 控制玩家活动入口和接口。开启 ADMIN_ENABLED、CAMPAIGNS_ENABLED 和 ADMIN_CAMPAIGN_WRITES 后，root 可编辑、发布、暂停和回滚。CAMPAIGN_DUAL_REVIEW 控制双人审核。关闭写入不影响现有活动。
 - 开启 ADMIN_ENABLED、PROVIDERS_ENABLED 和 ADMIN_PROVIDER_WRITES 后，root 与 service 可管理生图配置。回滚仅使用当前环境的版本。关闭写入不影响当前生图配置。保持 API 与 Worker 的加密密钥和地址许可配置一致。

@@ -126,7 +126,7 @@ export function campaigns(
       }))
     )
       return res.code(403).send({});
-    if (environment === "production") {
+    if (environment === "production" && ((req.body as any)?.action !== "save" || (req.body as any)?.password)) {
       if (
         !(await verifyAdmin(
           db,

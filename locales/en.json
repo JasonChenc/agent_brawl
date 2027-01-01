@@ -1,4 +1,5 @@
 {
+  "验证并提交": "Verify and submit",
   "地址未获批准，请检查 IMAGE_APPROVED_BASES。": "URL not approved. Check IMAGE_APPROVED_BASES.",
   "请检查 API Key 和模型访问权限。": "Check your API key and model access.",
   "找不到模型接口，请检查地址前缀。": "Model endpoint not found. Check the URL prefix.",
