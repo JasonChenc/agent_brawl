@@ -10,6 +10,9 @@ export function atlasKeys(id:string){
   const key="atlas:"+id;
   return [key,...Array.from({length:9},(_,n)=>key+":"+n)];
 }
+import {providerConfig} from "./providerConfig";
+import {recordQuota} from "./quotaLedger";
+import {scanHealth} from "./atlasHealth";
 export function atlasService({
   app,
   run,
@@ -19,8 +22,9 @@ export function atlasService({
   write,
   test,
   demo,
+  external=false,
+  workerOnly=false,
 }: any) {
-  const enabled = !!process.env.TOKEN_LINK_API_KEY && !demo;
   const raw = originals(
     test ? ".local/test-originals" : ".local/atlas-originals",
   );
@@ -67,14 +71,15 @@ export function atlasService({
       (a) => a.owner === user && a.draft?.id === id,
     )?.draft;
   }
-  const pending = (a: any) => a?.job && Date.now() - a.start < 1260000;
-  function status(s: any, user: string, id: string) {
+  const pending = (a: any) => a?.job && (!!a.checkpoint || Date.now() - a.start < 1260000);
+  function status(s: any, user: string, id: string,enabled:boolean) {
     const a = s.imageAccounts?.[user];
     return {
       enabled,
       expires: raw.expires(user, draft(s, user, id)?.config.atlas),
-      remaining: 10 - (a?.used || 0),
+      remaining: 10 + (a?.bonus || 0) - (a?.used || 0),
       busy: !!pending(a),
+      queued: !!a?.checkpoint?.queued,
       otherDraft: !!pending(a) && !!a.draftId && a.draftId!==id,
       failed: a?.failed === id,
       reviewable: !!draft(s,user,id)?.artReceipt,
@@ -83,16 +88,20 @@ export function atlasService({
     };
   }
   let running = 0;
-  async function handle(user: string, id: string, b: any, submit: boolean) {
+  async function handle(user: string, id: string, b: any, submit: boolean,resume?:any) {
     check(user);
+    const provider=await providerConfig(db,demo,resume?.providerVersion),enabled=!!provider;
     if (!submit)
       return run(false, (s) => {
         check(draft(s, user, id), "草稿不可用", 404);
-        return status(s, user, id);
+        return status(s, user, id,enabled);
       });
     check(enabled, "暂未启用角色生图", 503);
-    check(running < 3, "画室繁忙，请稍后再试", 429);
+    const localFull=running>=3;
+    if(resume)check(!localFull,"画室繁忙，请稍后再试",429);
     const { description, weapon, weaponTitle, target, ref } = b;
+    if(external&&db&&!ref&&!resume)
+      check((await scanHealth(db,process.env.NODE_ENV==="production"?"production":"test")).healthy,"画室繁忙，请稍后再试",429);
     check(
       Object.keys(b).every((k) =>
         ["description", "weapon", "weaponTitle", "deliveries", "target", "ref"].includes(k),
@@ -111,7 +120,9 @@ export function atlasService({
     );
     running++;
     try {
-      const job = randomUUID();
+      const job = resume?.job??randomUUID();
+      const worker=randomUUID()
+      let queued=false;
       const config = await run(true, (s) => {
         const d = draft(s, user, id);
         check(
@@ -121,24 +132,48 @@ export function atlasService({
         );
         if(d.redraw)check(target==="all" && (!weapon || weapon===d.config.weaponName),"重新绘制仅支持整套素材，武器类型已锁定",400);
         const a = ((s.imageAccounts ??= {})[user] ??= { used: 0 });
+        const limit=s.imageCapacity?.limit??3;
+        const accounts=Object.values<any>(s.imageAccounts).filter(pending);
+        const waiting=accounts.filter(x=>x.checkpoint?.queued).sort((x,y)=>x.start-y.start||x.job.localeCompare(y.job));
+        const full=localFull||accounts.length-waiting.length>=limit;
+        if(resume){
+          check(a.job===job&&a.checkpoint?.worker===resume.checkpoint.worker&&(a.checkpoint?.main||a.checkpoint?.queued)&&(!a.checkpoint.editing||a.checkpoint.variant),"任务已变化",409)
+          if(a.checkpoint.queued){
+            const first=waiting.find(x=>!resume.deferred?.has(x.job));
+            check(!full&&first?.job===job,"画室繁忙，请稍后再试",429);
+            delete a.checkpoint.queued;
+          }
+          a.checkpoint.worker=worker
+          a.checkpoint.lease=Date.now()+1260000
+          return a.checkpoint.config
+        }
         check(!pending(a), "已有生成任务", 409);
-        check(a.used < 10, "本账号的 10 次机会已用完", 429);
+        // All workers reserve against the same locked state before submitting upstream.
+        const dispatch=external&&!ref;
+        queued=dispatch||full||waiting.length>0;
+        const available=Math.max(0,limit-(accounts.length-waiting.length));
+        check(!queued||(!ref&&(db||test)&&limit>0&&waiting.length<(s.imageCapacity?.queue??0)+(dispatch?available:0)), "画室繁忙，请稍后再试", 429);
+        check(a.used < 10 + (a.bonus || 0), "本账号的 10 次机会已用完", 429);
         a.attempts = (a.attempts || []).filter(
           (t: number) => Date.now() - t < 3600000,
         );
         check(a.attempts.length < 15, "生成请求过多，请稍后再试", 429);
         a.attempts.push(Date.now());
-        Object.assign(a, { job, draftId:id, start: Date.now(), failed: null, task: null });
+        recordQuota(s,user,job,"reserve",provider.version)
+        Object.assign(a, { job, providerVersion:provider.version,draftId:id, start: Date.now(), failed: null, task: null });
         delete d.artGrant;
         delete d.artFailure;
         // Equipped moves and old clients' preview selections cannot redefine the original art.
         const skills=d.config.skills.map((skill,i)=>({
           ...skill,delivery:skill.delivery
         }));
-        return {...d.config,skills,redraw:!!d.redraw,basicMode:d.config.basicMode||"cast"};
+        const config={...d.config,skills,redraw:!!d.redraw,basicMode:d.config.basicMode||"cast"};
+        if(db||test)a.checkpoint={worker,config,lease:Date.now()+1260000,queued,params:{target,weapon,weaponTitle,description}}
+        return config;
       });
+      if(queued){running--;return {busy:true,queued:true,enabled}}
       async function work() {
-        let failure="provider", success = false,
+        let failure="provider", success = false,uncertain=false,
           original: Buffer;
         try {
           const old = target === "all" ? undefined : await load(config.atlas);
@@ -158,26 +193,37 @@ export function atlasService({
             async (task) => {
               await run(true, (s) => {
                 const a = s.imageAccounts[user];
-                if (a.job === job) a.task = task;
+                if(a.job!==job||a.checkpoint&&a.checkpoint.worker!==worker)throw Error("expired")
+                if(a.checkpoint)a.checkpoint.main=task
+                a.task = task;
                 return {};
               });
             },
+            provider,
+            resume?.checkpoint.main,
           );
           const packed=await packAtlas(raw,target,old);
           const art={...config,evolutionArt:true,atlasForms:config.skills.map(s=>s.delivery)};
+          if(target!=="body"&&!resume?.checkpoint.variant)await run(true,s=>{
+            const a=s.imageAccounts[user]
+            if(a.job!==job||a.checkpoint&&(a.checkpoint.worker!==worker||a.checkpoint.editing))throw Error("expired")
+            if(a.checkpoint)a.checkpoint.editing=true
+            return {}
+          })
           const variants=target==="body"
             ? config.variantArt?await Promise.all(Array.from({length:9},(_,i)=>load(config.atlas,i))):[]
             : await packVariants(await requestAtlas(variantPrompt(art),
                 [await variantReference(packed,["shot","cast"].includes(config.basicMode))],
                 async task=>{await run(true,s=>{
                   const a=s.imageAccounts[user];
-                  if(a.job!==job)throw Error("expired");
+                  if(a.job!==job||a.checkpoint&&a.checkpoint.worker!==worker)throw Error("expired");
+                  if(a.checkpoint)a.checkpoint.variant=task
                   a.task=task;return {};
-                })}));
+                })},provider,resume?.checkpoint.variant));
           if(variants.some(v=>!v.length))throw Error("tile");
           const keys=atlasKeys(job);
           const data=[packed,...variants].map((image,i)=>({id:keys[i],image,data:{}}));
-          if(db)await db.recordKV.createMany({data});
+          if(db)await db.recordKV.createMany({data,skipDuplicates:true});
           else for(const {id,image} of data){
             if(test)cache.set(id,{image});
             else write(id,{image:image.toString("base64")});
@@ -185,14 +231,21 @@ export function atlasService({
           original = raw;
           success = true;
         } catch (e) {
+          uncertain=!!db&&(["AbortError","TimeoutError","TypeError"].includes(e.name)||/^provider (5|408)/.test(e.message))
           if(["tile","format"].includes((e as Error).message))failure="grid";
           console.warn("atlas generation failed", job, (e as Error).name);
         }
         const saved = await run(true, (s) => {
           const a = s.imageAccounts[user],
             d = draft(s, user, id);
+          if (a.job !== job||a.checkpoint&&a.checkpoint.worker!==worker) return {};
+          if(uncertain&&a.checkpoint){
+            a.checkpoint.lease=Date.now()+60000
+            return {}
+          }
           if(success)(s.unpublished??=[]).push(job)
-          if (a.job !== job) return {};
+          delete a.checkpoint
+          recordQuota(s,user,job,success&&d?"settle":"release",a.providerVersion)
           a.job = null;
           if (success && d) {
             a.used++;
@@ -242,7 +295,39 @@ export function atlasService({
       throw e;
     }
   }
+  async function recover(){
+    const {accounts,limit}=await run(false,s=>({accounts:structuredClone(s.imageAccounts??{}),limit:s.imageCapacity?.limit??3}))
+    const ordered=Object.entries<any>(accounts).sort(([,a],[,b])=>a.start-b.start||String(a.job).localeCompare(String(b.job)))
+    // Poll accepted upstream jobs before allocating any new work.
+    for(const [user,a] of ordered){
+      const cp=a.checkpoint
+      if(!a.job||cp?.queued||!cp?.main||cp.lease>Date.now()||cp.editing&&!cp.variant||running>=3)continue
+      try{await handle(user,a.draftId,cp.params,true,a)}catch{console.warn("atlas recovery deferred",a.job)}
+    }
+    let slots=limit-ordered.filter(([,a])=>pending(a)&&!a.checkpoint?.queued).length;
+    const deferred=new Set<string>();
+    for(const [user,a] of ordered){
+      if(slots<=0||running>=3)break;
+      if(!a.job||!a.checkpoint?.queued)continue;
+      if(!await providerConfig(db,demo))break;
+      try{
+        await handle(user,a.draftId,a.checkpoint.params,true,{...a,deferred});
+        slots--;
+      }catch{
+        // Keep the original reservation and retry on the next scan.
+        deferred.add(a.job);
+        console.warn("queued atlas deferred",a.job);
+      }
+    }
+  }
+  if(db&&!test&&!external&&!workerOnly){
+    const timer=setInterval(()=>{if(running<3)void recover().catch(()=>console.warn("atlas recovery unavailable"))},60000)
+    timer.unref()
+    app.addHook("onClose",async()=>{clearInterval(timer)})
+  }
   return {
+    recover,
+    busy:()=>running>0,
     authorize:access({app,run,draft,pending,raw,check}),
     handle,
     pending,

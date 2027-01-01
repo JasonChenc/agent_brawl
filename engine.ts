@@ -748,12 +748,19 @@ export function combatStats(f:any) {
  return stats;
 }
 
+export type CollisionProbe = {
+  t: number;
+  side: number;
+  contains: (point: {x: number; y: number}) => boolean;
+};
+
 export function simulate(
   input: any[],
   seed: number,
   record = true,
   signal?: string,
   map = 0,
+  observe?: (probe: CollisionProbe) => void,
 ) {
   let n = seed >>> 0;
   const rng = () =>
@@ -835,6 +842,10 @@ export function simulate(
       const e = { t, type, i, ...data };
       for (const k of ["x", "y", "fromX", "fromY"])
         if (e[k] != null) e[k] = Math.round(e[k]) || 0;
+      if (observe && type === "shape") {
+        const zones = structuredClone(data.zones);
+        observe({ t, side: i, contains: p => zones.some(z => inside(z, p)) });
+      }
       events.push(e);
     }
   }
@@ -1348,6 +1359,16 @@ export function simulate(
           landed =
             landed &&
             inAttackReach(o.x-source.x,o.y-source.y,s.reach);
+      }
+      if (observe && !s.segments && (s.kind !== "mine" || t >= s.end - 60)) {
+        const { x, y } = source;
+        const shot = { ...s, actor: s.actor && { x: s.actor.x, y: s.actor.y } };
+        const basic = s.j === 3 && source.contactBasic;
+        observe({ t, side: s.i, contains: p =>
+          shot.kind === "link" || shot.kind === "counter"
+            ? Math.hypot(p.x - x, p.y - y) <= shot.reach
+            : covers(shot, p) && (!basic || inAttackReach(p.x-x,p.y-y,shot.reach))
+        });
       }
       if (!s.segments || t >= s.end) shots.splice(k, 1);
       if (["counter", "mine", "link", "swap"].includes(s.kind))

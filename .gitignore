@@ -1,5 +1,6 @@
 node_modules
 dist
+/release/
 .local
 .env
 .env.*
@@ -8,6 +9,7 @@ dist
 *.key
 *.p12
 *.sql
+!prisma/notice-batches.sql
 *.dump
 .npmrc
 *.log

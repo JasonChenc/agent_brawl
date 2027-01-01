@@ -41,3 +41,16 @@ for (let seed = 1; seed <= 16; seed++) {
 }
 assert.ok(total > 0);
 console.log("engine telemetry passed");
+
+for (const [i, fighter] of presets.entries()) {
+  const pair = [fighter, presets[(i+1)%presets.length]];
+  const probes: import("./engine").CollisionProbe[] = [];
+  const expected = simulate(pair, 173+i);
+  const observed = simulate(pair, 173+i, true, undefined, 0, probe => probes.push(probe));
+  assert.deepEqual(observed, expected);
+  assert.ok(probes.length);
+  for (const probe of probes) {
+    const [x,y] = observed.frames[probe.t][1-probe.side];
+    assert.equal(typeof probe.contains({x,y}), "boolean");
+  }
+}

@@ -19,7 +19,7 @@ import { parts, artSchema, artLimits } from "./engine";
 import Fastify from "fastify";
 import serve from "@fastify/static";
 import { PrismaClient } from "@prisma/client";
-import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createHash, randomUUID, randomInt } from "node:crypto";
 import {
   existsSync,
@@ -66,7 +66,19 @@ const db = test
 
 if (demo && db) throw Error("Use the full stack for persistent accounts");
 if (prod && !demo && !db) throw Error("Production requires database");
-const app = Fastify({ bodyLimit: 262144 });
+const app = Fastify({ bodyLimit: 262144, requestIdHeader:false, genReqId:()=>randomUUID() });
+import { derivePassword as derive } from "./adminProof";
+import { blocked, manageRules } from "./accessRules";
+const environment = prod ? "production" : "test";
+import {campaigns,creditMatch} from "./campaigns";
+import {themeFor} from "./campaignThemes";
+const eventDB = env.CAMPAIGNS_ENABLED==="1" ? db : null;
+if(eventDB)campaigns(app,eventDB,environment,sessionHash);
+const flagDB = env.FLAGS_ENABLED === "1" ? db : null;
+if (flagDB && env.ADMIN_ENABLED === "1") manageRules(app, flagDB, environment, sessionHash);
+async function activeRules() {
+  return flagDB ? flagDB.accessRule.findMany({where:{environment,decision:{not:"inherit"}}}) : [];
+}
 app.addHook("onClose", async () => {
   await db?.$disconnect();
 });
@@ -97,6 +109,7 @@ function unusedDrafts(s:any){
  return unused
 }
 const replays = new Map();
+import {flushQuota} from "./quotaLedger"
 async function run(mut: boolean, fn: (s: any) => any) {
   if (db)
     return db.$transaction(async (tx) => {
@@ -111,9 +124,18 @@ async function run(mut: boolean, fn: (s: any) => any) {
       const s = state?.data ?? structuredClone(initial),
         out = fn(s);
       if (mut) {
+        if(!s||typeof s!=="object"||Array.isArray(s))throw Error("Invalid saved state")
+        await flushQuota(tx,s,environment)
         const unused=unusedDrafts(s)
         if(unused.length)await table.deleteMany({where:{id:{in:unused.flatMap(id=>atlasKeys(id))}}})
         if (out.frames) await table.create({ data: { id: out.id, data: out } });
+        if(eventDB&&out.frames&&out.campaignId)await creditMatch(tx,s,out,environment);
+        if(env.ADMIN_ENABLED==="1" && out.frames && out.ids?.[0] && Array.isArray(s.fighters)){
+          const accountId=s.fighters.find(f=>f.id===out.ids[0])?.owner;
+          if(accountId)await tx.battleDay.createMany({
+            data:[{environment,accountId,day:new Date(out.at)}],skipDuplicates:true
+          });
+        }
         await table.update({ where: { id: "state" }, data: { data: s } });
       }
       return out;
@@ -145,7 +167,8 @@ app.setErrorHandler((e: any, req, res) => {
     .status(e.statusCode || 500)
     .send({ error: translate(e.statusCode ? e.message : "服务器错误", languageOf(req.headers["accept-language"])) });
 });
-app.addHook("onRequest", async (req) => {
+app.addHook("onRequest", async (req, reply) => {
+  if(req.url.startsWith("/api/admin/")) reply.header("X-Request-Id",req.id);
   if (
     req.method === "POST" &&
     (req.headers.cookie || req.url.startsWith("/api/v1/auth/"))
@@ -164,7 +187,10 @@ app.addHook("onRequest", async (req) => {
   }
 });
 import {atlasService,atlasKeys} from "./atlasService";
-const studio=atlasService({app,run,check,db,read,write,test,demo})
+const workerOnly=env.ATLAS_PROCESS==="worker";
+const external=env.ATLAS_PROCESS==="web";
+if((workerOnly||external)&&!db)throw Error("Separate atlas processes require PostgreSQL");
+const studio=atlasService({app,run,check,db,read,write,test,demo,external,workerOnly})
 const routes: any = {};
 const field = { type: "string" };
 function route(method: "GET" | "POST", path: string, handler: any, body?: any) {
@@ -205,7 +231,7 @@ function route(method: "GET" | "POST", path: string, handler: any, body?: any) {
         )
           user = token;
         check(user, "登录已失效", 401);
-      } else if (!token && db && !test) {
+      } else if (!token && db && (!test || eventDB)) {
         const hash = sessionHash(req.headers.cookie);
         if (hash)
           user =
@@ -222,6 +248,11 @@ function route(method: "GET" | "POST", path: string, handler: any, body?: any) {
         user,
         token,
       };
+      const rules = method==="POST" ? await activeRules() : [];
+      function enforce(feature:string, owner=user) {
+        check(!blocked(rules,"maintenance",owner) && !blocked(rules,feature,owner),"该功能暂不可用",403);
+      }
+      if (method==="POST" && path==="drafts/:id/atlas") enforce("generate");
       if(path==="originals/:id"){
         check(user)
         const file=studio.raw.open(user,args.id)
@@ -246,11 +277,20 @@ function route(method: "GET" | "POST", path: string, handler: any, body?: any) {
         check(m, "对局不存在", 404);
         return handler({ ...args, m });
       }
+      const campaignTheme=path==="matches"&&method==="POST"&&eventDB&&typeof (req.body as any)?.campaignId==="string"
+        ? (await eventDB.campaign.findFirst({where:{environment,id:(req.body as any).campaignId},select:{theme:true}}))?.theme:undefined;
       return run(method === "POST", (s) => {
         const agent = token.startsWith("ab_")
           ? s.agents.find((a: any) => a.hash === digest(token))
           : null;
         if (token.startsWith("ab_")) check(agent, "凭据已撤销", 401);
+        if (rules.length) {
+          const feature = path==="matches" ? "matches" :
+            ["codes","agents/bind"].includes(path) ? "bind" :
+            path.includes("optimization") ? "research" :
+            path==="fighters" ? "create" : "maintenance";
+          enforce(feature,agent?.owner||user);
+        }
         const owns = (f: any) =>
           !!f && (agent ? agent.id === f.agent : !!user && user === f.owner);
         // Reconstruct prior post-match scores from newest-first ranked history once.
@@ -330,7 +370,7 @@ function route(method: "GET" | "POST", path: string, handler: any, body?: any) {
         }));
         const fighter = (id: string) =>
           s.fighters.find((f: any) => f.id === id);
-        return handler({ ...args, s, owns, list, fighter, agent });
+        return handler({ ...args, s, owns, list, fighter, agent, enforce,campaignTheme });
       });
     },
   });
@@ -382,7 +422,9 @@ get("config", async ({ user }) => ({
   providers,
   site: providers.length ? env.SITE_URL : undefined,
   loggedIn: !!user,
-  imageStudio: !!env.TOKEN_LINK_API_KEY && !demo,
+  notices: !!db && env.NOTICES_ENABLED === "1",
+  campaigns: !!eventDB,
+  imageStudio: !!(await providerConfig(db,demo)),
   local: test || (!db && !prod),
   demo,
 }));
@@ -488,6 +530,7 @@ if (db && !test) {
   const identifier = (value: string) =>
     validEmail(value) ? { email: value } : { username: value };
   app.post("/api/v1/auth/signup-code", { bodyLimit: 2048 }, async (req, res) => {
+    check(!blocked(await activeRules(),"register"),"该功能暂不可用",403);
     res.header("Cache-Control", "no-store");
     check(mail, "邮件服务未配置", 503);
     const email = String((req.body as any)?.email || "").trim().toLowerCase();
@@ -592,6 +635,7 @@ if (db && !test) {
       async (req, res) => {
         res.header("Cache-Control", "no-store");
         const body = req.body as any;
+        if (action==="register") check(!blocked(await activeRules(),"register"),"该功能暂不可用",403);
         const username =
           typeof body?.username === "string"
             ? body.username.normalize("NFKC").trim().toLowerCase()
@@ -636,16 +680,6 @@ if (db && !test) {
           const salt = changing
             ? randomBytes(16).toString("hex")
             : (existing?.salt ?? randomBytes(16).toString("hex"));
-          const derive = (password: string, salt: string) =>
-            new Promise<Buffer>((resolve, reject) =>
-              scrypt(
-                password,
-                salt,
-                64,
-                { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 },
-                (err, result) => (err ? reject(err) : resolve(result)),
-              ),
-            );
           const key = await derive(password, salt);
           if (changing) {
             check(existing, "验证失败", 400);
@@ -702,7 +736,7 @@ if (db && !test) {
                 });
                 check(used.count, "验证码错误或已过期", 400);
                 const created = await tx.account.create({
-                  data: { username, email, salt, passwordHash: key.toString("hex") },
+                  data: { username, email, salt, passwordHash: key.toString("hex"), registeredAt: new Date() },
                 });
                 return created.id;
               });
@@ -1612,6 +1646,7 @@ for (const rollback of [false, true])
 post(
   "matches",
   {
+    campaignId: field,
     fighter: field,
     opponent: field,
     friendly: { type: "boolean" },
@@ -1632,7 +1667,7 @@ post(
       items: { type: "integer", minimum: -1, maximum: 5 },
     },
   },
-  ({ s, b, fighter, owns }) => {
+  ({ s, b, fighter, owns, enforce,campaignTheme }) => {
     check(
       b.manual === undefined || b.manual === false,
       "手动模式已取消，请刷新后选择战术",
@@ -1657,6 +1692,7 @@ post(
     const friendly = b.friendly === true;
     check(!friendly || (b.opponent && !signal), "请选择其他对手或登录", 400);
     const ranked = !!(a.owner && !b.opponent && pool.length && !signal);
+    enforce(ranked ? "ranked" : "challenge", a.owner);
     check(
       b.map === undefined || (Number.isInteger(b.map) && !!arenas[b.map]),
       "地图不存在",
@@ -1665,7 +1701,11 @@ post(
     check(b.season === undefined || (Number.isInteger(b.season) && b.season >= 0 && b.season <= 3), "无效季节", 400);
     const at = Date.now();
     const season = ranked || b.season === undefined ? seasonAt(at) : b.season;
-    const map = ranked ? randomInt(arenas.length) : (b.map ?? 0);
+    const campaignId=b.campaignId;
+    if(campaignId)check(eventDB && !ranked && !friendly && !signal && a.owner && b.opponent,"活动不可用",400);
+    const theme=themeFor(campaignTheme);
+    const map = campaignId?arenas.findIndex(x=>x.name===theme?.map):ranked ? randomInt(arenas.length) : (b.map ?? 0);
+    if(campaignId)check(theme&&map>=0,"活动不可用",409);
     check(b.weather === undefined && b.encounter === undefined, "天气与奇遇由系统随机决定", 400);
     const eligible = ranked ? candidates(pool, a, s.history) : pool;
     const other = b.opponent
@@ -1673,6 +1713,7 @@ post(
       : ranked
         ? eligible[randomInt(eligible.length)]
         : bot(museBots.filter(b=>b.id!==a.id)[randomInt(museBots.length-Number(isMuse(a.id)))].id);
+    if(campaignId)check(other?.owner&&other.owner!==a.owner,"活动不可用",400);
     check(
       other && a.id !== other.id && (a.owner || !other.owner || friendly),
       "请选择其他对手或登录",
@@ -1740,7 +1781,8 @@ post(
     }
     const summary = {
       season,
-      weather: weatherFor(map, season, seed),
+      ...(campaignId?{campaignId,campaignTheme}:{}),
+      weather: campaignId?theme!.weather:weatherFor(map, season, seed),
       encounter: encounterFor(seed),
       pets: pair.map(f => equippedPet(f)),
       outfits: pair.map((f) => f.outfit ?? -1),
@@ -1874,10 +1916,32 @@ app.get("/art.md", (_, res) =>
 app.get("/skill.md", (_, res) =>
   res.type("text/plain; charset=utf-8").send(readFileSync("skill.md")),
 );
-if (existsSync("dist")) await app.register(serve, { root: resolve("dist") });
-if (!test)
+import { adminApi } from "./adminApi";
+import {providerConfig,providerRoutes} from "./providerConfig";
+if(db && env.ADMIN_ENABLED==="1" && env.PROVIDERS_ENABLED==="1")
+  providerRoutes(app,db,environment,sessionHash);
+import { notices } from "./notices";
+if (db && env.NOTICES_ENABLED === "1")
+  notices(app, db, prod ? "production" : "test", sessionHash);
+if (db && env.ADMIN_ENABLED === "1")
+  adminApi(app, db, prod ? "production" : "test", sessionHash);
+app.get("/health/live",()=>({ok:true}));
+app.get("/health/ready",async(_,reply)=>{
+  try {
+    if(db) await db.$queryRaw`SELECT id FROM "RecordKV" LIMIT 1`;
+    return {ok:true};
+  } catch {
+    return reply.code(503).send({ok:false});
+  }
+});
+if (env.API_ONLY!=="1" && existsSync("dist")) await app.register(serve, { root: resolve("dist") });
+if (!test && !workerOnly)
   await app.listen({
     port: Number(env.PORT || 3210),
     host: prod ? "0.0.0.0" : "127.0.0.1",
   });
 export default app;
+export const recoverAtlasJobs = studio.recover;
+export const atlasBusy=studio.busy;
+import {recordScan} from "./atlasHealth";
+export const markAtlasScan=()=>recordScan(db!,environment);

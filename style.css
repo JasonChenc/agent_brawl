@@ -2610,6 +2610,12 @@ html:lang(en) .links button {padding-inline:8px}
 main .patchLink {display:block;margin:8px auto;background:transparent;color:#cbc5eb;font-size:13px}
 .patchLink b,.patchNotes h3 {color:#ffda86}
 .patchLink:hover {text-decoration:underline}
+.noticeCenter:not([open]){display:none}
+main .urgentBanner{display:block;margin:8px auto;max-width:min(92vw,560px);width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#ffdb87;background:#382234;border:1px solid #ff947a}
+.noticeCenter[open]{display:block;width:min(560px,92vw);max-height:80dvh;overflow:auto;background:#191c34;color:#eef0ff;padding:16px;border:2px solid #555977}
+.noticeCenter article{margin-top:14px;padding:12px 0;border-top:1px solid #555977;text-align:left}
+.noticeCenter strong,.noticeCenter p{white-space:pre-wrap;overflow-wrap:anywhere}
+.noticeCenter button,.noticeCenter select{margin:3px}
 .patchNotes h3 {margin:16px 0 10px;font-weight:700}
 .patchNotes ul {list-style:disc;padding-left:20px;color:#dddaf3;font-size:14px;line-height:1.65}
 .patchNotes li+li {margin-top:8px}
@@ -3244,3 +3250,4 @@ canvas[data-renderer]{image-rendering:auto}
 .dayLink .taskTitle {display:inline-flex;align-items:center;gap:4px;vertical-align:middle;white-space:nowrap}
 .dayLink .taskMark {flex:none;width:1em;height:1em;color:#ffcf55}
 .taskMark[data-done=true] {color:#80ebc8}
+.stormCard{max-width:540px;margin:12px auto;padding:12px;background:#191c34;border:1px solid #545b85;overflow-wrap:anywhere;color:#e8ecff}.stormCard strong{color:#ffda86}

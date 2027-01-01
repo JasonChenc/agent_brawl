@@ -1,12 +1,17 @@
 {
   "name": "ai_game",
-  "version": "2.6.0",
+  "version": "2.7.0",
   "description": "",
   "main": "index.js",
   "scripts": {
     "test": "tsx test.ts && tsx melee.test.ts && tsx skillRange.test.ts && tsx museChallenge.test.ts && tsx balance.ts",
     "build": "prisma generate && tsc && vite build",
+    "build:game": "vite build --mode game",
+    "build:admin": "vite build --mode admin",
+    "build:api": "prisma generate && tsc -p deploy/api.json",
+    "test:split": "node --import tsx deploy/split.test.mjs",
     "start": "tsx server.ts",
+    "worker:atlas": "tsx atlasWorker.ts",
     "browser": "tsx browser.ts",
     "audit:balance": "tsx audit.ts",
     "smoke": "node smoke.mjs"

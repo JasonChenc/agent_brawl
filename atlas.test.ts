@@ -161,7 +161,33 @@ try {
   await assert.rejects(send("one",{...payload,weaponTitle:"a".repeat(11)}));
   await assert.rejects(send("one",{...payload,basicMode:"reach"}));
   await assert.rejects(send("one", { ...payload, prompt: "raw" }));
-  await send();
+  state.imageCapacity={limit:1,version:1};
+  const web=atlasService({app:{get(){},post(){}},test:true,external:true,
+    run:async(_,fn)=>fn(state),check:(ok,msg)=>{if(!ok)throw Error(msg)}});
+  const isolated=structuredClone(state);
+  assert.equal((await web.handle("one","d",payload,true)).queued,true);
+  assert.equal(state.imageAccounts.one.checkpoint.queued,true);
+  assert.equal(calls,0);
+  Object.assign(state,isolated);
+  state.imageAccounts.other={job:"active",checkpoint:{lease:Date.now()+60000}};
+  await assert.rejects(send(),/画室繁忙/);
+  delete state.imageAccounts.other;
+  state.imageCapacity.limit=0;
+  await assert.rejects(send(),/画室繁忙/);
+  assert.equal(calls,0);
+  assert.deepEqual(state.imageAccounts.one,{used:9});
+  state.imageCapacity.limit=1;
+  state.imageCapacity.queue=1;
+  state.imageAccounts.other={job:"active",checkpoint:{lease:Date.now()+60000}};
+  assert.equal((await send()).queued,true);
+  assert.equal(calls,0);
+  await service.recover();
+  assert.equal(calls,0);
+  delete state.imageAccounts.other;
+  state.imageAccounts.invalid={job:"invalid",start:1,draftId:"missing",checkpoint:{queued:true,worker:"old",params:payload}};
+  await Promise.all([service.recover(),service.recover()]);
+  assert.equal(state.imageAccounts.invalid.checkpoint.queued,true);
+  delete state.imageAccounts.invalid;
   await assert.rejects(send(), /已有/);
   for (let i = 0; i < 150 && state.imageAccounts.one.job; i++)
     await new Promise((r) => setTimeout(r, 100));
@@ -215,6 +241,28 @@ try {
   assert.equal(d.config.atlas,atlas);
   assert.ok((await service.handle("one","d",{},false)).failed);
   console.log("Atlas pack, ownership, quota and concurrent submission passed");
+  const account=state.imageAccounts.one
+  const reads:string[]=[]
+  global.fetch=async(url,opts)=>{
+    assert.equal(opts.method,"GET")
+    const task=String(url).split("/").at(-1)
+    reads.push(task)
+    return Response.json({status:"completed",data:[{b64_json:(task==="base"?first:variant).toString("base64")}]})
+  }
+  const checkpoint={worker:"previous",lease:0,params:payload,config:structuredClone(d.config),main:"base",editing:true,variant:"forms"}
+  Object.assign(account,{job:"resume-test",draftId:"d",checkpoint:{...checkpoint,variant:null}})
+  await service.recover()
+  assert.equal(reads.length,0)
+  account.checkpoint=checkpoint
+  state.imageAccounts.stale={job:"abandoned",start:1,draftId:"missing",checkpoint:{queued:true,worker:"stale",params:payload}}
+  await Promise.all([service.recover(),service.recover()])
+  for(let i=0;i<200&&account.job;i++)await new Promise(r=>setTimeout(r,50))
+  assert.deepEqual(reads,["base","forms"])
+  assert.equal(state.imageAccounts.stale.checkpoint.queued,true)
+  assert.equal(account.used,10)
+  assert.equal(d.config.atlas,"resume-test")
+  assert.equal(account.checkpoint,undefined)
+  console.log("Concurrent atlas recovery and single settlement passed")
 } finally {
   global.fetch = orig;
   if (key) process.env.TOKEN_LINK_API_KEY = key;

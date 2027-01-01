@@ -30,6 +30,8 @@ const releases = logText.split(/^## /m).slice(1).map(block => {
 });
 import { useTranslation } from "react-i18next";
 import { tr, LanguagePicker, language } from "./i18n";
+import { NoticeCenter } from "./NoticeCenter";
+import { CampaignCard } from "./CampaignCard";
 import { regalia, tones, rankArt } from "./rankArt";
 import { schemeName } from "./controls";
 import { readableInput, labeledCounts } from "./analysis-data";
@@ -2803,10 +2805,11 @@ function App() {
       image.src = mapPreview(id, season, thumb);
     }
   }
-  async function startFight(fighter: string, opponent: any, plan: string, friendly = false, retry = false) {
+  async function startFight(fighter: string, opponent: any, plan: string, friendly = false, retry = false, campaignId?:string) {
     unlock();
     if (opponent) warmMap(map, season);
     const result = await api("matches", {
+      campaignId,
       map,
       season: season < 0 ? undefined : season,
       plan:isMuse(fighter)?"default":plan,
@@ -3250,9 +3253,11 @@ function App() {
               </dialog>
             )}
             {m.mode === "待出战" && (
+              <>{authOptions.campaigns && <CampaignCard key={String(me)} canFight={active.mine && list.some(x=>x.id===pair[1]&&!x.mine)} fight={id=>startFight(pair[0],pair[1],"default",false,false,id)}/>}
+              {authOptions.notices && <NoticeCenter openPatches={()=>open({patches:true})} key={String(me)} idle={ready&&!dialog&&!picker} />}
               <button className="patchLink" onClick={() => open({ patches: true })}>
                 <b>{releases[0].heading.split(" ")[0]}</b> {tr("更新日志")} ›
-              </button>
+              </button></>
             )}
           </>
         ) : (

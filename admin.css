@@ -1,0 +1,134 @@
+body {
+  margin: 0;
+  background: #0d0e1e;
+  color: #eff1ff;
+  font: 16px/1.6 system-ui;
+}
+main {
+  max-width: 960px;
+  margin: auto;
+  padding: 4vw;
+  overflow-wrap: anywhere;
+}
+nav,
+header,
+form {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+header {
+  justify-content: space-between;
+  border-bottom: 2px solid #535679;
+  padding-bottom: 16px;
+  letter-spacing: 0.08em;
+}
+strong {
+  color: #ffdb87;
+}
+b,
+a {
+  color: #84e6d4;
+}
+.production {
+  color: #ff947a;
+}
+button,
+input,
+article,
+a {
+  display: block;
+  padding: 10px 14px;
+  background: #191c34;
+  border: 1px solid #444967;
+  font: inherit;
+}
+button,
+input {
+  color: inherit;
+  min-width: 0;
+}
+input {
+  flex: 1;
+}
+button,
+summary {
+  cursor: pointer;
+}
+button:hover,
+button[aria-pressed="true"] {
+  color: #141327;
+  background: #ffdb87;
+}
+button:disabled {
+  opacity: 0.4;
+}
+.row {
+  width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+small {
+  display: block;
+  opacity: 0.8;
+  font: 14px/1.6 monospace;
+}
+nav {
+  margin-top: 20px;
+}
+pre {
+  white-space: pre-wrap;
+  font-size: 14px;
+}
+summary {
+  padding: 8px;
+}
+.compose {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+}
+.compose input,
+.compose select,
+.compose textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+}
+.compose textarea {
+  min-height: 140px;
+  background: #191c34;
+  color: inherit;
+  font: inherit;
+  padding: 8px;
+  resize: vertical;
+}
+.calendar .days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+  margin: 12px 0;
+}
+.days > div {
+  background: #191c34;
+  padding: 4px;
+  min-height: 52px;
+}
+.days span {
+  display: block;
+  font-size: 12px;
+}
+.days .active {
+  color: #84e6d4;
+}
+.days .claim {
+  color: #ffdb87;
+}
+.days .paused {
+  color: #ff947a;
+}
+.battleLab fieldset {flex:1;min-width:0;border:1px solid #444967}
+.battleLab select,.battleLab input {width:100%;max-width:100%;box-sizing:border-box}
+
+.batchRules fieldset{min-width:0;border:0;padding:0}.batchRules small{display:block;overflow-wrap:anywhere}.batchRules label,.batchRules textarea,.batchRules input{max-width:100%;box-sizing:border-box}

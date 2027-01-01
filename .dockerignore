@@ -1,5 +1,8 @@
 node_modules
 dist
+release
+.chi-gen.ts
+tree-check.jpg
 .local
 .env*
 .git

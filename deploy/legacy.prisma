@@ -1,0 +1,42 @@
+generator client {
+ provider = "prisma-client-js"
+}
+datasource db {
+ provider = "postgresql"
+ url = env("DATABASE_URL")
+}
+model RecordKV {
+ id String @id
+ data Json
+ image Bytes?
+ revision Int @default(0)
+}
+
+model Account {
+ id String @id @default(uuid())
+ username String @unique
+ providerName String?
+ nickname String?
+ salt String
+ passwordHash String
+ email String? @unique
+ recovery String?
+ challenge String?
+ expires DateTime?
+ sessions Session[]
+}
+
+model Session {
+ hash String @id
+ accountId String
+ account Account @relation(fields:[accountId],references:[id],onDelete:Cascade)
+ expiresAt DateTime
+ @@index([expiresAt])
+}
+
+model RegistrationCode {
+ email String @id
+ challenge String
+ expires DateTime
+ @@index([expires])
+}

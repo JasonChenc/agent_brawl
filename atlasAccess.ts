@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import {recordQuota} from "./quotaLedger";
 
 
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -40,11 +41,12 @@ export function access({ app, run, draft, pending, raw, check }: any) {
         if(receipt.previous[k]===undefined)delete d.config[k];
         else d.config[k]=receipt.previous[k];
       }
+      recordQuota(s,owner.owner,atlas,"refund",account.providerVersion)
       account.used--;
       d.artFailure={reason,cell,target:receipt.target};
       delete d.artReceipt;
       delete d.artGrant;
-      return {refunded:true,remaining:10-account.used};
+      return {refunded:true,remaining:10+(account.bonus||0)-account.used};
     });
   }
   app.get("/api/v1/art-review",async(req,res)=>{

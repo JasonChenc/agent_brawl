@@ -13,6 +13,8 @@ model RecordKV {
 }
 
 model Account {
+ registeredAt DateTime?
+ @@index([registeredAt])
  id String @id @default(uuid())
  username String @unique
  providerName String?
@@ -24,6 +26,7 @@ model Account {
  challenge String?
  expires DateTime?
  sessions Session[]
+ grants AdminGrant[]
 }
 
 model Session {
@@ -39,4 +42,221 @@ model RegistrationCode {
  challenge String
  expires DateTime
  @@index([expires])
+}
+
+model AdminGrant {
+ accountId String
+ environment String
+ role String
+ expiresAt DateTime?
+ account Account @relation(fields:[accountId],references:[id],onDelete:Restrict)
+ @@id([environment,accountId,role])
+}
+
+model AdminAudit {
+ id String @id @default(uuid())
+ environment String
+ actor String?
+ action String
+ target String?
+ result String
+ reason String?
+ requestId String
+ createdAt DateTime @default(now())
+ @@index([environment,createdAt])
+}
+
+model NoticeDraft {
+ existingOnly Boolean @default(false)
+ audience String?
+ pinned Boolean @default(false)
+ priority Int @default(0)
+ id String @id
+ environment String
+ owner String
+ destination String?
+ title Json?
+ content Json
+ recipients String[]
+ starts DateTime
+ ends DateTime
+ version Int @default(1)
+ sent Int @default(0)
+ closed Boolean @default(false)
+ updatedAt DateTime @updatedAt
+ @@index([environment,owner,updatedAt])
+}
+model Announcement {
+ registeredBefore DateTime?
+ pinned Boolean @default(false)
+ priority Int @default(0)
+ previousId String?
+ revision Int @default(1)
+ batchId String?
+ @@unique([batchId,recipient])
+ id String @id @default(uuid())
+ environment String
+ recipient String?
+ destination String?
+ title Json?
+ content Json
+ starts DateTime
+ ends DateTime
+ withdrawn Boolean @default(false)
+ createdAt DateTime @default(now())
+ reads ReadState[]
+ events NoticeEvent[]
+ @@index([environment,recipient,starts])
+}
+model BattleDay {
+ environment String
+ day DateTime @db.Date
+ accountId String
+ @@id([environment,day,accountId])
+}
+model NoticeEvent {
+ accountId String
+ noticeId String
+ kind String
+ notice Announcement @relation(fields:[noticeId],references:[id],onDelete:Cascade)
+ @@id([noticeId,kind,accountId])
+}
+model NoticePrompt {
+ accountId String
+ noticeId String
+ shownAt DateTime @default(now())
+ @@id([accountId,noticeId])
+}
+model ReadState {
+ accountId String
+ noticeId String
+ notice Announcement @relation(fields:[noticeId],references:[id])
+ archived Boolean @default(false)
+ @@id([accountId,noticeId])
+}
+
+model AccessRule {
+ environment String
+ feature String
+ subject String
+ decision String
+ reason String
+ expiresAt DateTime?
+ version Int @default(1)
+ @@id([environment,feature,subject])
+}
+
+model ProviderRevision {
+ keyVersion Int?
+ revokedAt DateTime?
+ environment String
+ version Int
+ base String
+ model String
+ sealed String
+ enabled Boolean
+ createdAt DateTime @default(now())
+ @@id([environment,version])
+}
+
+model CampaignDraft {
+ durationHours Int @default(48)
+ claimHours Int @default(24)
+ goal Int @default(3)
+ theme String @default("storm")
+ id String @id
+ owner String
+ environment String
+ starts DateTime?
+ budget Int
+ rollout Int
+ version Int @default(1)
+ status String @default("draft")
+ reviewer String?
+ updatedAt DateTime @updatedAt
+ @@index([environment,status,updatedAt])
+}
+model CampaignChange {
+ id String @id @default(uuid())
+ campaignId String @unique
+ campaign Campaign @relation(fields:[campaignId],references:[id])
+ owner String
+ version Int
+ budget Int
+ rollout Int
+ paused Boolean
+ source Int?
+ createdAt DateTime @default(now())
+}
+model Campaign {
+ goal Int @default(3)
+ theme String @default("storm")
+ change CampaignChange?
+ rollout Int @default(100)
+ id String @id @default(uuid())
+ environment String
+ starts DateTime
+ ends DateTime
+ deadline DateTime
+ budget Int
+ grants Int @default(0)
+ paused Boolean @default(false)
+ version Int @default(1)
+ revisions CampaignRevision[]
+ @@index([environment, starts])
+}
+model CampaignRevision {
+ rollout Int @default(100)
+ campaignId String
+ campaign Campaign @relation(fields:[campaignId],references:[id])
+ version Int
+ paused Boolean
+ budget Int
+ starts DateTime
+ ends DateTime
+ deadline DateTime
+ actor String?
+ source Int?
+ createdAt DateTime @default(now())
+ @@id([campaignId,version])
+}
+model EventReceipt {
+ matchId String @id
+ campaignId String
+ accountId String
+ opponent String
+ day String
+ @@unique([campaignId,accountId,opponent,day])
+}
+model RewardGrant {
+ campaignId String
+ accountId String
+ createdAt DateTime @default(now())
+ @@id([campaignId,accountId])
+}
+model QuotaLedger {
+ environment String
+ accountId String
+ job String
+ version Int
+ action String
+ delta Int
+ createdAt DateTime @default(now())
+ @@id([environment,accountId,job,action])
+ @@index([environment,createdAt])
+}
+
+model RuleBatch {
+ id String @id @default(uuid())
+ environment String
+ actor String
+ feature String
+ decision String
+ reason String
+ expiresAt DateTime?
+ targets Json
+ cursor Int @default(0)
+ closed Boolean @default(false)
+ validUntil DateTime
+ @@index([environment,actor,closed,validUntil])
 }

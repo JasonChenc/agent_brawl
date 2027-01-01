@@ -107,7 +107,7 @@ export function oauth(
         const account = await db.account.upsert({
           where: { username },
           update: { providerName },
-          create: { username, providerName, salt: "", passwordHash: "" },
+          create: { username, providerName, salt: "", passwordHash: "", registeredAt: new Date() },
         });
         res.header("Set-Cookie", await login(account.id, cookie));
         return res.redirect("/");
