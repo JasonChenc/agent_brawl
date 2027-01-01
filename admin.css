@@ -279,7 +279,8 @@ body:has(.consoleShell) {background:#0e1220;font-family:Inter,"Segoe UI","Micros
   display: grid; gap: 14px; align-content: start; min-width: 0;
 }
 .noticeCopy > .copyLanguages { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 4px !important; }
-.copyLanguages button { padding: 6px 3px; font-size: 14px; border-color: transparent; background: #101427; }
+.copyLanguages button { color: #e0e5f4; padding: 6px 3px; font-size: 14px; border-color: transparent; background: #101427; }
+.copyLanguages button:is(:hover, :focus-visible) { color: #fff; background: #263654; border-color: #7795c7; }
 .copyLanguages button[aria-pressed=true] { color: #ffda83; background: #332c27; border-color: #947444; }
 .noticeCopy label, .noticeSettings label { display: grid; gap: 6px; min-width: 0; color: #e0e5f4; }
 .noticeEditor :is(input, select), .noticeCopy textarea { min-width: 0; }

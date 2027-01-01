@@ -1394,6 +1394,36 @@ try {
           const editor=page.locator(".noticeEditor");
           await editor.waitFor();
           assert.ok(await editor.evaluate(el=>el.scrollWidth<=el.clientWidth));
+          const tabs = editor.locator(".copyLanguages button");
+          assert.equal(await tabs.count(), 3);
+          const readable = async (index:number) => {
+            const colors = await tabs.nth(index).evaluate(el => {
+              const css=getComputedStyle(el);
+              return [css.color,css.backgroundColor];
+            });
+              const luminance = (rgb:string) => rgb.match(/\d+/g)!.slice(0,3).reduce((sum,c,i)=>{
+                const v=Number(c)/255;
+                return sum + [0.2126,0.7152,0.0722][i]*(v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4);
+              },0);
+            const [fg,bg]=colors.map(luminance);
+            const ratio=(Math.max(fg,bg)+0.05)/(Math.min(fg,bg)+0.05);
+            assert.ok(ratio>=4.5, "Language button contrast "+ratio);
+          };
+          for (const index of [1,2,0]) {
+            await tabs.nth(index).hover();
+            await readable(index);
+            await tabs.nth(index).click();
+            await readable(index);
+          }
+          await page.mouse.move(0,0);
+          for (const index of [1,2,0]) {
+            await tabs.nth((index+2)%3).focus();
+            if(index===0) await tabs.nth(1).press("Shift+Tab");
+            else await page.keyboard.press("Tab");
+            assert.ok(await tabs.nth(index).evaluate(el=>el.matches(":focus-visible")));
+            await readable(index);
+          }
+          await tabs.nth(1).hover();
           if(process.env.ADMIN_SHOTS && locale==="zh-CN") await editor.screenshot({path:process.env.ADMIN_SHOTS+"/notice"+width+".png"});
         }
         if (i === 7) {
