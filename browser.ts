@@ -538,7 +538,7 @@ try {
   await arena.getByText("直接分享",{exact:true}).click();
   await arena.getByText("邀请图已复制，请粘贴到微信。",{exact:true}).waitFor();
   assert(await arena.evaluate(async()=> (await navigator.clipboard.read())[0].types.includes("image/png")));
-  const wechat = await browser.newPage({userAgent:"MicroMessenger/8.0",viewport:{width:320,height:650}});
+  const wechat = await browser.newPage({locale:"zh-CN",userAgent:"MicroMessenger/8.0",viewport:{width:320,height:650}});
   await wechat.goto(invitation.url);
   await wechat.getByText("接受挑战",{exact:true}).waitFor();
   assert.equal(await wechat.title(),invitation.title);

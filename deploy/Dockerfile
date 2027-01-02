@@ -6,7 +6,7 @@ RUN --mount=type=cache,target=/root/.npm npm ci
 
 FROM deps AS admin-build
 COPY admin.html admin.tsx admin.css providerAddress.ts campaignPreview.ts campaignThemes.ts career.ts locale.ts vite.config.ts tsconfig.json ./
-COPY BattleLab.tsx engine.ts maps.ts attacks.ts supports.ts muses.ts builds.ts world.ts arena.ts ./
+COPY BattleLab.tsx engine.ts selfCombat.ts selfSkills.ts maps.ts attacks.ts supports.ts muses.ts builds.ts world.ts arena.ts ./
 COPY locales ./locales
 RUN npm run build:admin
 
