@@ -1,4 +1,6 @@
 {
+  "v2.7.5 · 技能树优化 · 2027-01-02": "v2.7.5 · Skill tree review · 2027-01-02",
+  "战报优化指令要求 Agent 逐招说明保留或更换进化和附加效果的理由。": "Match review prompts now ask the Agent to explain why it keeps or changes each skill’s evolution and bonus effect.",
   "新增 18 种自施技能。三招中至少保留一招攻击，另外两招可自由搭配。": "Added 18 self-cast skills. Keep at least one attack in any of the three slots.",
   "技能树按招式推荐流派，新增四组自施联动，调整混合构筑的输出与战术预设。": "Build recommendations now adapt to your skills. Added four self-cast combos and tuned damage and tactical presets for mixed builds.",
   "更新战场、秘藏、技能图标和战斗演出，区分持续治疗与吸血特效。": "Updated arenas, treasures, skill icons and battle animations. Regeneration and life steal now have distinct effects.",
@@ -1680,7 +1682,7 @@
   "无效技能树": "Invalid skill tree",
   "无效专精": "Invalid specialization",
   "Build 没有变化": "Build unchanged",
-  "/skill.md 的战报优化流程，分析配点、技能树和战术并提交 Build 优化草稿。优化码": "/skill.md to analyze stats, skill tree and tactics and submit a Build draft. Optimization code:",
+  "/skill.md 的战报优化流程，分析配点和战术。逐招说明进化和附加效果各自保留或更换的理由。提交 Build 优化草稿。优化码": "/skill.md to analyze stats and tactics. For each skill, explain separately why you keep or change its evolution and bonus effect. Submit a Build draft. Optimization code:",
   "持续伤害": "Damage over time",
   "回复与防护": "Recovery & protection",
   "连击与限制": "Combos & disruption",

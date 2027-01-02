@@ -2314,7 +2314,7 @@ function Report({ lab, m, copy, retry, mine, review, seek }) {
   const [busy,setBusy]=state(false);
   async function optimize(){
     const {code}=await api("fighters/"+owner.id+"/optimization-code",{match:m.id});
-    return tr("按 ")+location.origin+tr("/skill.md 的战报优化流程，分析配点、技能树和战术并提交 Build 优化草稿。优化码 ")+code;
+    return tr("按 ")+location.origin+tr("/skill.md 的战报优化流程，分析配点和战术。逐招说明进化和附加效果各自保留或更换的理由。提交 Build 优化草稿。优化码 ")+code;
   }
   const f = m.input[side],
     row = m.report.counts[side];

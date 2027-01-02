@@ -227,6 +227,8 @@ for (let i = 0; i < 72; i++) {
 }
 assert.equal(triggers.size, 4);
 const text = (await app.inject("/skill.md")).body;
+assert(text.includes("每招一行") && text.includes("分别说明保留或更换的理由"));
+assert(text.includes("options.allowedBranches[i]"));
 const catalog = await call("catalog");
 assert.equal(Object.keys(catalog.delivery).length, 48);
 for(const delivery of Object.keys(catalog.delivery)){

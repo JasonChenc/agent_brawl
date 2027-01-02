@@ -694,13 +694,17 @@ try {
       assert(read.includes("/report") && !read.includes('"code":'));
       await lab.getByText("授权并复制草稿指令").click();
       await p.waitForFunction(async () => (await navigator.clipboard.readText()).includes('"code":'));
-      const batch = JSON.parse((await p.evaluate(() => navigator.clipboard.readText())).split("\n").at(-1)!);
+      const draftPrompt = await p.evaluate(() => navigator.clipboard.readText());
+      for (const prompt of [read, draftPrompt]) assert(prompt.includes("逐招说明进化和附加效果各自保留或更换的理由。"));
+      const batch = JSON.parse(draftPrompt.split("\n").at(-1)!);
       const grant = await b.post("optimization/context",{code:batch.code},"");
       assert.equal(grant.matches.length,sample);
       await lab.getByText("关闭",{exact:true}).click();
       await p.getByRole("button", { name: "授权并复制优化指令" }).click();
       await p.getByText("已复制到剪贴板").waitFor();
-      const code = (await p.evaluate(() => navigator.clipboard.readText()))
+      const singlePrompt = await p.evaluate(() => navigator.clipboard.readText());
+      assert(singlePrompt.includes("逐招说明进化和附加效果各自保留或更换的理由。"));
+      const code = singlePrompt
         .split("优化码 ")
         .at(-1);
       const ctx = await b.post("optimization/context", { code }, "");
