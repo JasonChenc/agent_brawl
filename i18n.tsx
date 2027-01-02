@@ -34,7 +34,8 @@ i18n.use(initReactI18next).init({
 function apply(lang: Language) {
   language = lang;
   document.documentElement.lang = lang;
-  document.title = "Agent Brawl · " + translate("像素竞技场", lang);
+  document.title = document.querySelector<HTMLMetaElement>('meta[property="og:title"]')?.content ||
+    "Agent Brawl · " + translate("像素竞技场", lang);
 }
 apply(language);
 

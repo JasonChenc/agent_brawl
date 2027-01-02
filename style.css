@@ -1366,7 +1366,8 @@ section.dossier {
     gap: 3px 8px;
     text-align: left;
     font-size: 12px;
-    max-height: 30dvh;
+    max-height: min(46dvh, 360px);
+    overflow-y: auto;
     justify-content: start;
   }
   .effigy {
@@ -1380,7 +1381,7 @@ section.dossier {
   .portrait small {
     font-size: 10px;
   }
-  .portrait button {
+  .portrait > button {
     grid-column: 3;
     grid-row: 1/4;
     padding: 6px;
@@ -1865,11 +1866,10 @@ section:has(.buildTabs) button:disabled {
   display: block;
   color: #ffda91;
 }
-section:has(.buildTabs) .yellow {
+section:has(.buildTabs) > .yellow {
   display: block;
-  margin: 8px auto 0;
-  position: sticky;
-  bottom: 0;
+  margin: 12px auto 4px;
+  min-height: 44px;
 }
 .statReadout > div {
   display: inline-block;
@@ -2638,6 +2638,10 @@ main .urgentBanner{display:block;margin:8px auto;max-width:min(92vw,560px);width
 .noticeEmpty svg {color:#939bc7}
 .noticeList article {padding:18px 22px;border-bottom:1px solid #3f4362}
 .noticeList article[data-unread=true] {background:#202540;box-shadow:inset 3px 0 #78dcec}
+.defenseReport a {display:inline-flex;align-items:center;min-height:44px;color:#95e6ff;overflow-wrap:anywhere}
+.defenseReport a:hover,.defenseReport a:focus-visible {color:#ffda86}
+.defenseReport>div {margin-top:10px}
+.defenseReport>div>div {border-top:1px solid #363d57}
 .noticeList strong {color:#ffda86}
 .noticeList small {color:#bec6e3;font-size:14px}
 .noticeList h3 {margin:8px 0 0;font-size:18px}
@@ -2694,7 +2698,7 @@ main .dayLink {display:flex;width:100%;gap:10px;align-items:center;padding:11px 
 }
 .mapDeck {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:12px 0 20px}
 main .mapDeck button {display:grid;grid-template-columns:1fr auto;align-items:center;gap:5px;background:#191a30;color:#ebeaff;border:1px solid #3b3856;border-radius:9px;padding:4px 4px 7px;overflow:hidden;margin:0;text-align:left}
-.mapDeck img {width:100%;grid-column:1/-1;aspect-ratio:540/260;image-rendering:pixelated;border-radius:5px}
+.mapDeck img {width:100%;grid-column:1/-1;aspect-ratio:540/260;image-rendering:auto;border-radius:5px}
 .mapDeck span {padding-left:4px;font-size:14px}
 .mapDeck small {font-size:11px;color:#c0bfd8;padding-right:4px}
 main .mapDeck button:hover {border-color:#aaa1d4}
@@ -2706,7 +2710,7 @@ main .mapDeck button[aria-pressed=true] {border-color:#ffce71;color:#ffda87;back
 }
 main .petLink {display:flex;align-items:center;gap:10px;width:100%;margin:0 0 8px;padding:4px 14px;background:linear-gradient(110deg,#193739,#202038);border:1px solid #406c69;color:#abf1da;border-radius:10px}
 .petLink small {margin-left:auto}
-.petLink img,.pets canvas,.climate canvas {image-rendering:pixelated}
+.petLink img,.pets canvas,.climate canvas {image-rendering:auto}
 .pets>div {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:14px}
 .pets p,.climate small {color:#c7c7de;font-size:13px}
 .pets>div button {margin:0;display:flex;gap:5px;flex-direction:column;align-items:center;background:radial-gradient(ellipse at 50% 35%,#46415d,#202038 74%);border:1px solid #48415f;padding:10px 3px}
@@ -2828,7 +2832,7 @@ body:has(.overlay) {overflow:hidden}
 .overlay section[role=dialog] {overscroll-behavior:contain;border:2px solid var(--rim);border-radius:6px;background:#191c32;box-shadow:0 8px 24px #09091b99}
 .overlay .float-right {min-width:42px;min-height:42px;justify-content:center}
 main .lobby,main .pageTitle {border:2px solid var(--rim);border-radius:4px;box-shadow:0 4px #090a15}
-main .pageTitle {background-size:cover;background-position:center 43%;image-rendering:pixelated;min-height:112px;padding:20px 3%;text-shadow:0 3px #101222;margin:22px 0}
+main .pageTitle {background-size:cover;background-position:center 26%;image-rendering:auto;min-height:112px;padding:20px 3%;text-shadow:0 3px #101222;margin:22px 0}
 .invitation h1 {text-shadow:0 4px #382746}
 .invitation button,body button.yellow {border-radius:4px}
 main .loadout {display:block;padding:16px 0 10px}
@@ -2950,15 +2954,29 @@ main .plaza article:hover,main .standings article:hover {background:#222640}
 }
 
 /* Friend duel and share artwork */
-.duelCard img {display:block;width:min(100%,390px,53dvh);margin:16px auto;image-rendering:auto}
-.duelCard>div {display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:12px}
-.duelCard a {color:#ffe0a0;padding:10px;text-decoration:underline;text-underline-offset:4px}
+.duelCard h2 {display:flex;align-items:center;min-height:42px;margin:0}
+.duelCard img {clear:both;display:block;width:min(100%,390px,53dvh);margin:12px auto 16px;image-rendering:auto}
+@media (max-height:700px) {
+  .overlay section[role=dialog]:has(.duelCard) {padding:12px;max-height:96dvh}
+  .duelCard img {width:min(100%,clamp(200px,calc(85dvh - 220px),390px));margin:8px auto 12px}
+}
+.duelCard>div {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.duelCard>div>* {display:grid;place-items:center;text-align:center;margin:0;min-height:44px;overflow-wrap:anywhere}
+.duelCard>div>.directShare,
+.duelCard>div>.directShare + button:nth-last-child(odd) {grid-column:1/-1}
+
+.duelCard textarea {width:100%;min-height:100px;overflow-wrap:anywhere}
+.duelCard [role=status] {text-align:center;color:#ffe0a0}
 .duelCard input {width:100%;margin-top:10px}
 .friendMatch label {display:grid;gap:5px;margin:12px 0}
 .friendMatch select {width:100%;min-width:0}
 .friendPair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));text-align:center;background:#111429;padding:8px 0 14px;color:var(--gold)}
-.friendPair .wingPortrait,.friendPair canvas {width:100%;height:auto;max-width:220px;margin:auto}
-.friendPair>div:last-child canvas {transform:scaleX(-1)}
+.friendPair .wingPortrait {width:100%;max-width:220px;margin:auto}
+.friendPair .wingPortrait:not(.museIdle) canvas:not(.portraitPartner) {width:128%!important;left:-14%;bottom:-7%;height:auto}
+.friendPair .wingPortrait canvas.portraitPartner {width:29%!important;left:1%;bottom:4%}
+.friendPair>div:last-child .wingPortrait {transform:scaleX(-1)}
+.friendPair>div {overflow:clip}
+.friendPair>div>b,.friendPair strong {position:relative;z-index:1}
 .friendPair strong {display:block;overflow-wrap:anywhere}
 @media(max-width:760px) {
  main .loadout .quickActions:has(.friendLink){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;gap:6px}
@@ -3215,7 +3233,7 @@ canvas[data-renderer]{image-rendering:auto}
 .moveStudio{display:grid;grid-template-columns:minmax(0,1fr) 34%;align-items:start;gap:16px;margin:14px 0}
 .moveStudio .moveList{grid-template-columns:repeat(3,minmax(0,1fr))}
 .moveStudio .treeRoot{position:sticky;top:8px;grid-template-columns:1fr;margin:0;padding:12px;background:#101329;gap:10px}
-.moveStudio .treeRoot canvas{max-width:none;background:radial-gradient(ellipse,#262b55,#090c20)}
+.moveStudio .treeRoot canvas{max-width:none;background:radial-gradient(ellipse at 29% 53%,#454367,#24294c 45%,#0b0e23 92%)}
 .moveStudio .treeRoot b{color:#ffdc91;margin-bottom:6px}
 @container (max-width:900px){
  .moveStudio .moveList{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -3272,6 +3290,8 @@ canvas[data-renderer]{image-rendering:auto}
  .evolution .moveList,.evolution .branches>div{grid-template-columns:1fr}
  .evolution .moveList button,.evolution .branches button{display:grid;grid-template-columns:34% 1fr;align-items:center;font-size:14px;min-height:48px}
  .branchTree .treeTabs button{overflow-wrap:anywhere;min-width:0}
+ .branchTree .treeTabs .slotLabel{display:block;text-wrap:balance}
+ .branchTree .treeTabs .slotLabel .actionGlyph{display:block;margin-bottom:4px}
  .branchTree .pathFilter{display:grid;grid-template-columns:repeat(3,1fr)}
 }
 
@@ -3284,3 +3304,15 @@ canvas[data-renderer]{image-rendering:auto}
 .dayLink .taskMark {flex:none;width:1em;height:1em;color:#ffcf55}
 .taskMark[data-done=true] {color:#80ebc8}
 .stormCard{max-width:540px;margin:12px auto;padding:12px;background:#191c34;border:1px solid #545b85;overflow-wrap:anywhere;color:#e8ecff}.stormCard strong{color:#ffda86}
+
+.evolution :is(.moveList,.branches) button b {display:flex;gap:6px;align-items:center;line-height:1.3}
+.skillGlyph {flex:none;overflow:hidden;filter:drop-shadow(0 2px 1px #05071c)}
+.moveStudio .treeRoot canvas {
+  background-color:#202542;
+  background-image:linear-gradient(#17193226,#12173233),url("/shared/arena/dojo.webp");
+  background-position:center;background-size:cover;
+}
+@container(max-width:510px){
+  .evolution :is(.moveList,.branches) button b {flex-wrap:wrap;gap:4px}
+  .skillGlyph {width:22px;height:22px}
+}

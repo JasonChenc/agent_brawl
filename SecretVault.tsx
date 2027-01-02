@@ -1,9 +1,10 @@
+import { standingBounds, fitPose, playerImage } from "./playerAtlas";
 import { detailSheet } from "./sharedArt";
 import React, { useState } from "react";
 import { language } from "./i18n";
 import { secrets } from "./secrets";
 import { SecretIcon } from "./SecretIcon";
-import { drawGear, secretIconUrl, relicImage, hasSecretDamage, secretDigits, paintPopup } from "./secretFx";
+import { drawGear, secretIconUrl, relicImage, gearArt, hasSecretDamage, secretDigits, paintPopup } from "./secretFx";
 import { museOf } from "./muses";
 import { atlas, museFrame } from "./museArt";
 import { preloadRelic } from "./relicAnimation";
@@ -94,6 +95,7 @@ function SecretPreview({ fighter, id }: { fighter: Props["fighter"]; id: number 
   const ref = React.useRef<HTMLCanvasElement>(null);
   React.useEffect(() => {
     const c = ref.current!.getContext("2d")!;
+    c.setTransform(2, 0, 0, 2, 0, 0);
     const cycle = fighterCycle(fighter.config);
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
     const muse = museOf(fighter.config);
@@ -102,26 +104,31 @@ function SecretPreview({ fighter, id }: { fighter: Props["fighter"]; id: number 
     const start = performance.now();
     let frame = 0, last = -1;
     function paint(now: number) {
-      const tick = Math.floor((now - start) * (reduced.matches ? .02 : .03));
+      const tick = reduced.matches ? 12 : Math.floor((now - start) * .03);
       if (tick !== last) {
         last = tick;
         c.clearRect(0, 0, 352, 328);
         c.save();
         c.translate(176, 272);
         c.scale(2, 2);
-        c.imageSmoothingEnabled = false;
+        c.imageSmoothingEnabled = true;
+        c.imageSmoothingQuality = "high";
         const phase = tick % 180;
         const moving = phase>=48 && phase<82;
         const attack = phase>=82 && phase<96;
         const body = muse ? museFrame(fighter.config, id===3 ? attack ? 3 : moving ? 1 : 0 : 0, tick * .32)
           : id===3 && attack ? sprite(fighter.config,phase<88?3:4)
           : cycle(tick, id === 5 || id === 17 || (id===3 && moving));
+        const rest = standingBounds(muse ? museFrame(fighter.config,0,0) : sprite(fighter.config,0,"body"));
+        const pose = !muse && playerImage(fighter.config) ? fitPose(rest,142,84,128) : null;
+        const span = pose?.size ?? (muse ? 124 : 96);
+        const top = pose?.top ?? (muse ? -116 : -85);
+        const axis = pose?.axis ?? rest.axis*span;
         drawGear(c, id, fighter.outfit ?? -1, tick, body, !!muse, {
-          moving, attack,
+          moving, attack, bodySize:span, bodyTop:top,
           victory:phase>=120 && phase<165 ? phase-120 : undefined,
-        });
-        if (muse) c.drawImage(body, -62, -116, 124, 124);
-        else c.drawImage(body, -48, -85, 96, 96);
+        }, {x:axis,feet:(rest.top+rest.height)*span+top,height:rest.height*span});
+        c.drawImage(body,pose?.left ?? -span/2,top,span,span);
         const age = tick % 45;
         if (sample && age < 23) {
           c.translate(29, -91 - age * .85);
@@ -130,7 +137,7 @@ function SecretPreview({ fighter, id }: { fighter: Props["fighter"]; id: number 
         }
         c.restore();
       }
-      frame = requestAnimationFrame(paint);
+      if (!reduced.matches) frame = requestAnimationFrame(paint);
     }
     function restart() {
       cancelAnimationFrame(frame);
@@ -140,7 +147,9 @@ function SecretPreview({ fighter, id }: { fighter: Props["fighter"]; id: number 
       last = -1;
       restart();
     }
-    const sheets = [icon,detailSheet("particles")];
+    let active = true;
+    void preloadRelic(id).then(()=>{if(active && reduced.matches) refresh()});
+    const sheets = [icon,detailSheet("particles"),...gearArt(id)];
     if (fighter.outfit >= 0) sheets.push(detailSheet("rankset"),detailSheet("circles"));
     sheets.forEach(image => image.addEventListener("load", refresh));
     restart();
@@ -150,12 +159,13 @@ function SecretPreview({ fighter, id }: { fighter: Props["fighter"]; id: number 
     reduced.addEventListener("change", restart);
     return () => {
       cancelAnimationFrame(frame);
+      active = false;
       source?.removeEventListener("load", refresh);
       sheets.forEach(image => image.removeEventListener("load", refresh));
       reduced.removeEventListener("change", restart);
     };
   }, [fighter.config, fighter.outfit, id]);
-  return <canvas ref={ref} width={352} height={328} className="sv-preview"
+  return <canvas ref={ref} width={704} height={656} className="sv-preview"
     aria-label={t("穿戴预览", "穿戴預覽", "Wear preview") + " · " + secrets[id].reward} />;
 }
 
@@ -269,8 +279,8 @@ function Vault({ embedded, scene, fighter, reveal, ack, equip }: Props) {
         </div>}
         <div className="vaultView sv-view" aria-live="polite">
           <div className={"vaultScene sv-stage" + (opening ? " sv-open" : "")} key={id}
-            style={{backgroundImage: "linear-gradient(#100e2440,#100e24bb),url("+scene+")"}}>
-            {Array.from({ length: 20 }, (_, i) => (
+            style={{backgroundImage: "linear-gradient(#100e2433 20%,#100e2466 64%,#09091eee),url("+scene+")"}}>
+            {opening && Array.from({ length: 20 }, (_, i) => (
               <i
                 key={i}
                 style={{
@@ -287,14 +297,7 @@ function Vault({ embedded, scene, fighter, reveal, ack, equip }: Props) {
                 <SecretIcon id={id} size={85} />
               </div>
             ) : (
-              <svg aria-hidden="true" className="sv-lock" viewBox="0 0 16 16" shapeRendering="crispEdges">
-                <path fill="#191630" d="M5 1h6v1h2v4h2v9H1V6h2V2h2z"/>
-                <path fill="#d8dcff" d="M5 2h6v1h1v4h-2V4H6v3H4V3h1z"/>
-                <path fill="#a56839" d="M2 7h12v7H2z"/>
-                <path fill="#ffce72" d="M2 7h12v5H2z"/>
-                <path fill="#fff1b5" d="M2 7h12v1H2z"/>
-                <path fill="#38223c" d="M7 8h2v3H7zm0 3h2v2H7z"/>
-              </svg>
+              <img className="sv-lock" src="/shared/hd/secrets/fx0.webp" alt="" />
             )}
             {opening && showIcon && (
               <svg

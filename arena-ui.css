@@ -26,11 +26,11 @@ main .arenaLobby::before {display:none}
 main .crew .lineup button {border-radius:3px;position:relative;background:linear-gradient(110deg,#262942,#191b2f);padding:8px;gap:6px}
 main .crew .lineup button[aria-pressed=true] {background:linear-gradient(110deg,#49343b,#262238);border-color:#ffda77}
 main .crew .lineup button img {width:56px!important;height:56px}
-main .pageTitle {min-height:136px;background-position:center 55%;font-size:32px;letter-spacing:.02em}
+main .pageTitle {min-height:136px;background-position:center 19%;font-size:32px;letter-spacing:.02em}
 main .pageTitle svg {width:36px;height:36px}
 main .presetList {grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
 main .presetList article[data-origin=preset] {display:grid;grid-template-columns:1fr 1fr;padding:0 12px 12px;gap:10px;overflow:hidden;border-radius:5px}
-.fighterArt {position:relative;isolation:isolate;grid-column:1/-1;margin:0 -12px;display:grid;place-items:center;height:138px;background-size:cover;background-position:center;image-rendering:pixelated}
+.fighterArt {position:relative;isolation:isolate;grid-column:1/-1;margin:0 -12px;display:grid;place-items:center;height:138px;background-size:cover;background-position:center;image-rendering:auto}
 .fighterArt:before {content:"";position:absolute;inset:0;background:linear-gradient(#0b102343,#13152b44 60%,#161926);z-index:-1}
 .fighterArt span {position:absolute;left:10px;top:8px;font:800 14px monospace;background:#12152ada;padding:3px 8px;color:#ffe3a3}
 .fighterArt img {filter:drop-shadow(0 6px 0 #11132377)}
@@ -55,8 +55,12 @@ main .rankFighter {display:flex;align-items:center;gap:16px;background:linear-gr
 .rankIdentity {flex:1;min-width:0;overflow-wrap:anywhere}
 .rankIdentity>b {display:block;font-size:22px}
 .rankIdentity>span {color:var(--gold)}
+.rankIdentity>strong {display:block;width:fit-content;margin-top:6px;border:1px solid #ffcf7255;padding:2px 8px;border-radius:6px;color:#ffe4a4;background:#ffcf7212;font-size:14px}
 .rankProgress {display:grid;gap:4px;max-width:410px;margin-top:8px}
-.rankProgress progress {width:100%;accent-color:#ffd469;height:9px}
+.rankProgress progress {width:100%;appearance:none;background:#0d1020;border:0;height:8px;border-radius:4px;overflow:hidden}
+.rankProgress progress::-webkit-progress-bar {background:#0d1020}
+.rankProgress progress::-webkit-progress-value {background:linear-gradient(90deg,#dc9139,#ffde82)}
+.rankProgress progress::-moz-progress-bar {background:linear-gradient(90deg,#dc9139,#ffde82)}
 .rankProgress small {color:#ced2ee}
 .resultDuel {display:flex;align-items:end;justify-content:center;gap:32px}
 .resultDuel>div {display:grid;justify-items:center;filter:grayscale(.8);opacity:.65}
@@ -123,8 +127,11 @@ main .rankFighter {display:flex;align-items:center;gap:16px;background:linear-gr
 .matchReview .eventTime {font:700 13px monospace;gap:5px;min-height:40px;min-width:82px;color:#8aeafc;padding:6px}
 .eventTime svg {width:13px;height:13px}
 .matchReview p:has(.eventTime) {border-bottom:1px solid #383a53;padding:7px 0;margin:0;overflow-wrap:anywhere}
-.duelCard>div :is(a,button) {display:inline-flex;align-items:center;justify-content:center;padding:8px 14px;min-height:44px}
-.duelCard>div a {background:#303348;border-radius:4px;text-decoration:none}
+.duelCard>div :is(a,button) {display:inline-flex;align-items:center;justify-content:center;padding:8px 10px;min-height:44px;font:700 14px/1.25 var(--carved);letter-spacing:0}
+.duelCard>div :is(a,button):not(.yellow) {background:#303348;color:#e1e3f6;border-radius:5px;text-decoration:none}
+.duelCard>div :is(a,button):not(.yellow):is(:hover,:focus-visible) {background:#414662;color:white}
+.duelCard>div :is(a,button):not(.yellow):active {background:#25283e}
+
 @media(prefers-reduced-motion:no-preference) and (hover:hover) {
   .fighterArt img {transition:transform 200ms cubic-bezier(.16,1,.3,1)}
   .presetList article:is(:hover,:focus-within) .fighterArt img {transform:translateY(-4px)}
@@ -138,7 +145,7 @@ main .rankFighter {display:flex;align-items:center;gap:16px;background:linear-gr
 .setup .mapDeck {position:relative;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
 .setup .mapDeck button {border-radius:4px}
 .setup .mapDeck img {aspect-ratio:2.75;object-fit:cover}
-.friendPair {background-size:cover;background-position:center;image-rendering:pixelated;border:1px solid #515275}
+.friendPair {background-size:cover;background-position:center;image-rendering:auto;border:1px solid #515275}
 .friendPair>div {min-width:0;position:relative}
 .friendPair>div>b,.friendPair strong {display:inline-block;background:#12142cdd;color:#84e6ff;padding:4px 10px;max-width:100%;font-size:14px}
 .friendPair>div:last-child :is(b,strong) {color:#ffa091}
@@ -318,7 +325,9 @@ main .loadout .quickActions:has(.friendLink):has(.dayLink)>button {grid-column:a
  .dossier .sheetTabs[data-count="5"] {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));padding:3px}
  .dossier .sheetTabs[data-count="5"] button {font-size:12px;padding:4px 0;margin:0}
  .dossier .portrait .detailTools {grid-column:1/-1;justify-content:center;gap:6px}
- .dossier .portrait .detailTools button {min-height:36px;padding:5px 9px}
+ .dossier .portrait .detailTools button {min-height:44px;padding:5px 3px;overflow-wrap:anywhere}
+ .dossier .portrait .effigy:has(.wingPortrait) {margin-top:0;align-self:center;overflow:hidden}
+ .dossier .portrait .effigy .wingPortrait {transform:scale(1.2);transform-origin:center 65%}
 }
 
 .vaultPanel .vaultGrid[data-pets=true] {
@@ -452,3 +461,87 @@ dialog.choosePin button:last-child {background:transparent;color:#cbc5df}
   .vaultPanel .medalSlots {gap:4px}
   .vaultPanel .medalSlots button {font-size:11px;min-height:34px;padding:3px 6px}
 }
+
+@media (min-width: 800px) {
+  main[data-page="2"] .podium article:only-child {
+    display:grid;grid-template-columns:auto auto minmax(0,1fr) auto auto;
+    align-items:center;gap:24px;padding:20px 28px;
+    background:linear-gradient(105deg,#392d25,#1e2036 43%,#16192d);
+  }
+  main .podium article:only-child>b:first-child {position:static}
+  main .podium article:only-child .grow {grid-row:1;grid-column:3;text-align:left}
+  main .podium article:only-child .rating {text-align:right;font-size:26px}
+  main .podium article:only-child .fighterActions {display:flex;gap:6px;flex-wrap:wrap;max-width:220px}
+}
+@media (max-width: 720px) {
+  main article:is([data-origin=mine],[data-origin=player],.studioFighter) {
+    display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;
+    gap:12px;padding:14px;background:linear-gradient(110deg,#20253d,#16192c);
+  }
+  main article:is([data-origin=mine],[data-origin=player],.studioFighter) .grow {
+    min-width:0;overflow-wrap:anywhere;line-height:1.5
+  }
+  main article:is([data-origin=mine],[data-origin=player],.studioFighter) .grow p {margin:5px 0}
+  main article:is([data-origin=mine],[data-origin=player],.studioFighter) .fighterActions {
+    grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;padding-top:10px;border-top:1px solid #ffffff16
+  }
+  main article:is([data-origin=mine],[data-origin=player],.studioFighter) .fighterActions button {
+    min-height:44px;flex:auto;margin:0;padding:6px 9px
+  }
+}
+
+/* Shared atlas, from navigation to combat and collection detail. */
+.actionGlyph {flex:none;overflow:hidden;filter:drop-shadow(0 2px 1px #08091c88)}
+nav .links .actionGlyph {width:22px;height:22px}
+nav .links button:not(.active,:hover) .actionGlyph {filter:saturate(.55);opacity:.86}
+.arenaLobby .wingPortrait canvas.portraitPartner {left:81%;bottom:7%}
+.fighterArt {align-items:end}
+.fighterArt img {max-height:100%;object-fit:contain;object-position:center bottom}
+.fighterArt:after {content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(transparent 80%,#161926cc)}
+.vaultGrid :is(.actionGlyph,.pixel-medal) {flex:none;width:30px;height:30px}
+.vaultGrid .vaultItemName {overflow-wrap:anywhere;line-height:1.35}
+.vaultPanel .vaultGrid .petLabel {white-space:normal;overflow-wrap:anywhere}
+.branchTree .slotLabel {display:flex;align-items:center;gap:7px;overflow-wrap:anywhere}
+.branchTree .treeTabs button[aria-pressed=true] {box-shadow:inset 0 -3px #ffd473}
+.branchTree .evolution :is(.supportBox>b,.effectTitle) {justify-content:flex-start;gap:8px;flex-wrap:wrap}
+.evolution :is(.supportBox>b,.effectTitle) small {margin-inline-start:auto}
+.resultActions {display:flex;justify-content:center;gap:8px;flex-wrap:wrap;max-width:100%}
+.resultActions .actionGlyph {width:20px;height:20px}
+.stage .finish .resultActions button {line-height:1.25;min-height:40px}
+@media(max-width:700px) {
+  .arenaLobby .wingPortrait canvas.portraitPartner {left:73%;bottom:8%}
+  .vaultGrid :is(.actionGlyph,.pixel-medal) {flex:none;width:22px;height:22px}
+  .vaultPanel .vaultGrid button:has(.vaultItemName) {padding-inline:4px;gap:4px}
+  .branchTree .slotLabel .actionGlyph {width:19px;height:19px}
+  .stage .finish .resultActions {gap:5px}
+  .stage .finish .resultActions button {padding:6px;gap:4px;min-height:36px;font-size:12px}
+  .resultActions svg {display:none}
+}
+
+/* The text determines the height so long player names can wrap. */
+.stage .finish .resultBanner {
+  --ribbon:url("/shared/arena/draw.webp");
+  position:relative;isolation:isolate;width:min(98%,680px);box-sizing:border-box;
+  padding:28px min(25%,170px);line-height:1.2;text-wrap:balance;
+  font-size:clamp(18px,2.3vw,30px);margin:0;flex:none;
+}
+.stage .finish[data-victory=true] .resultBanner {--ribbon:url("/shared/arena/victory.webp")}
+.stage .finish[data-loss=true] .resultBanner {--ribbon:url("/shared/arena/loss.webp")}
+.stage .finish .resultBanner:before {
+  content:"";position:absolute;inset:-19% 0;z-index:-1;
+  background:var(--ribbon) center / 100% 100% no-repeat;pointer-events:none;
+}
+@media(max-width:700px){
+  .stage .finish .resultBanner {padding-block:19px;font-size:15px}
+  .stage .finish .resultBanner .winnerCup {display:none}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .resultBanner:before {animation:unfoldRibbon 240ms var(--snap) both}
+  @keyframes unfoldRibbon {from{opacity:0;transform:scaleX(.78)}}
+}
+.vaultScene:before {
+  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  background:radial-gradient(ellipse at 50% 46%,#e4e5ff30,transparent 58%),linear-gradient(transparent 73%,#090d24ba);
+  box-shadow:inset 0 0 0 3px #0d102799,inset 0 0 0 4px #ffedb338;
+}
+.vaultScene:not(.sv-stage)>b {position:relative;padding:3px 12px;background:#101229df;border-radius:3px;max-width:98%;text-align:center;overflow-wrap:anywhere}

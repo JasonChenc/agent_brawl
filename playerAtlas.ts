@@ -121,17 +121,21 @@ export function shortWeapon(value?: string) {
   return name.match(/\b(?:longsword|sword|dagger|staff|spear|bow|hammer|axe|rifle|pistol)\b/i)?.[0] ?? "";
 }
 
-// Measure the standing body once, excluding the weapon and transparent padding.
-const bounds = new WeakMap<HTMLCanvasElement, {top:number,height:number,axis:number}>();
+// Measure visible ink once. Generated sheets may bake weapons into the body.
+const bounds = new WeakMap<HTMLCanvasElement, {top:number,height:number,axis:number,width:number,center:number}>();
 export function standingBounds(body: HTMLCanvasElement) {
   const saved = bounds.get(body);
   if (saved) return saved;
   const n = body.width;
   const pixels = body.getContext("2d")!.getImageData(0,0,n,n).data;
-  let top=n, bottom=0;
+  let top=n, bottom=0, minX=n, maxX=0;
   for(let y=0;y<n;y++){
     let count=0;
-    for(let x=0;x<n;x++) if(pixels[(y*n+x)*4+3]>80) count++;
+    for(let x=0;x<n;x++) if(pixels[(y*n+x)*4+3]>80) {
+      count++;
+      minX=Math.min(minX,x);
+      maxX=Math.max(maxX,x+1);
+    }
     if(count>3){top=Math.min(y,top);bottom=y+1}
   }
   // Estimate stance from the lower legs, ignoring hair, weapons and padding.
@@ -144,8 +148,16 @@ export function standingBounds(body: HTMLCanvasElement) {
     if(right-left>n*.14){sum+=(left+right)/2;count++}
   }
   const axis=count?Math.max(-.1,Math.min(.1,sum/count/n-.5)):0;
-  const result = bottom>top ? {top:top/n,height:(bottom-top)/n,axis} : {top:0,height:1,axis:0};
+  const result = bottom>top ? {top:top/n,height:(bottom-top)/n,axis,width:(maxX-minX)/n,center:(minX+maxX)/(2*n)} : {top:0,height:1,axis:0,width:1,center:.5};
   bounds.set(body,result);
   return result;
 }
 
+// Fit the visible silhouette, keeping the stance centred unless a long weapon needs room.
+export function fitPose(b:ReturnType<typeof standingBounds>, width:number, height:number, limit:number) {
+  const size=Math.min(limit,width/b.width,height/b.height);
+  const margin=Math.max(0,(width-b.width*size)/2);
+  const offset=(b.center-.5-b.axis)*size;
+  const left=Math.max(-margin,Math.min(margin,offset))-b.center*size;
+  return {size,left,top:-(b.top+b.height)*size,axis:left+(.5+b.axis)*size};
+}

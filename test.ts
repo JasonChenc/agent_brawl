@@ -1,12 +1,23 @@
+import {isSelf} from "./selfSkills";
 
 import { seasonAt, weatherFor, encounterFor, encounters, weatherPool } from "./world";
-import { arenas } from "./maps";
+import { arenas, arenaProjection, bounds as arenaBounds } from "./maps";
 import { syncRankGear, recordRank, candidates, badges, rank, award, frameLevel } from "./career";
 import { readFileSync } from "node:fs";
 import { sounds, sampleRate } from "./soundBank";
 import { cue } from "./sound";
 import { attacks } from "./attacks";
 import assert from "node:assert/strict";
+for (const [map, {zoom}] of arenas.entries()) {
+  const projection = arenaProjection(map);
+  const screen = (y:number) => 342 + (projection.y(y)-342)*zoom;
+  for (const tick of [0,1350,1575,1800]) {
+    const {top} = arenaBounds(tick,map);
+    assert(screen(top)-116*zoom >= 125, "HUD clearance on map "+map);
+    assert(screen(520-top) <= 479, "front clearance on map "+map);
+    assert(screen(top)<screen(520-top));
+  }
+}
 import { knockoutIndex, knockoutStyles } from "./knockout";
 const koSamples = Array.from({ length: 256 }, (_, seed) => knockoutIndex(seed));
 assert.deepEqual(koSamples, koSamples.map((_, seed) => knockoutIndex(seed)));
@@ -149,6 +160,12 @@ for (const map of arenas.keys()) {
 }
 await call("matches", "", { fighter: "bot1", map: arenas.length }, 400);
 for (const key of Object.keys((await call("catalog")).delivery)) {
+  if(isSelf(key)){
+    await call("matches","",{fighter:"bot0",opponent:"bot1",mix:[key,key,key]},400);
+    const trial=await call("matches","",{fighter:"bot0",opponent:"bot1",mix:[key,"blast",key]});
+    assert.deepEqual(trial.input[0].skills.map(s=>s.delivery),[key,"blast",key]);
+    continue;
+  }
   const m = await call("matches", "", {
     fighter: "bot0",
     opponent: "bot1",
@@ -211,10 +228,17 @@ for (let i = 0; i < 72; i++) {
 assert.equal(triggers.size, 4);
 const text = (await app.inject("/skill.md")).body;
 const catalog = await call("catalog");
-assert.equal(Object.keys(catalog.delivery).length, 30);
+assert.equal(Object.keys(catalog.delivery).length, 48);
 for(const delivery of Object.keys(catalog.delivery)){
   const f=basicConfig(presets[0]);
   f.skills=f.skills.map(s=>({...s,delivery}));
+  if(isSelf(delivery)){
+    assert(!validNew(f));
+    f.skills[1].delivery="blast";
+    assert(validNew(f),delivery);
+    compile(develop(f));
+    continue;
+  }
   assert(validNew(f),delivery);
   compile(develop(f,["heavy","root","push"]));
 }
@@ -493,8 +517,10 @@ assert.equal(report.counts[0][1].label, "技能 2");
   const deliveries=ctx.config.skills.map(s=>s.delivery);
   const supports=ctx.options.supports.map((row,i)=>i===2?[]:[row[0]]);
   await call("optimization/draft","",{...patch,code:treeCode,branches,supports:[ctx.options.supports[0].slice(0,2),[],[]]},400);
-  await call("optimization/draft","",{...patch,code:treeCode,branches,supports,
-    rules:ctx.options.conditions.map(when=>({when,action:"技能 1"}))});
+  const allRules=ctx.options.conditions.map(when=>({when,action:"技能 1"}));
+  assert.equal(allRules.length,16);
+  await call("optimization/draft","",{...patch,code:treeCode,branches,supports,rules:allRules},400);
+  await call("optimization/draft","",{...patch,code:treeCode,branches,supports,rules:allRules.slice(0,12)});
   const [treeDraft] = await call("drafts","two");
   assert.deepEqual(treeDraft.config.skills.map(s=>s.effect),branches);
   assert.deepEqual(treeDraft.config.skills.map(s=>s.delivery),deliveries);
@@ -504,6 +530,11 @@ assert.equal(report.counts[0][1].label, "技能 2");
   assert.deepEqual(treeDraft.optimization.supports,ctx.config.supports ?? [[],[],[]]);
   assert.deepEqual(treeDraft.optimization.skills,ctx.config.skills);
   await call("drafts/"+treeDraft.id+"/decide","two",{approve:false});
+  const extraCode=(await call(path,"two",{match:m.id})).code;
+  await call("optimization/draft","",{...patch,code:extraCode,rules:allRules.slice(12)});
+  const [extraDraft]=await call("drafts","two");
+  assert.deepEqual(extraDraft.config.rules.map(r=>r.when),ctx.options.conditions.slice(12));
+  await call("drafts/"+extraDraft.id+"/decide","two",{approve:false});
   const evolutionCode = (await call(path,"two",{match:m.id,locks:["rules","points"]})).code;
   const onlyEvolution = ctx.config.supports?.[0]?.length ? [] : [ctx.options.supports[0][0]];
   await call("optimization/draft","",{
@@ -788,5 +819,29 @@ assert.deepEqual(await call("drafts", "two"), []);
 await call("art/current", b.token, undefined, 401);
 await call("fighters/" + b.fighter, "", undefined, 404);
 assert.deepEqual(await call("matches/" + m.id + "/replay"), m);
+// Attack position is independent of the number of self casts.
+{
+  const make=(forms:string[])=>({...sample,skills:sample.skills.map((s,i)=>({...s,delivery:forms[i]}))});
+  for(const mask of [1,2,3,4,5,6,7]){
+    const forms=["bolt","blast","dash"].map((k,i)=>mask&(1<<i)?k:"mend");
+    const result=await call("fighters/validate","",make(forms));
+    assert.deepEqual(result.skills.map(s=>s.damage>0),forms.map(k=>!isSelf(k)));
+  }
+  await call("fighters/validate","",make(["mirror","morph","lifeline"]),400);
+  const agent=await call("agents/bind","",await call("codes","two",{}));
+  await call("fighters",agent.token,make(["mend","barrier","sprint"]),400);
+  const {id}=await call("fighters",agent.token,make(["mend","blast","morph"]));
+  const [pending]=await call("drafts","two");
+  const decide="drafts/"+pending.id+"/decide";
+  const body={approve:true,branches:["veil","heavy","comfort"],supports:[["renew"],[],["deepCast"]]};
+  await call(decide,"two",{...body,branches:["comfort","heavy","veil"]},400);
+  await call(decide,"two",{...body,branches:["veil","comfort","veil"]},400);
+  await call(decide,"two",body);
+  const saved=(await call("fighters/"+id)).versions.at(-1);
+  assert.deepEqual(saved.skills.map(s=>s.effect),body.branches);
+  assert.deepEqual(saved.supports,body.supports);
+  await call("fighters/"+id+"/tactics","two",{v:1,guardStyle:"balanced",rules:saved.rules,branches:["heavy","heavy","comfort"]},400);
+  await call("fighters/"+id+"/versions",agent.token,make(["mirror","imbue","berserk"]),400);
+}
 await app.close();
 console.log("Two-user API flow OK");

@@ -40,6 +40,17 @@ export const arenas = [
   { ...layouts[2], name: "竹林剑冢" },
   { ...layouts[2], name: "幽冥鬼市" },
 ];
+// Rendering only. Reserve room above the rear edge for the HUD and a standing
+// fighter, and below the front edge for shadows. Keep simulation units intact.
+export function arenaProjection(map = 0) {
+  const { height, zoom } = arenas[map];
+  const rear = Math.max(246, 126 + 119 * zoom);
+  const front = 478;
+  const depth = (front - rear) / (height * zoom);
+  const origin = 342 + (rear - 342) / zoom - (260 - height / 2) * depth;
+  return { depth, y: (value: number) => origin + value * depth };
+}
+
 export function bounds(t: number, map = 0) {
   const { width, height } = arenas[map];
   const f = Math.min(1, Math.max(0, (t - 1350) / 450));

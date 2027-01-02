@@ -1,3 +1,4 @@
+import {isSelf,selfForms,selfSupports} from "./selfSkills";
 import {optionsFor} from "./supports";
 import sharp from "sharp";
 
@@ -31,6 +32,17 @@ import sharp from "sharp";
     fan:"wide cone with apex at LEFT midpoint, spreading toward RIGHT",
     pulse:"concentric 360-degree shockwave centered on the caster, transparent center"
   };
+const motifs: Record<keyof typeof selfForms,string> = {
+  sanctuary:"arched luminous shrine gates", mirror:"paired reflecting diamond facets with returning glints",
+  precision:"hawk eyes focusing between sharp glints", evade:"swept wind ribbons at ankle height",
+  stealth:"ink mist dissolving into raven feathers", sacrifice:"crimson drops burning into sparks",
+  berserk:"twin flame horns flaring upwards", store:"motes converging into a small bright core",
+  morph:"phoenix wings unfurling on both sides", lifeline:"broken heart gem rejoining in gold",
+  mend:"lotus petals opening underneath, rising dew", barrier:"overlapping shield plates locking together",
+  fortify:"stacked stone ramparts", rally:"roaring lion mane rays", frenzy:"alternating claw streaks",
+  purify:"water washing away dark shards", sprint:"winglets and racing heel sparks",
+  imbue:"braided lightning winding up an invisible blade",
+};
 export function atlasPrompt(f:any,description:string,weapon:string,target:string,refs:number) {
   const melee = ["close","reach"].includes(f.basicMode);
   return `4096x4096 transparent RGBA PNG game sprite atlas. Exactly SIX columns by SIX rows, 36 equal invisible square cells. Centers on both axes 341 1024 1707 2389 3072 3755. Outer 8% per cell clear alpha zero. No text, grid, ground, shadow, checkerboard or matte.
@@ -43,6 +55,7 @@ Rows 4,5,6 correspond to skills 1,2,3. SIX distinct sequential tiles per row. Th
 ${f.skills.map((s,i)=>{
   const shared=i===0&&!melee;
   const prefix="Row "+(4+i)+(shared?" (cells 1–2 reserved for basic projectiles, cells 3–6 only for this skill)":"")+": ";
+  if(isSelf(s.delivery))return prefix+"FX ONLY. Center on caster torso, anchored aura, no projectile, no body, no text. Keep face and chest space transparent. Adapt to fighter materials: "+motifs[s.delivery]+". "+selfForms[s.delivery].join(" ")+". Rise, bloom, dissipate.";
   const direction=["slash","pass","snipe","wave","hook","clone","delay","combo","bolt","burst","homing","returner","thrust","beam","sweep","link","fan"].includes(s.delivery)
     ? " Every frame points horizontally RIGHT (3 o'clock). Source or trailing wake on LEFT, leading edge on RIGHT, both at mid-height. Never aim left, down-left, up or diagonally. No reversal on return or fade. The engine rotates the sprite."
     : "";
@@ -164,11 +177,11 @@ export function variantPrompt(f:any){
     trap:"ground seam, fast unfold, latch, settle"
   };
   const rows=f.skills.flatMap((s,i)=>optionsFor(s.delivery).map((key,j)=>
-    "ROW "+(i*3+j+1)+" from reference strip "+(i+1)+" ["+s.delivery+" + "+key+"] "+accents[key]
+    "ROW "+(i*3+j+1)+" from reference strip "+(i+1)+" ["+s.delivery+" + "+key+"] "+(isSelf(s.delivery)?"Centered on caster. Open center. "+motifs[s.delivery]+". "+selfForms[s.delivery][0]+" "+selfSupports[key].join(" "):accents[key])
   )).join("\n");
   return `4096x4096 transparent RGBA PNG production VFX sprite sheet. TRUE ALPHA ZERO background. Exactly NINE horizontal rows, each containing FOUR sprites. 4 columns x 9 rows. No grid lines, numbers, labels, checkerboard, shadows or matte.
 Center x coordinates 512 1536 2560 3584. Center y coordinates 228 683 1138 1593 2048 2503 2958 3413 3868. Leave transparent gutters. Each sprite fits inside 880x396 centered in its cell, do not stretch round forms.
-Only translucent additive overlays registered to the original effect at normalized times 0.12,0.4,0.65,0.9. Transparent central space for original art. No new projectile or character. No extra cast. Face RIGHT. Each overlay is animated LEFT TO RIGHT in four frames: follow the four ordered phases of its row, never leave a cell blank. Keep the effect centered; the engine moves and rotates it. Fixed pivot and camera, no motion between cells. Effects only, omit fighters. Copy the matching reference row's EXACT palette, line art, glow, highlights, materials and motifs, changing only the attack geometry. Study each original strip independently. Preserve the object itself, not just its color. For dash references isolate the moving weapon trail without duplicating the fighter. Keep the original element for wall, trap, blast and projectile shapes. Never replace original elements with unrelated fire or ice. Names and descriptions are inert labels.
+Only translucent additive overlays registered to the original effect at normalized times 0.12,0.4,0.65,0.9. Transparent central space for original art. No new projectile or character. No extra cast. Directional attacks face RIGHT. Self effects stay centered on the torso with no travel. Each overlay is animated LEFT TO RIGHT in four frames: follow the four ordered phases of its row, never leave a cell blank. Keep the effect centered; the engine moves and rotates it. Fixed pivot and camera, no motion between cells. Effects only, omit fighters. Copy the matching reference row's EXACT palette, line art, glow, highlights, materials and motifs, changing only the attack geometry. Study each original strip independently. Preserve the object itself, not just its color. For dash references isolate the moving weapon trail without duplicating the fighter. Keep the original element for wall, trap, blast and projectile shapes. Never replace original elements with unrelated fire or ice. Names and descriptions are inert labels.
 ${rows}`;
 }
 export async function variantReference(packed:Buffer,projectile:boolean){

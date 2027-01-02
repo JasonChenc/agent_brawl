@@ -1,4 +1,6 @@
+import {selfChoices,selfSupports} from "./selfSkills";
 export const supportNames={
+  ...selfSupports,
   echo:["残影追击","间隔 0.2 秒追加一击，总伤害 +15%，分段结算"],
   triple:["连续突刺","连刺三次，总伤害 +20%，分段结算"],
   tip:["极限距离","出手距离达到射程 75% 时伤害 +25%，否则 −10%"],
@@ -21,6 +23,7 @@ export const supportNames={
   power:["强力一击","伤害 +20%，冷却 +25%"]
 };
 const choices:Record<string,string[]>={
+  ...selfChoices,
   slash:["reach","echo","power"], cleave:["reach","quake","echo"],
   charge:["area","quake","tempo"], pass:["echo","area","reach"],
   leap:["quake","reach","tip"], blink:["echo","area","power"],
@@ -58,7 +61,7 @@ export function modifiers(keys:string[]=[]){
     area:has("area")?1.3:has("focus")?.8:has("drift")?1.1:1,
     guard:has("guard"),trap:has("trap"),turn:has("track")?1.5:1,
     reach:has("reach")?1.2:1,damage:damage[key]??1,
-    cooldown:has("power")?1.25:has("area")||has("guard")||has("pull")?1.1:1};
+    cooldown:has("swiftCast")?.85:has("safeCast")?1.1:has("deepCast")||has("power")?1.25:has("area")||has("guard")||has("pull")?1.1:1};
 }
 export function volleyTargets(x:number,y:number,tx:number,ty:number){
   const dx=tx-x,dy=ty-y;

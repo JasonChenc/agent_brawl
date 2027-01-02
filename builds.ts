@@ -1,3 +1,4 @@
+import {compatible,extrasFor,isSelf} from "./selfSkills";
 // Shared mastery slots: posture, cooldowns and protection.
 export const specs = [
  ["震地","第三招额外积累 1 格架势"],
@@ -17,3 +18,25 @@ export const links=[
  ["poison","root","毒缚","中毒延长 1 秒"],
  ["shield","drain","回流","护盾存在时额外回复 12 生命"]
 ];
+export const selfLinks=[
+ ["comfort","heavy","振威","额外积累 1 格架势"],
+ ["quickStep","pierce","疾破","破甲持续时间翻倍"],
+ ["veil","drain","护脉","额外回复 12 生命"],
+ ["ease","finish","脱困反击","本击伤害提高 15%"],
+];
+export function linksFor(skills:{delivery:string}[]){
+ const attacks=skills.filter(s=>!isSelf(s.delivery)).length;
+ return [...(attacks>=2?links:[]),...selfLinks.filter(([key])=>
+   skills.some(s=>isSelf(s.delivery)&&compatible(s.delivery,key)))];
+}
+export function buildsFor(skills:{delivery:string}[]){
+ if(!skills.some(s=>isSelf(s.delivery)))return builds;
+ return selfLinks.filter(([key])=>skills.some(s=>isSelf(s.delivery)&&compatible(s.delivery,key)))
+   .map(([key,hit,name])=>{
+     const primer=skills.findIndex(s=>isSelf(s.delivery)&&compatible(s.delivery,key));
+     const keys=skills.map(({delivery},i)=>i===primer?key:isSelf(delivery)
+       ?extrasFor(delivery).find(k=>k!==key)!
+       :hit);
+     return {id:"self-"+key,name,keys};
+   });
+}

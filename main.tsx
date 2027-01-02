@@ -1,3 +1,5 @@
+import {isSelf,extrasFor,selfForms,compatible} from "./selfSkills";
+import { SkillIcon } from "./SkillIcon";
 import {variantIndex} from "./variantForms";
 import {optionsFor,supportNames} from "./supports";
 import {loadVariant} from "./playerAtlas";
@@ -5,8 +7,10 @@ import {readyCombat} from "./combatFeedback";
 
 import {useSkillFx} from "./atlasMotion";
 import {shortBlade} from "./calibration";
-import {playerTile,playerImage,shortWeapon, standingBounds} from "./playerAtlas";
-import {drawGear} from "./secretFx";
+import {playerTile,playerImage,shortWeapon, standingBounds, fitPose} from "./playerAtlas";
+import {drawGear,gearArt,relicImage} from "./secretFx";
+import {preloadRelic} from "./relicAnimation";
+import {detailSheet} from "./sharedArt";
 import {AtlasStudio} from "./AtlasStudio";
 import {preloadAtlases,hasAtlas,previewPeak,previewCycle,skillPreview} from "./atlasMotion";
 import {artReady} from "./sharedArt";
@@ -17,11 +21,12 @@ import { secrets } from "./secrets";
 import SecretVault from "./SecretVault";
 import {TitlePicker} from "./HonorPlate";
 import {HonorPlate} from "./HonorPlate";
+import { PixelMedal } from "./PixelMedal";
 import { ActionIcon } from "./ActionIcon";
 import { Showcase } from "./Showcase";
 import { ShareCard } from "./ShareCard";
-import {statesAt,icons,stateIndex} from "./statusFx";
-import {builds,links} from "./builds";
+import {buffsAt,statesAt,icons,stateIndex} from "./statusFx";
+import {buildsFor,linksFor} from "./builds";
 import {contactFlash} from "./skillFx";
 import logText from "./CHANGELOG.md?raw";
 const releases = logText.split(/^## /m).slice(1).map(block => {
@@ -75,7 +80,6 @@ import {
   Swords,
   Bot,
   Trophy,
-  Users,
   User,
   Play,
   Pause,
@@ -85,7 +89,6 @@ import {
   Shuffle,
   Copy,
   ChevronRight,
-  Gamepad2,
   BarChart3,
 } from "lucide-react";
 import { mount, sprite } from "./art";
@@ -397,6 +400,47 @@ const bots=museBots;
 
 import Lab from "./Lab";
 import AgentLaunch from "./AgentLaunch";
+function DefenseReports({close, lab, detail}) {
+  const [fighters, setFighters] = state<any[] | null>(null);
+  const [failed, fail] = state(false);
+  effect(() => {
+    let live = true;
+    async function reload() {
+      try {
+        const rows = await api("defense-reports");
+        if (live) {
+          setFighters(rows.filter(x => x.mine && x.inbox?.length));
+          fail(false);
+        }
+      } catch {
+        if (live) fail(true);
+      }
+    }
+    function refresh() {
+      if (!document.hidden) void reload();
+    }
+    refresh();
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      live = false;
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, []);
+  if (failed) return <p role="alert">{tr("消息同步失败")}</p>;
+  if (!fighters) return <p className="noticeEmpty" role="status">…</p>;
+  if (!fighters.length) return <p className="noticeEmpty">{tr("暂无未读挑战")}</p>;
+  return fighters.map(x => (
+    <article key={x.id} className="defenseReport">
+      <h3>{fighterName(x.config,x.id)} · {tr("收到的挑战")} ({x.inbox.length})</h3>
+      <small>{x.inbox.filter(h => h.winner === 1).length}{tr(" 胜 · 净积分 ")}{x.inbox.reduce((sum,h) => sum + h.delta,0)}</small>
+      <div>
+        <button onClick={() => {close(); void detail(x);}}>{tr("战士详情")}</button>
+        <InboxReports x={x} lab={(fighter, ids) => {close(); void lab(fighter,ids);}} />
+      </div>
+    </article>
+  ));
+}
+
 function InboxReports({x, lab}) {
   return <>
     <button className="yellow" onClick={() => lab(x,x.inbox.map(h=>h.id))}>{tr("战术研究室")} · {x.inbox.length}</button>
@@ -433,7 +477,7 @@ function IdleMuse({f,m}){
     let timer=0, disposed=false;
     const paint=()=>{
       if(disposed || document.hidden)return;
-      const t=idleTick(performance.now() * (still.matches ? .75 : 1));
+      const t=idleTick(still.matches ? 400 : performance.now());
       const tick=t<46?Math.floor(t*10/46):t<52?10+Math.floor((t-46)/2):13+Math.floor((t-52)*3/20);
       const blink=homeBlink[m.index];
       const source = high.naturalWidth ? high : image;
@@ -464,7 +508,7 @@ function IdleMuse({f,m}){
       ctx.drawImage(museFrame(f,0,tick,"weapon"),0,0);
       canvas.style.visibility="visible";
       (canvas.previousElementSibling as HTMLElement).style.visibility="hidden";
-      timer=window.setTimeout(paint,still.matches ? 80 : 33);
+      if(!still.matches) timer=window.setTimeout(paint,33);
     };
     const resume=()=>{window.clearTimeout(timer);paint()};
     const image=atlas(m);
@@ -507,7 +551,7 @@ function CodexMuse({m}){
    </div>
  </div>
 }
-function PlayerAvatar({ f, tier = -1, pet = -1, secret = -1, lobby = false }) {
+function PlayerAvatar({ f, tier = -1, pet = -1, secret = -1, lobby = false, duel = false }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const petRef=useRef<HTMLCanvasElement>(null);
   effect(() => {
@@ -518,11 +562,12 @@ function PlayerAvatar({ f, tier = -1, pet = -1, secret = -1, lobby = false }) {
     const sheet=idlePartnerSheet(pet);
     const pc=petRef.current?.getContext("2d");
     const custom = hasAtlas(f);
-    const stance=custom?standingBounds(sprite(f,0,"body")):null;
-    const bounds=lobby?stance:null;
-    const size = bounds ? Math.min(115, 78 / bounds.height) : 72;
-    const feet=bounds?99:stance?32+size*(stance.top+stance.height):99;
-    const align=stance?{x:size*stance.axis,feet:feet-66,height:size*stance.height}:undefined;
+    const bounds=custom?standingBounds(sprite(f,0,"body")):null;
+    // Reserve the centre lane for VS even with a horizontal spear or wide gauntlets.
+    const pose=bounds && fitPose(bounds,lobby?82:duel?94:118,duel?84:lobby?78:68,duel?128:115);
+    const size=pose?.size ?? 72;
+    const feet=99;
+    const align=bounds?{x:pose.axis,feet:feet-66,height:size*bounds.height}:undefined;
     const density = custom || tier>=0 || secret>=0 ? 5 : 3;
     const pad=lobby?48:0;
     c.canvas.width=(128+2*pad)*density;
@@ -530,20 +575,27 @@ function PlayerAvatar({ f, tier = -1, pet = -1, secret = -1, lobby = false }) {
     let lastPose=-1;
     let id = 0, last = -1;
     function draw(now: number) {
-      id = requestAnimationFrame(draw);
-      if (reduced.matches) now *= .75;
+      if (reduced.matches) now = 400;
+      else id = requestAnimationFrame(draw);
       const tick = Math.floor(now * 0.03);
       if (tick === last) return;
       last = tick;
-      const body = cycle(idleTick(now)), tip = tips.get(body)!;
+      const poseTick = idleTick(now);
+      const body = cycle(poseTick), tip = tips.get(body)!;
       c.setTransform(density, 0, 0, density, pad*density, pad*density);
       c.clearRect(-pad,-pad,128+2*pad,112+pad);
+      if (lobby || duel) {
+        c.fillStyle="#09081988";
+        c.beginPath();
+        c.ellipse(64+(align?.x??0),feet,19,3,0,0,Math.PI*2);
+        c.fill();
+      }
       c.save();
       if(secret>=0 || bounds){
         c.translate(64, 99);
-        const scale=bounds ? .86 : .8;
+        const scale=size/96;
         c.scale(scale,scale);
-        drawGear(c,secret,tier,tick,body,false,{},align&&{x:align.x/scale,feet:(feet-99)/scale,height:align.height/scale});
+        drawGear(c,secret,tier,tick,body,false,{poseTick,bodySize:96,bodyTop:(pose?.top ?? -67)/scale},align&&{x:align.x/scale,feet:(feet-99)/scale,height:align.height/scale});
       }else{
       c.translate(64, 66);
       c.imageSmoothingEnabled = false;
@@ -552,7 +604,7 @@ function PlayerAvatar({ f, tier = -1, pet = -1, secret = -1, lobby = false }) {
       c.restore();
       c.imageSmoothingEnabled = custom;
       c.imageSmoothingQuality = "high";
-      c.drawImage(body,64-size/2,bounds ? 99-size*(bounds.top+bounds.height) : 32,size,size);
+      c.drawImage(body,64+(pose?.left ?? -36),feet+(pose?.top ?? -67),size,size);
       if(pc && pet>=0){
         const n=Math.floor(tick*.21)%16;
         if(!sheet || n!==lastPose){
@@ -568,17 +620,28 @@ function PlayerAvatar({ f, tier = -1, pet = -1, secret = -1, lobby = false }) {
     }
     function restart() {
       cancelAnimationFrame(id);
-      draw(0);
+      last=-1;
+      lastPose=-1;
+      draw(performance.now());
     }
-    if(sheet)sheet.onload=()=>{last=-1;if(reduced.matches)restart()};
+    let active=true;
+    const refresh=()=>{if(active && reduced.matches) restart()};
+    const sheets=sheet?[sheet]:[];
+    if(secret>=0){
+      sheets.push(...gearArt(secret),relicImage(secret),detailSheet("particles"));
+      void preloadRelic(secret).then(refresh);
+    }
+    if(tier>=0) sheets.push(detailSheet("rankset"),detailSheet("circles"));
+    sheets.forEach(image=>image.addEventListener("load",refresh));
     restart();
     reduced.addEventListener("change", restart);
     return () => {
-      if(sheet)sheet.onload=null;
+      active=false;
+      sheets.forEach(image=>image.removeEventListener('load',refresh));
       cancelAnimationFrame(id);
       reduced.removeEventListener("change", restart);
     };
-  }, [f, tier, pet, secret, lobby]);
+  }, [f, tier, pet, secret, lobby, duel]);
   return (
     <div className="wingPortrait">
       <canvas className={lobby?"lobbyActor":undefined} style={{imageRendering:hasAtlas(f)||tier>=0||secret>=0?"auto":"pixelated"}} ref={ref} width={384} height={336} />
@@ -595,7 +658,11 @@ function ResultPose({f,won}){
     el.width=el.height=384;
     const c=el.getContext("2d")!;
     c.imageSmoothingQuality="high";
-    playerTile(c,playerImage(f)!,won?16:17,192,192,384,f);
+    const tile=document.createElement("canvas");
+    tile.width=tile.height=512;
+    playerTile(tile.getContext("2d")!,playerImage(f)!,won?16:17,256,256,512,f);
+    const pose=fitPose(standingBounds(tile),376,350,680);
+    c.drawImage(tile,192+pose.left,370+pose.top,pose.size,pose.size);
     return el.toDataURL();
   },[f,won]);
   return <img width={90} height={90} style={{imageRendering:"auto"}} alt="" src={src}/>;
@@ -698,6 +765,14 @@ function newCollection(f) {
 function hasNewSecrets(f) {
   return Object.values<any>(f.secrets??{}).some(entry=>!entry.seen);
 }
+function CollectionIcon({index, wings}:{index:number; wings:boolean}) {
+  const columns = wings ? 3 : 4;
+  return <svg className="actionGlyph" aria-hidden="true"
+    viewBox={`${index%columns} ${Math.floor(index/columns)} 1 1`}>
+    <image href={wings ? "/shared/rankset.png" : "/shared/hd/titles.png"} width={columns} height={columns}/>
+  </svg>;
+}
+
 function NewMark() { return <em className="vaultNew">{tr("新")}</em>; }
 
 function Collection({play,f,scene,save,go,initial,preview,saveSecret,markRead}) {
@@ -769,7 +844,12 @@ function Collection({play,f,scene,save,go,initial,preview,saveSecret,markRead}) 
           {x.group===1 ? <>
             <span className="petThumb"><PetPortrait i={x.i}/></span>
             <span className="petLabel">{f.mine&&x.owned?"✓":"◇"} {tr(x.name)}</span>
-          </> : <><span>{x.group===3&&pins.includes(badges[x.i].id)?tr("已佩戴"):f.mine&&x.owned?"✓":"◇"}</span>{tr(x.name)}</>}
+          </> : <>
+            {x.group===3 ? <PixelMedal stat={badges[x.i].stat} tier={badges[x.i].tier}/> :
+              x.group===2 && x.i>=16 ? <ActionIcon name="crown"/> :
+              <CollectionIcon index={x.i} wings={x.group===0}/>}
+            <span className="vaultItemName">{x.group===3&&pins.includes(badges[x.i].id)?tr("已佩戴"):f.mine&&x.owned?"✓":"◇"} {tr(x.name)}</span>
+          </>}
         </button>)}</div>
     </div>}
   </div>;
@@ -846,7 +926,12 @@ function BattleStates({m, t, i}) {
     silence: "沉默", disarm: "缴械", weaken: "输出降低", guard: "格挡",
   };
   const active=statesAt(m.events,t,i).filter(e=>e.type!=="heal" && (e.type!=="guard" || m.frames[t][i][6]!==0));
+  const buffs=buffsAt(m.events,t).filter(e=>e.i===i&&e.kind!=="barrier");
   return <div className="battleStates">
+    {buffs.map(e=><span key={e.kind} data-effect={e.kind} style={{color:"#ffd678"}}>
+      {tr(selfForms[e.kind]?.[0]??"轻步")} {(Math.ceil((e.until-t)/3)/10).toFixed(1)}s
+      <i style={{width:100*(e.until-t)/e.duration+"%"}}/>
+    </span>)}
     {active.map(e => <span key={e.type} data-effect={e.type} style={{color:icons[e.type][0]}}>
       <svg aria-hidden="true" viewBox={`${stateIndex.indexOf(e.type)%4*64} ${Math.floor(stateIndex.indexOf(e.type)/4)*64} 64 64`}>
         <image href="/shared/status.png" width="256" height="256"/>
@@ -864,7 +949,7 @@ function Stage({ suspended, m, open, play, finish, next }) {
     [paused, pause] = state(false),
     [speed, change] = state(1);
   const ctl = control.current,
-    maxHp=m.frames[0][0][2];
+    maxHp=m.input[0].skills.some(s=>s.delivery==="sacrifice")?1500:m.frames[0][0][2];
   const [end,setEnd]=state(false);
 
   ctl.pause = paused || !!suspended;
@@ -964,7 +1049,7 @@ function Stage({ suspended, m, open, play, finish, next }) {
         {m.input.map((f, i) => (
           <div key={i} style={{ color: sides[i] }}>
             <div className="namedFighter">
-              <b className={museOf(f)?"museName":undefined}>P{i + 1}　{fighterName(f, m.ids?.[i])}</b>
+              <b title={fighterName(f,m.ids?.[i])} className={museOf(f)?"museName":undefined}>P{i + 1}　{fighterName(f, m.ids?.[i])}</b>
               <HonorPlate id={m.honors?.[i]}/>
               <small>{m.frames[t][i][2]} HP</small>
             </div>
@@ -1051,7 +1136,7 @@ function Stage({ suspended, m, open, play, finish, next }) {
               <b>{m.frames[t][i][2]} HP</b>
             </div>)}
           </div>
-          <strong>
+          <strong className="resultBanner">
             {(m.localRun ? m.winner===0 : m.winner>=0) && <svg className="winnerCup" viewBox="0 0 20 20" shapeRendering="crispEdges" aria-hidden="true">
               <path fill="#ac5c2a" d="M4 2h12v1h4v6h-2v2h-4v2h-3v3h4v3H5v-3h4v-3H6v-2H2V9H0V3h4z"/>
               <path fill="#ffcd59" d="M4 2h12v6h-2v3h-3v5h3v2H6v-2h3v-5H6V8H4zM0 3h4v2H2v3h2v2H2V8H0zM16 3h4v5h-2v2h-2V8h2V5h-2z"/>
@@ -1098,13 +1183,13 @@ function Stage({ suspended, m, open, play, finish, next }) {
           {next?.retry && <button className="yellow retryPlan" onClick={next.retry}>
             <Swords/>{tr(museOf(m.input[0])?"再战一场":"换战术再战")}
           </button>}
-          <div className="flex gap-2">
+          <div className="resultActions">
             <button onClick={toggle}>
               <RotateCcw />
               {tr("重播")}
             </button>
             <button onClick={showReport}>
-              {tr("查看战报")}
+              <ActionIcon name="chart"/>{tr("查看战报")}
             </button>
             <button className={next?.create || next?.retry ? "" : "yellow"} onClick={next?.run ?? play}>
               {tr(next?.label ?? "再战一场")}
@@ -1156,24 +1241,43 @@ function SkillSample({f, skill, slot}) {
     const start=performance.now();
     let id=0;
     const motion=matchMedia("(prefers-reduced-motion: reduce)");
+    const muse=museOf(f);
+    let once=playback>0 && motion.matches;
+    let disposed=false;
     function draw(now:number){
-      const t=((now-start)/(motion.matches ? 1500 : 1000))%1;
+      const elapsed=(now-start)/1000;
+      const still=motion.matches && (!once || elapsed>=1);
+      const t=still ? (muse ? .48 : previewPeak(f,slot)) : elapsed%1;
       c.setTransform(1,0,0,1,96,96);
       c.clearRect(-96,-96,192,192);
-      const impact=t>=.35;
-      const progress=impact?(t-.35)/.65:t/.35;
-      if(museOf(f)){
+      if(muse){
         c.scale(.58,.58);
         musePreview(c,f,slot,t);
       }else {
         c.translate(-96,-96);
-        skillPreview(c,f,slot,t,192,192);
+        skillPreview(c,f,slot,t,192,192,still);
       }
 
-      id=requestAnimationFrame(draw);
+      if(!still) id=requestAnimationFrame(draw);
     }
+    function refresh(){
+      cancelAnimationFrame(id);
+      once=false;
+      draw(performance.now());
+    }
+    motion.addEventListener("change",refresh);
     draw(start);
-    return ()=>cancelAnimationFrame(id);
+    if(motion.matches) void Promise.allSettled([readyCombat(),loadVariant(f,slot),muse && atlas(muse).decode()]).then(()=>{
+      if(!disposed && motion.matches) {
+        cancelAnimationFrame(id);
+        draw(performance.now());
+      }
+    });
+    return ()=>{
+      disposed=true;
+      motion.removeEventListener("change",refresh);
+      cancelAnimationFrame(id);
+    };
   },[playback,f.atlas,f.fxAuto,f.fxFlip,f.name,f.weapon,f.color,skill.tint,skill.accent,skill.delivery,slot]);
   return <button type="button" style={{flexDirection:"column",minWidth:0,padding:3}} onClick={()=>replay(n=>n+1)}>
     <canvas ref={ref} width={192} height={192} style={{width:"100%",maxWidth:96,imageRendering:"pixelated"}}/>
@@ -1222,6 +1326,7 @@ function Look({ f, original = null }) {
 }
 
 const rangedForms = {
+  ...selfForms,
   ...Object.fromEntries(Object.entries(catalog.attacks).map(([key,v])=>[key,[v.name,v.description]])),
   mine: ["埋设陷阱","在目标位置埋雷，0.3 秒后触发，最多等待 2 秒"],
   link: ["持续连线","连线 1 秒造成伤害，离开射程可躲开"],
@@ -1239,13 +1344,14 @@ function MoveDemo({f,i}){
   effect(()=>{
     let frame=0;
     const ctx=ref.current!.getContext("2d")!;
-    const reduce=matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const motion=matchMedia("(prefers-reduced-motion: reduce)");
+    let reduce=motion.matches;
     const start=performance.now();
     const cycle=previewCycle(f,i);
     function draw(now:number){
       ctx.setTransform(ctx.canvas.width/360,0,0,ctx.canvas.height/142,0,0);
       ctx.clearRect(0,0,360,142);
-      skillPreview(ctx,f,i,reduce?previewPeak(f,i):Math.min(1,((now-start)%(cycle+400))/cycle),360,142);
+      skillPreview(ctx,f,i,reduce?previewPeak(f,i):Math.min(1,((now-start)%(cycle+400))/cycle),360,142,reduce);
       if(!reduce)frame=requestAnimationFrame(draw);
     }
     let disposed=false;
@@ -1257,10 +1363,24 @@ function MoveDemo({f,i}){
     });
     observer.observe(ctx.canvas);
     draw(start);
-    if(reduce)void Promise.all([readyCombat(),loadVariant(f,i)]).then(()=>{if(!disposed)draw(start)});
-    return ()=>{disposed=true;observer.disconnect();cancelAnimationFrame(frame)};
+    function updateMotion(){
+      reduce=motion.matches;
+      cancelAnimationFrame(frame);
+      draw(performance.now());
+      if(reduce)void Promise.allSettled([readyCombat(),loadVariant(f,i)]).then(()=>{if(!disposed && reduce)draw(start)});
+    }
+    motion.addEventListener("change",updateMotion);
+    if(reduce)updateMotion();
+    return ()=>{disposed=true;motion.removeEventListener("change",updateMotion);observer.disconnect();cancelAnimationFrame(frame)};
   },[i,f.atlas,f.fxFlip,f.fxAuto,f.skills[i].delivery,f.supports]);
   return <canvas ref={ref} width={360} height={142} aria-hidden="true"/>;
+}
+function selfSummary(s){
+  const k=s.delivery;
+
+  const duration=k==="stealth"||k==="sanctuary";
+  const unit=duration?"s":["mend","barrier","evade","lifeline","purify"].includes(k)?"":"%";
+  return tr(selfForms[k][0])+" "+(duration?+(s.magnitude/30).toFixed(2):s.magnitude)+unit;
 }
 function SkillTree({ setVisual,f, base, selected, setSelected, setSupports }) {
   const forms = rangedForms;
@@ -1272,6 +1392,8 @@ function SkillTree({ setVisual,f, base, selected, setSelected, setSupports }) {
   const shown=original?{...f,supports:[[],[],[]]}:f;
   const s = base.skills[i];
   const actual=compile(develop(shown,selected)).skills[i];
+  const links=linksFor(base.skills);
+  const builds=buildsFor(base.skills);
   const ready=links.filter(([a,b])=>selected.includes(a)&&selected.includes(b));
   const linkRow=([a,b,name,bonus])=>{
     const label=k=>(selected.includes(k)?tr(skillLabels[selected.indexOf(k)])+" · ":"")+tr(effects[k][0]);
@@ -1288,7 +1410,10 @@ function SkillTree({ setVisual,f, base, selected, setSelected, setSupports }) {
       ),
     ).skills[i];
   const active = selected[i];
-  const group=category<0?Math.max(0,paths.findIndex(p=>p.keys.includes(active))):category;
+  const self=isSelf(s.delivery);
+  const available=self?[{name:"自身增益",keys:extrasFor(s.delivery),power:0,range:0}]:paths;
+  const mixed=base.skills.some(v=>isSelf(v.delivery));
+  const group=category<0?Math.max(0,available.findIndex(p=>p.keys.includes(active))):category;
   return (
     <div className="branchTree">
       <div className="skillPanels">{["逐招调整","推荐流派"].map((name,n)=>
@@ -1302,7 +1427,8 @@ function SkillTree({ setVisual,f, base, selected, setSelected, setSupports }) {
       <div className="treeTabs">
         {base.skills.map((v, j) => (
           <button key={j} aria-pressed={j === i} onClick={() => {tab(j);compare(false);chooseCategory(-1)}}>
-            <b>
+            <b className="slotLabel">
+              <ActionIcon name={j===0?"blades":j===1?"shield":"crystal"}/>
               {tr(skillLabels[j])} · {v.name}
             </b>
             <span>
@@ -1316,31 +1442,31 @@ function SkillTree({ setVisual,f, base, selected, setSelected, setSupports }) {
       <div className="treeChoices">
       <div className="originLine"><b>01　{tr(forms[s.delivery][0])}</b><span>{tr(forms[s.delivery][1])}</span></div>
       <div className="supportBox">
-        <b>02　{tr("技能进化")} <small>{tr("可选一项，再点取消")}</small></b>
+        <b><ActionIcon name="tree"/>02　{tr("技能进化")} <small>{tr("可选一项，再点取消")}</small></b>
         <div className="moveList" role="group" aria-label={tr("技能进化")}>
           {optionsFor(s.delivery).map(k=>{
             const active=f.supports[i].includes(k);
             const [title,detail]=supportNames[k];
             return <button key={k} data-support={k} aria-pressed={active}
               onClick={()=>{compare(false);setSupports(f.supports.map((row,j)=>j!==i?row:active?[]:[k]))}}>
-              <b>{tr(title)}{active?" ✓":""}</b><span>{tr(detail)}</span>
+              <b><SkillIcon name={k}/>{tr(title)}{active?" ✓":""}</b><span>{tr(detail)}</span>
             </button>
           })}
         </div>
       </div>
-      <div className="effectTitle">03　{tr("附加效果")} <small>{active?tr(effects[active][0]):tr("待选择")}</small></div>
-      <div className="pathFilter">{paths.map((path,n)=><button key={path.name} aria-pressed={group===n} onClick={()=>chooseCategory(group===n?-1:n)}>{tr(path.name)}{path.keys.includes(active)?" ✓":""}</button>)}</div>
+      <div className="effectTitle"><ActionIcon name="crystal"/>03　{tr("附加效果")} <small>{active?tr(effects[active][0]):tr("待选择")}</small></div>
+      <div className="pathFilter">{available.map((path,n)=><button key={path.name} aria-pressed={group===n} onClick={()=>chooseCategory(group===n?-1:n)}>{tr(path.name)}{path.keys.includes(active)?" ✓":""}</button>)}</div>
       <div className="branches">
-        {paths.map((path) => {
+        {available.map((path) => {
           const v = stats(path.keys[0]);
           const picked = path.keys.includes(active);
           return (
-            <div key={path.name} hidden={paths[group]!==path} className={picked ? "lit" : ""}>
+            <div key={path.name} hidden={available[group]!==path} className={picked ? "lit" : ""}>
               <h4>
                 {tr(path.name)}{" "}
                 <span>
                   {tr(
-                    path.power
+                    self ? "自身增益" : path.power
                       ? "伤害 +" + (v.damage - s.damage)
                       : path.range ? "射程 +" + (v.reach - s.reach)
                       : path.name === "异常" ? "持续伤害"
@@ -1357,7 +1483,7 @@ function SkillTree({ setVisual,f, base, selected, setSelected, setSupports }) {
                   }
                 >
                   <b>
-                    {tr(effects[k][0])}
+                    <SkillIcon name={k}/>{tr(effects[k][0])}
                     {active === k ? " ✓" : ""}
                   </b>
                   <span>{tr(effects[k][1])}</span>
@@ -1377,10 +1503,7 @@ function SkillTree({ setVisual,f, base, selected, setSelected, setSupports }) {
           {variantIndex(f,i)<0&&!useSkillFx({...f,fxAuto:0},i)&&<button aria-pressed={useSkillFx(f,i)} onClick={()=>setVisual(v=>({...v,fxAuto:v.fxAuto^(1<<i)}))}>{tr("使用标准特效")}</button>}
         </div>}
         <span>
-          {tr("基础伤害 ")}
-          {actual.damage}
-          {tr("　射程 ")}
-          {actual.reach}
+          {self?selfSummary(actual):<>{tr("基础伤害 ")}{actual.damage}{tr("　射程 ")}{actual.reach}</>}
           {tr("　冷却 ")}
           {+actual.cd.toFixed(2)}
           {tr(" 秒")}
@@ -1390,7 +1513,8 @@ function SkillTree({ setVisual,f, base, selected, setSelected, setSupports }) {
           <strong><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M10 14l4-4m-6 1-3 3a4 4 0 0 0 6 6l4-4m1-3 3-3a4 4 0 0 0-6-6L9 8"/></svg>{tr("已激活联动")} · {ready.length}</strong>
           {ready.map(linkRow)}
           <details><summary>{tr("查看联动条件")}</summary>
-          <p>{tr("先施加左侧状态，趁状态有效时用右侧技能首击命中。格挡时不触发，每次释放最多触发一次。")}</p>
+          {mixed&&<p>{tr("自施后 3 秒内，配对攻击首击造成伤害时触发一次。格挡不触发。")}</p>}
+          {base.skills.filter(s=>!isSelf(s.delivery)).length>=2&&<p>{tr("先施加左侧状态，趁状态有效时用右侧技能首击命中。格挡时不触发，每次释放最多触发一次。")}</p>}
           {links.filter(row=>!ready.includes(row)).map(linkRow)}</details>
         </div>
       </div>
@@ -1436,7 +1560,7 @@ function Review({ d, refresh, copy, original }) {
       if (
         Array.isArray(v) &&
         v.length === 3 &&
-        v.every((k) => k === "" || Object.hasOwn(effects, k))
+        v.every((k,j) => k === "" || (Object.hasOwn(effects, k)&&compatible(f.skills[j].delivery,k)))
       )
         return v;
     } catch {}
@@ -1447,7 +1571,7 @@ function Review({ d, refresh, copy, original }) {
       sessionStorage.setItem("tree." + d.id, JSON.stringify(branches));
   }, [branches]);
   const remaining = branches.filter(k => !Object.hasOwn(effects,k)).length;
-  const preset = builds.find(b=>b.keys.every((k,i)=>k===branches[i]));
+  const preset = buildsFor(f.skills).find(b=>b.keys.every((k,i)=>k===branches[i]));
   const [busy, setBusy] = state(false);
   const points = f.points.length === 4 ? [...f.points, 10, 10] : f.points;
   const groups = [
@@ -1522,11 +1646,8 @@ function Review({ d, refresh, copy, original }) {
                 <b style={{ color: skillColor(s,f.color) }}>
                   {tr(skillLabels[i])} · {s.name}
                 </b>
-                　{tr(s.description)}
-                {tr("　伤害 ")}
-                {s.damage}
-                {tr("　射程 ")}
-                {s.reach}
+                　{isSelf(s.delivery)?selfSummary(s):<>{tr(s.description)}
+                {tr("　伤害 ")}{s.damage}{tr("　射程 ")}{s.reach}</>}
                 {tr("　冷却")} {+s.cd.toFixed(2)}
                 {tr(" 秒")}
               </p>
@@ -2013,16 +2134,13 @@ function Detail({ lab, initialTab = "概览", f, item, refresh, edit, sync, wing
                       ].filter(Boolean).map(label=>tr(label)).filter(Boolean).join(" · ")}
                     </span>
                     <em>
-                      {s.damage}
-                      {tr(" 伤害")}
+                      {isSelf(s.delivery)?selfSummary(s):<>{s.damage}{tr(" 伤害")}</>}
                     </em>
                     <span>{+s.cd.toFixed(2)}s</span>
                   </button>
                   {tab === "技能" && (
                     <p>
-                      {tr(s.description)}
-                      {tr(" · 射程 ")}
-                      {s.reach}
+                      {isSelf(s.delivery)?s.description.split(" · ").map(v=>tr(v)).join(" · "):<>{tr(s.description)}{tr(" · 射程 ")}{s.reach}</>}
                     </p>
                   )}
                 </div>
@@ -2202,7 +2320,7 @@ function Report({ lab, m, copy, retry, mine, review, seek }) {
     row = m.report.counts[side];
   const worst = row
     .map((s, i) => ({ ...s, i }))
-    .filter((s) => s.casts > 0)
+    .filter((s) => s.casts > 0 && !isSelf(f.skills[s.i]?.delivery))
     .sort((a, b) => b.casts - b.hits - (a.casts - a.hits))[0];
   const missed = worst && worst.casts > worst.hits;
   const proposed = missed ? "rush" : f.guardStyle==="agile" ? "kite" : "guard";
@@ -2238,7 +2356,7 @@ function Report({ lab, m, copy, retry, mine, review, seek }) {
     return text;
   };
   const stats = m.report.counts.map((rows,statsIndex) => {
-    const sum = (k) => rows.reduce((n, r) => n + (r[k] ?? 0), 0);
+    const sum = (k) => rows.reduce((n, r, j) => n + (k==="casts"&&isSelf(m.input[statsIndex].skills[j]?.delivery)?0:r[k]??0), 0);
     return [
       sum("damage"),
       sum("casts") ? Math.round((sum("hits") * 100) / sum("casts")) + "%" : "—",
@@ -2403,10 +2521,10 @@ function Report({ lab, m, copy, retry, mine, review, seek }) {
                   <tr key={j}>
                     <td>{matchSkill(m, i, j)}</td>
                     <td>
-                      {r.hits}/{r.casts}
+                      {isSelf(m.input[i].skills[j]?.delivery)?"—":r.hits}/{r.casts}
                     </td>
                     <td>
-                      {r.casts ? Math.round(r.accuracy * 100) + "%" : "—"}
+                      {r.casts&&!isSelf(m.input[i].skills[j]?.delivery) ? Math.round(r.accuracy * 100) + "%" : "—"}
                     </td>
                     <td>{r.impacts ?? "—"}</td>
                     <td>{r.damage}</td>
@@ -2576,20 +2694,25 @@ function App() {
     let blink = 0, poll = 0, epoch = 0;
     const seen = new Map<string, Set<string>>();
     const away = () => document.hidden || !document.hasFocus();
+    const latest = new Map<string,number>();
     async function check(source: string, generation: number) {
+      const sequence = (latest.get(source) || 0) + 1;
+      latest.set(source,sequence);
       try {
         const data = await api(source);
-        if (generation !== epoch) return;
+        if (generation !== epoch || latest.get(source) !== sequence) return;
         const ids: string[] = Array.isArray(data) ? data : data.ids;
         if (!Array.isArray(ids)) return;
         const previous = seen.get(source);
         seen.set(source, new Set(ids));
-        if (!previous || !away() || blink || !ids.some(id => !previous.has(id) &&
+        if (!previous || blink || !ids.some(id => !previous.has(id) &&
           (Array.isArray(data) || data.signed || !localStorage.getItem("notice." + id)))) return;
         const alertTitle = "【" + tr("新消息") + "】" + original;
+        let ticks = 0;
         document.title = alertTitle;
         blink = window.setInterval(() => {
           document.title = document.title === original ? alertTitle : original;
+          if (!away() && ++ticks >= 6) stop();
         }, 1200);
       } catch { /* Retry on the next background check. */ }
     }
@@ -2597,20 +2720,17 @@ function App() {
       if (me) void check("challenge-ids", epoch);
       if (authOptions.notices) void check("notices?summary=ids", epoch);
     }
-    function sync() {
-      epoch++;
-      clearInterval(poll);
-      if (!away()) {
-        clearInterval(blink);
-        blink = 0;
-        document.title = original;
-        seen.clear();
-        return;
-      }
-      sample();
-      poll = window.setInterval(sample, 30000);
+    function stop() {
+      clearInterval(blink);
+      blink = 0;
+      document.title = original;
     }
-    sync();
+    function sync() {
+      if (!away()) stop();
+      sample();
+    }
+    sample();
+    poll = window.setInterval(sample, 15000);
     window.addEventListener("blur", sync);
     window.addEventListener("focus", sync);
     document.addEventListener("visibilitychange", sync);
@@ -2810,7 +2930,10 @@ function App() {
           message(rival?.mine ? "这是你自己的擂台" : "擂台已失效");
           history.replaceState(null, "", "/");
         } else {
-          setMap(Number.isInteger(arena) && arenas[arena] ? arena : 0);
+          const stage = Number.isInteger(arena) && arenas[arena] ? arena : 0;
+          const climate = params.get("season");
+          if (climate && /^[0-3]$/.test(climate)) setSeasons(prev=>({...prev,[stage]:Number(climate)}));
+          setMap(stage);
           open({ duel, fighter: roster[0].id });
         }
       }
@@ -2913,7 +3036,7 @@ function App() {
     const draft = studio && drafts.find(d=>d.fid===x.id);
     return (
       <article
-        className="flex items-center gap-3 flex-wrap"
+        className={"flex items-center gap-3 flex-wrap" + (studio ? " studioFighter" : "")}
         key={x.id}
         data-origin={
           page !== 1 ? undefined : x.mine ? "mine" : x.v ? "player" : "preset"
@@ -3049,6 +3172,7 @@ function App() {
     go(0);
     window.scrollTo(0, 0);
   }
+  const pageIcons = ["arena","roster","cup","agent","blades"] as const;
   const title = ["竞技场", "战士广场", "排行榜", "Agent 工作室", "排位"];
   const connect = demo ? (
     <span>{tr("试玩版")}</span>
@@ -3086,7 +3210,7 @@ function App() {
             PIX<em>BRAWL</em>
           </button>
           <div className="links">
-            {[Gamepad2, Users, Trophy, Bot, Swords].map((Icon, i) => (
+            {pageIcons.map((icon, i) => (
               <button
                 key={i}
                 aria-current={page === i ? "page" : undefined}
@@ -3097,7 +3221,7 @@ function App() {
                   refresh();
                 }}
               >
-                <Icon />
+                <ActionIcon name={icon} />
                 {tr(title[i])}
               </button>
             ))}
@@ -3146,7 +3270,7 @@ function App() {
                             pet={choices[i].pet ?? -1}
                             tier={choices[i].outfit ?? -1}
                           />
-                          <strong><b>{tr(i ? "对战人" : "出战人")}</b>{fighterName(config, choices[i].id)}<small>{tr(weaponLabel(config))}</small></strong>
+                          <strong title={fighterName(config, choices[i].id)}><b>{tr(i ? "对战人" : "出战人")}</b>{fighterName(config, choices[i].id)}<small>{tr(weaponLabel(config))}</small></strong>
                           <button className="swapFighter" aria-haspopup="dialog"
                             aria-label={tr(i ? "对战人" : "出战人") + " · " + fighterName(config, choices[i].id)}
                             onClick={() => setPicker(i ? "对战人" : "出战人")} />
@@ -3215,7 +3339,7 @@ function App() {
                       </button>
                     )}
                     {active.mine && !museOf(active.config) && <>
-                    <button className="vaultLink" onClick={()=>open({vault:true})}><ActionIcon name="cup" /><span>{tr("收藏图鉴")}{(newCollection(active).size>0||hasNewSecrets(active))&&<NewMark/>}</span></button>
+                    <button className="vaultLink" onClick={()=>open({vault:true})}><ActionIcon name="chest" /><span>{tr("收藏图鉴")}{(newCollection(active).size>0||hasNewSecrets(active))&&<NewMark/>}</span></button>
                     <button className="friendLink" onClick={()=>open({ invite:active })}>
                       <ActionIcon name="invite" /><span>{tr("好友擂台")}<small>{tr("邀请好友")}</small></span>
                     </button>
@@ -3309,7 +3433,9 @@ function App() {
             )}
             {m.mode === "待出战" && (
               <>{authOptions.campaigns && <CampaignCard key={String(me)} canFight={active.mine && list.some(x=>x.id===pair[1]&&!x.mine)} fight={id=>startFight(pair[0],pair[1],"default",false,false,id)}/>}
-              {authOptions.notices && <NoticeCenter openPatches={()=>open({patches:true})} key={String(me)} idle={ready&&!dialog&&!picker} />}
+              {authOptions.notices && <NoticeCenter
+                renderReports={close => <DefenseReports close={close} lab={lab} detail={detail} />}
+                openPatches={()=>open({patches:true})} key={String(me)} idle={ready&&!dialog&&!picker} />}
               <button className="patchLink" onClick={() => open({ patches: true })}>
                 <b>{releases[0].heading.split(" ")[0]}</b> {tr("更新日志")} ›
               </button></>
@@ -3318,7 +3444,7 @@ function App() {
         ) : (
           <>
             <h1 className="pageTitle" style={{backgroundImage: "linear-gradient(90deg,#101228 1%,#10122891 42%,transparent 95%),url(" + mapPreview(page) + ")"}}>
-              {React.createElement([Gamepad2, Users, Trophy, Bot, Swords][page])}
+              <ActionIcon name={pageIcons[page]} />
               {tr(title[page])}
             </h1>
             {page === 4 &&
@@ -3357,10 +3483,7 @@ function App() {
                       </button>
                     </article>
                   ))}
-                  <h2>{tr("收到的挑战")}</h2>
-                  {!mine.some((x) => x.inbox?.length) && (
-                    <p>{tr("暂无未读挑战")}</p>
-                  )}
+                  {mine.some(x=>x.inbox?.length) && <h2>{tr("收到的挑战")}</h2>}
                   {mine
                     .filter((x) => x.inbox?.length)
                     .map((x) => (
@@ -3504,14 +3627,14 @@ function App() {
               }}/>}
             {dialog.showcase && <Showcase initial={dialog.showcase} active={vaultOwner.config} scene={scene} />}
             {dialog.lab && <Lab {...dialog.lab} api={api} close={closeDialog} />}
-            {(dialog.invite || dialog.poster) && <ShareCard fighter={dialog.invite} match={dialog.poster} map={map} copy={copy} />}
+            {(dialog.invite || dialog.poster) && <ShareCard fighter={dialog.invite} match={dialog.poster} map={map} season={season<0?seasonAt(Date.now()):season} copy={copy} />}
             {dialog.duel && <div className="modePick friendMatch">
               <h2>{tr("好友擂台")}</h2>
               <p>{tr(arenas[map].name)} · {tr("不计排位")}</p>
-              <div className="friendPair" style={{backgroundImage: "linear-gradient(#10122766,#101227b3),url(" + mapPreview(map) + ")"}}>
+              <div className="friendPair" style={{backgroundImage: "linear-gradient(#10122766,#101227b3),url(" + mapPreview(map,season) + ")"}}>
                 {[dialog.fighter,dialog.duel].map((id,i)=>{
                   const x=all.find(f=>f.id===id);
-                  return x && <div key={id}><b>{tr(i ? "邀请方" : "我方")}</b><WingedAvatar f={x.config} tier={x.outfit??-1} pet={x.pet??-1}/><strong>{fighterName(x.config,id)}</strong></div>
+                  return x && <div key={id}><b>{tr(i ? "邀请方" : "我方")}</b><WingedAvatar duel f={x.config} tier={x.outfit??-1} pet={x.pet??-1}/><strong>{fighterName(x.config,id)}</strong></div>
                 })}
               </div>
               <label>{tr("选择出战战士")}

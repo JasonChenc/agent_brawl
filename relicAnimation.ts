@@ -29,10 +29,10 @@ function frame(c: CanvasRenderingContext2D, name: string, phase: number,
   c.globalAlpha = alpha;
 }
 
-export type GearMotion = {moving?:boolean, attack?:boolean, victory?:number};
+export type GearMotion = {poseTick?:number,bodySize?:number,bodyTop?:number,moving?:boolean, attack?:boolean, victory?:number};
 const sequences: Record<number,string> = {
-  0:"crimson",3:"wing",11:"fox",13:"star",16:"arc",20:"aurora",
-  22:"data",23:"helix",24:"core",26:"holo",
+  3:"wing",13:"star",16:"arc",20:"aurora",
+  22:"data",23:"helix",
 };
 export function preloadRelic(id:number) {
   const names=id===28?["reunion"]:id===3 ? ["wing","embers","phoenix"] : sequences[id] ? [sequences[id]] : [];
@@ -53,20 +53,16 @@ export function animateRelic(c:CanvasRenderingContext2D,id:number,outfit:number,
   const edge=ranked ? rankSpan[outfit]*4/3 : muse ? 54 : 41;
   c.save();
   c.imageSmoothingEnabled=true;
-  if (id===0 || id===26) {
-    // Overlap two dissolves, fading in the first frame instead of flashing at the seam.
-    for(const offset of [0,4]){
-      const u=(phase+offset)%8;
-      c.save();
-      c.scale(-1,1);
-      frame(c,name,u,edge-1+u*2,-46+4*Math.sin(angle+offset),82,78,Math.min(1,u)*.86);
-      c.restore();
-    }
-  } else if(id===13){
-    for(let j=0;j<8;j++){
-      const a=angle+j*Math.PI/4;
-      const size=18+9*Math.sin(2*angle+j);
-      frame(c,name,phase+j,Math.min(73,edge+9)*Math.cos(a),-46+43*Math.sin(a),size,size);
+  if(id===13){
+    // A loose constellation with a travelling pulse, clear of the face.
+    const t=tick*Math.PI/120;
+    for(let j=0;j<5;j++){
+      const a=t-j*1.25;
+      const x=(j<3?-1:1)*(edge-4+6*Math.sin(a));
+      const y=-[26,61,82,39,72][j]+4*Math.cos(a);
+      const glow=(1+Math.cos(a))*.5;
+      const size=15+13*glow;
+      frame(c,name,tick/15+j,x,y,size,size,.42+.54*glow);
     }
   } else for(const side of [-1,1]){
     c.save();
@@ -96,12 +92,6 @@ export function animateRelic(c:CanvasRenderingContext2D,id:number,outfit:number,
       }
       if(motion.moving && side===-1)
         frame(c,"embers",phase,-63,-14+4*Math.sin(angle),30,34);
-    }else if(id===11){
-      for(let j=0;j<3;j++){
-        const t=angle*2+j*2.1+side;
-        const size=53-j*9;
-        frame(c,name,p+2*j,-edge+7*Math.sin(t),-21-j*21+6*Math.cos(t),size,size);
-      }
     }else if(id===16){
       frame(c,name,p*1.45,-edge+6*Math.sin(angle*2),-49,65,141,.9);
       frame(c,name,p*1.6+2,-edge+11,-40,39,100,.56);
@@ -115,9 +105,6 @@ export function animateRelic(c:CanvasRenderingContext2D,id:number,outfit:number,
       }
     }else if(id===23){
       frame(c,name,p,-edge+5*Math.sin(angle*2),-46,61,116);
-    }else if(id===24){
-      const size=side<0?42:28;
-      frame(c,name,p,-edge,-36+15*Math.sin(angle*side),size,size);
     }
     c.restore();
   }
@@ -126,7 +113,7 @@ export function animateRelic(c:CanvasRenderingContext2D,id:number,outfit:number,
     frame(c,"phoenix",phase,0,-66-42*q,100,78,Math.sin(Math.PI*q));
   }
   c.restore();
-  return id!==0 && id!==26;
+  return true;
 }
 
 // One apparition at a time, synchronized to the replay clock.

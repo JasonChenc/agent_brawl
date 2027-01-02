@@ -37,6 +37,26 @@ const purged = [
   "bleed",
   "pierce",
 ];
+const buffTimelines=new WeakMap<any[],any[]>();
+export function buffsAt(events:any[],tick:number){
+  let rows=buffTimelines.get(events);
+  if(!rows){
+    rows=[];
+    const live=new Map<string,any>();
+    for(const e of events){
+      if(e.type!=="buff"&&e.type!=="buffEnd")continue;
+      const id=e.i+"/"+e.kind;
+      const previous=live.get(id);
+      if(previous)previous.until=Math.min(previous.until,e.t);
+      if(e.type==="buff"){
+        const row={...e,duration:e.until-e.t};
+        rows.push(row);live.set(id,row);
+      }else live.delete(id);
+    }
+    buffTimelines.set(events,rows);
+  }
+  return rows.filter(e=>e.t<=tick&&tick<e.until);
+}
 const timelines = new WeakMap<any[], any[][]>();
 export function statesAt(events: any[], tick: number, i: number, tail = 0) {
   let rows = timelines.get(events);
@@ -56,6 +76,8 @@ export function statesAt(events: any[], tick: number, i: number, tail = 0) {
       if (e.type === "absorb" && e.until === e.t) stop(e.i, "shield");
       if (e.type === "detonate") stop(target, "mark");
       if (e.type === "synergy" && e.name === "引燃") stop(target, "burn");
+      if(e.type==="releaseSlow")stop(e.i,"slow");
+      if(e.type==="releaseRoot")stop(e.i,"root");
       if (e.type === "cleanse") for (const k of purged) stop(e.i, k);
       if (!(e.type in icons) || !(e.until > e.t) || !rows[target]) continue;
       stop(target, e.type);
@@ -77,6 +99,7 @@ export function paintStatus(
   age: number,
   expiry: number,
   calm: boolean,
+  recovery?: string,
 ) {
 
   if(k==="pierce" && fracture?.naturalWidth){
@@ -92,10 +115,13 @@ export function paintStatus(
   if(!calm && (k==="burn"||k==="bleed"||k==="poison"||k==="heal"||k==="cleanse"||k==="slow"||k==="shield")){
     const [x,y,w,h]=placement[k];
     const cycle=k==="burn"?16:k==="shield"?32:24;
-    const phase=Math.max(0,age)%cycle/cycle;
+    const single=k==="heal"||k==="cleanse";
+    const phase=single?Math.min(1,age/(k==="cleanse"?21:18)):Math.max(0,age)%cycle/cycle;
     c.save();
     c.globalAlpha*=Math.max(0,1-Math.max(0,expiry)/9)*(k==="shield"?.55:k==="cleanse"?.62:.86);
-    const drawn=feedback(c,k,phase,x,y,w,h);
+    const drawn=(k==="heal"&&recovery==="regen"&&
+      feedback(c,"regen",phase,0,-21-phase*19,99,62)) ||
+      feedback(c,k,phase,x,y,w,h);
     c.restore();
     if(drawn)return;
   }

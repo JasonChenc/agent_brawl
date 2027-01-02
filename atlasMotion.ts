@@ -1,6 +1,8 @@
+import {isSelf} from "./selfSkills";
+import {accentFrame} from "./combatAccents";
 import {bodyMoves,phases,shapes,areas} from "./attacks";
 import {modifiers,volleyTargets} from "./supports";
-import {variantImage,loadVariant} from "./playerAtlas";
+import {variantImage,loadVariant,standingBounds,fitPose} from "./playerAtlas";
 import {variantIndex} from "./variantForms";
 import {skillColor} from "./engine";
 import type {CombatClip} from "./combatFeedback";
@@ -146,7 +148,9 @@ export function atlasPose(
       (a
         ? a.j === 3
           ? 8 + Math.floor(8 * u)
-          : 16 + Math.floor(4 * u)
+          : isSelf(a.kind??f?.skills?.[a.j]?.delivery)
+            ? (u<.8?16:0)
+            : 16 + Math.floor(4 * u)
         : s.moving
           ? [2,3,4,5,32,33][Math.floor(s.time / 4) % 6]
           : s.time % 72 > 67
@@ -249,7 +253,7 @@ export function effectSize(kind:string, span:number, size:number) {
 }
 // The same local coordinate system is used by studio, skill cards and combat.
 export function drawSkill(c:CanvasRenderingContext2D,f:any,slot:number,t:number,
-  sx:number,sy:number,tx:number,ty:number,size:number,reach?:number) {
+  sx:number,sy:number,tx:number,ty:number,size:number,reach?:number,depth=.72,calm=false) {
   const kind=f.skills[slot].delivery;
   if(t<0 || t>=1 || kind==="dash")return;
   const dx=tx-sx,dy=ty-sy,dist=Math.hypot(dx,dy);
@@ -271,6 +275,8 @@ export function drawSkill(c:CanvasRenderingContext2D,f:any,slot:number,t:number,
       c.translate(sx+dx*t+(q.x-tx)*r,sy+dy*t+(q.y-ty)*r);
       c.rotate(Math.atan2(q.y-my,q.x-mx));
       if(index!==1)c.globalAlpha*=Math.min(1,r*6);
+      const tail=Math.min(size*.72,dist*(index===1?t:t-.5));
+      if (!calm && tail>10) accentFrame(c,"trail",t,-tail*.48,0,tail,skillColor(f.skills[slot],f.color));
       fx(t,0,0,index===1?size:size*.72);
       c.restore();
     }
@@ -280,7 +286,7 @@ export function drawSkill(c:CanvasRenderingContext2D,f:any,slot:number,t:number,
   if(["pulse","spin","ring","counter"].includes(kind)){
     const u=kind==="spin"?t*3%1:t;
     c.translate(sx,sy);
-    if(kind!=="counter")c.scale(1,.72);
+    if(kind!=="counter")c.scale(1,depth);
     fx(u,0,0,reach?effectSize(kind,reach*2,size).width:size*1.35);
   }else if(["blast","cross","field","mine","rain"].includes(kind)){
     const ground=["field","mine"].includes(kind);
@@ -313,6 +319,10 @@ export function drawSkill(c:CanvasRenderingContext2D,f:any,slot:number,t:number,
       const p=kind==="returner"?1-Math.abs(2*t-1):u;
       c.translate(dist*p,kind==="homing"?-size*.25*Math.sin(Math.PI*t):0);
       if(kind==="returner" && t>.5)c.scale(-1,1);
+      if (!calm && ["bolt","burst","homing","returner"].includes(kind) && dist>0) {
+        const tail=Math.min(size*.92,dist*p);
+        if (tail>10) accentFrame(c,"trail",u,-tail*.48,0,tail,skillColor(f.skills[slot],f.color));
+      }
       fx(u,0,0,kind==="burst"?size*.58:size);
     }
   }
@@ -321,17 +331,17 @@ export function drawSkill(c:CanvasRenderingContext2D,f:any,slot:number,t:number,
 
 // Both renderers pass unprojected arena coordinates. Collision outlines are never artwork.
 export function paintSkillZones(c:CanvasRenderingContext2D,f:any,slot:number,kind:string,
-  zones:any[],u:number,flight:boolean,heading=0) {
+  zones:any[],u:number,flight:boolean,heading=0,depth=.72,calm=false) {
   for(const z of zones){
     if(["slash","retreat"].includes(kind)&&z!==zones[1])continue;
     if(kind==="cross" && hasAtlas(f) && !useSkillFx(f,slot)){
-      if(z===zones[0])atlasEffect(c,slot,u,(z.x+z.ex)/2,(z.y+z.ey)*.36,236,f);
+      if(z===zones[0])atlasEffect(c,slot,u,(z.x+z.ex)/2,(z.y+z.ey)*depth/2,236,f);
       continue;
     }
     c.save();
-    c.translate(z.x,z.y*.72);
+    c.translate(z.x,z.y*depth);
     if(z.ex!=null){
-      const dx=z.ex-z.x,dy=(z.ey-z.y)*.72,length=Math.hypot(dx,dy);
+      const dx=z.ex-z.x,dy=(z.ey-z.y)*depth,length=Math.hypot(dx,dy);
       c.rotate(Math.atan2(dy,dx));
       if(kind==="wall")c.rotate(-Math.PI/2);
       if(kind==="wall")atlasEffect(c,slot,u,0,length/2,length,f);
@@ -343,7 +353,11 @@ export function paintSkillZones(c:CanvasRenderingContext2D,f:any,slot:number,kin
       if(flight){
         c.translate(0,-32);
         c.rotate(heading);
-      }else c.scale(1,.72);
+        if (!calm && (kind==="homing" || kind==="returner")) {
+          const tail=Math.min(80,z.r*2);
+          accentFrame(c,"trail",u,-tail*.48,0,tail,skillColor(f.skills[slot],f.color));
+        }
+      }else c.scale(1,depth);
       const diameter=effectSize(kind,z.r*2,144).width;
       // Keep hollow rings on their actual damage band.
       if(z.inner)c.globalAlpha*=.55;
@@ -366,9 +380,95 @@ export function previewPeak(f:any,slot:number){
   if(!times||["wall","wave","returner","burst","homing"].includes(kind)||mod.key==="retrace")return .48;
   return (times.at(-1)+2)/(times.at(-1)+5);
 }
-export function skillPreview(c:CanvasRenderingContext2D,f:any,slot:number,t:number,width:number,height:number) {
+// Combat only. Mark the next impact with fixed edge ticks, never a rotating timer.
+export function rainTarget(c:CanvasRenderingContext2D, shot:any, age:number, depth:number, color:string, calm:boolean) {
+  const times = shot.times ?? shapes.rain.times;
+  const n = times.findIndex((tick:number)=>tick>age);
+  if (n<0 || age<0 || times[n]-age>6) return;
+  c.save();
+  c.scale(1,depth);
+  c.shadowBlur = 0;
+  for (const zone of areas(shot,n,{x:shot.fromX,y:shot.fromY})) {
+    c.beginPath();
+    for (let i=0;i<4;i++) {
+      const angle=i*Math.PI/2;
+      const start=angle-.22;
+      c.moveTo(zone.x+zone.r*Math.cos(start),zone.y+zone.r*Math.sin(start));
+      c.arc(zone.x,zone.y,zone.r,start,angle+.22);
+    }
+    c.globalAlpha *= calm ? .8 : .55+.4*(1-(times[n]-age)/6);
+    c.strokeStyle = "#110e29";
+    c.lineWidth = 6;
+    c.stroke();
+    c.strokeStyle = color;
+    c.lineWidth = 3;
+    c.stroke();
+  }
+  c.restore();
+}
+
+let auraLayer: HTMLCanvasElement | undefined;
+export function selfAura(c:CanvasRenderingContext2D,f:any,slot:number,t:number,x:number,y:number,size:number,calm:boolean,sustain=false){
   const kind=f.skills[slot].delivery;
-  const centered=["pulse","spin","ring","counter"].includes(kind);
+  const healing=["mend","purify","lifeline"].includes(kind);
+  const guard=["fortify","barrier","mirror","sanctuary"].includes(kind);
+  const color=healing?"#74ffbb":guard?"#8ddaff":["stealth","store","morph"].includes(kind)?"#c39aff":"#ffbc55";
+  c.save();
+  c.translate(x,y);
+  const u=calm?.48:t;
+  if(hasAtlas(f)&&!useSkillFx(f,slot)){
+    // Hold the bloom during a buff without repeating the cast or its impact.
+    const pulse=calm?0:Math.sin(2*Math.PI*u);
+    c.globalAlpha*=sustain?.33+.07*pulse:Math.min(.87,u*8);
+    // Mask only the effect layer. Generated sheets can have opaque centers.
+    if(!auraLayer){
+      auraLayer=document.createElement("canvas");
+      auraLayer.width=auraLayer.height=384;
+    }
+    const layer=auraLayer.getContext("2d")!;
+    layer.clearRect(0,0,384,384);
+    atlasEffect(layer,slot,sustain?.52:u,192,192,384,f);
+    layer.save();
+    layer.globalCompositeOperation="destination-out";
+    layer.translate(192,155);
+    layer.scale(1,1.42);
+    const mask=layer.createRadialGradient(0,0,32,0,0,151);
+    mask.addColorStop(0,"rgba(0,0,0,.91)");
+    mask.addColorStop(.56,"rgba(0,0,0,.68)");
+    mask.addColorStop(1,"rgba(0,0,0,0)");
+    layer.fillStyle=mask;
+    layer.fillRect(-192,-192,384,384);
+    layer.restore();
+    const w=size*(sustain?1.03+.04*pulse:1.15);
+    c.drawImage(auraLayer,-w/2,-w/2,w,w);
+    c.restore();
+    return;
+  }
+  c.scale(size/100,size/100);
+  c.globalAlpha*=sustain?.55:Math.min(1,t*8,(1-t)*6);
+  c.fillStyle=c.strokeStyle=c.shadowColor=color;
+  c.shadowBlur=calm?0:5;
+  if(guard){
+    c.lineWidth=1.8;
+    c.beginPath();
+    c.moveTo(0,-41);c.lineTo(33,-30);c.lineTo(30,14);c.lineTo(0,42);c.lineTo(-30,14);c.lineTo(-33,-30);c.closePath();
+    c.stroke();
+  }
+  for(let i=0;i<8;i++){
+    const v=(u+i*.37)%1;
+    const dx=(i%2?1:-1)*(20+10*Math.sin(i*3.1+v*3));
+    const dy=38-78*v;
+    c.fillRect(dx-1,dy-3,2,healing?7:4);
+    if(healing)c.fillRect(dx-3,dy-1,6,2);
+    else if(!guard){
+      c.beginPath();c.moveTo(dx,dy);c.lineTo(dx-5,dy+9);c.lineTo(dx+5,dy+9);c.fill();
+    }
+  }
+  c.restore();
+}
+export function skillPreview(c:CanvasRenderingContext2D,f:any,slot:number,t:number,width:number,height:number,calm=false) {
+  const kind=f.skills[slot].delivery;
+  const centered=isSelf(kind)||["pulse","spin","ring","counter"].includes(kind);
   const dash=kind==="dash"||bodyMoves.includes(kind);
   const mod=modifiers(f.supports?.[slot]);
   const spinRadius=kind==="spin" ? Math.round(mod.reach*mod.area*(shapes[kind].reach+30*(f.skills[slot].range??0))) : 0;
@@ -387,29 +487,54 @@ export function skillPreview(c:CanvasRenderingContext2D,f:any,slot:number,t:numb
   c.save();
   c.imageSmoothingEnabled=true;
   c.imageSmoothingQuality="high";
-  if(body)c.drawImage(body,x-size/2,y-size*.52-(kind==="leap"?height*.19*Math.sin(Math.PI*Math.min(1,travel)):0),size,size);
-  else {c.restore();return;}
+  if (!body) {c.restore();return;}
+  // Size from the neutral pose so attack frames never change the camera scale.
+  const rest=standingBounds(render(0,true,"body",0,f));
+  const pose=fitPose(rest,Math.min(width*.54,size*.75),Math.min(height*.78,size*.56),size*1.24);
+  const footY=Math.min(height*.91,y+pose.size*rest.height*.5);
+  const lift=kind==="leap"?height*.19*Math.sin(Math.PI*Math.min(1,travel)):0;
+  c.fillStyle="#090b20a0";
+  c.beginPath();
+  c.ellipse(x+pose.axis,footY,pose.size*.12,pose.size*.022,0,0,Math.PI*2);
+  c.fill();
+  c.drawImage(body,x+pose.left,footY+pose.top-lift,pose.size,pose.size);
+  if(isSelf(kind)){
+    selfAura(c,f,slot,Math.min(1,t),x,footY-pose.size*rest.height*.5,pose.size*rest.height*1.25,calm);
+    c.restore();return;
+  }
   if(times && !["homing","returner","burst"].includes(kind)){
     const age=t*(times.at(-1)+5);
     const duration=times.at(-1);
     const u=Math.min(1,age/duration);
     const flight=["wave","wall"].includes(kind)||mod.key==="retrace";
     const distance=end-start;
-    const scale=centered?centerScale:distance/260;
+    let scale=centered?centerScale:distance/260;
+    let targetY=y;
+    if (kind==="rain") {
+      let bottom=0;
+      const target={kind,x:260,y:0,fromX:0,fromY:0,areaScale:mod.area};
+      for (let n=0;n<times.length;n++) {
+        for (const z of areas(target,n,{x:0,y:0})) {
+          bottom=Math.max(bottom,(z.y+z.r)*.72);
+          scale=Math.min(scale,(width-start-3)/(z.x+z.r),(y-3)/(.72*(Math.abs(z.y)+z.r)));
+        }
+      }
+      targetY=Math.min(height*.67,height-3-bottom*scale);
+    }
     const position=mod.key==="retrace"?1-Math.abs(u*2-1):u;
     const reach=shapes[kind]?.reach ? Math.round(mod.reach*(["spin","ring"].includes(kind)?mod.area:1)*(shapes[kind].reach+30*(f.skills[slot].range??0))) : 260;
     const shot={kind,fromX:0,fromY:0,x:260,y:0,reach,areaScale:mod.area,
       px:position*260,py:0,times,evolution:mod.key,landing:{x:(landing-start)/scale,y:0}};
-    c.save();c.translate(start,centered?y+scale*47:y);c.scale(scale,scale);
+    c.save();c.translate(start,centered?y+scale*47:Math.max(y,targetY));c.scale(scale,scale);
     if(kind==="lob"&&u<1)atlasEffect(c,slot,u,260*u,-90*Math.sin(Math.PI*u),75,f);
     for(let n=0;n<times.length;n++){
       const progress=flight?(age%6)/6:(age-times[n])/5;
       if(flight&&(n>0||age>duration)||progress<0||progress>=1)continue;
       const zones=areas(shot,n,{x:0,y:0});
-      paintSkillZones(c,f,slot,kind,zones,progress,flight,mod.key==="retrace"&&u>.5?Math.PI:0);
+      paintSkillZones(c,f,slot,kind,zones,progress,flight,mod.key==="retrace"&&u>.5?Math.PI:0,.72,calm);
     }
     c.restore();
-  }else if(!dash)drawSkill(c,f,slot,t,start,y,end,y,Math.min(size*.73,height*.72));
+  }else if(!dash)drawSkill(c,f,slot,t,start,y,end,y,Math.min(size*.73,height*.72),undefined,.72,calm);
   c.restore();
 }
 export function drawAtlasWeapon(

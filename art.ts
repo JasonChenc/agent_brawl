@@ -1,17 +1,19 @@
+import {isSelf} from "./selfSkills";
+import {accentFrame,warmAccents} from "./combatAccents";
 import {standingBounds} from "./playerAtlas";
-import {hasAtlas,atlasPose,atlasEffect,drawSkill,dashTravel,paintSkillZones} from "./atlasMotion";
+import {hasAtlas,atlasPose,atlasEffect,drawSkill,dashTravel,paintSkillZones,rainTarget,selfAura} from "./atlasMotion";
 import {knockoutIndex,paintKnockout} from "./knockout";
 import {feedback,warmCombat} from "./combatFeedback";
 
 import {museOf} from "./muses";
 import {museFrame,museFx,atlas,museEvent} from "./museArt";
 import {preloadRelic} from "./relicAnimation";
-import {drawGear, hasSecretDamage, secretDigits, paintPopup} from "./secretFx";
-import {statesAt,paintStatus,paintBreak,icons} from "./statusFx";
+import {gearArt, drawGear, hasSecretDamage, secretDigits, paintPopup} from "./secretFx";
+import {buffsAt,statesAt,paintStatus,paintBreak,icons} from "./statusFx";
 import { contactFlash } from "./skillFx";
 import { tr } from "./i18n";
 import { rankArt } from "./rankArt";
-import { arenas, replayObstacles, intercept } from "./maps";
+import { arenaProjection, arenas, replayObstacles, intercept } from "./maps";
 import { battleAudio, silence, updateAmbience, stopAmbience } from "./sound";
 import { bodyMoves, shapes, areas, flying } from "./attacks";
 import {moonGrove} from "./moonGrove";
@@ -24,6 +26,7 @@ import { ground } from "./grounds";
 export function battlePainter(m: any, control: any, onTick: any, layered = false, legacy = false, density = 1) {
   const koStyle=knockoutIndex(m.seed);
   warmCombat();
+  warmAccents();
   // Include legacy agile pursuit, wind, lateral steering and coordinate rounding.
   const strides=m.input.map(f=>Math.max(34,combatStats(f).speed*.16*(m.signal==="wind"?1.2:1)*Math.SQRT2+2));
   const impulsesByTick=new Map<number,any>();
@@ -52,7 +55,7 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
   const worldX = (x: number) => 540 + (x - 540) / zoom,
     worldY = (y: number) => 342 + (y - 342) / zoom;
   const X = (x) => x,
-    Y = (y) => 155 + y * 0.72;
+    { y: Y, depth: depthScale } = arenaProjection(groundId);
   const labels=new WeakMap<object,Map<string,{x:number;y:number}>>();
   // Allocate vertical slots per recipient. Replaying a seek must preserve stacking.
   const slots=new WeakMap<object,number>();
@@ -167,6 +170,7 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
         time - e.t < (e.kind === "mine" ? 70 : e.type === "mark" ? 60 : 32) &&
         time >= e.t,
     );
+    const buffs=buffsAt(m.events,time);
     const cancels=recent.filter(e=>e.type==="interrupt");
     const fx=cancels.length ? recent.filter(e=>e.type!=="cast" ||
       !cancels.some(stop=>stop.i===e.i && stop.castTick===e.t && stop.j===e.j)) : recent;
@@ -361,13 +365,17 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
       if(frame[i][6])paintStatus(c,"guard",time,-1,calm);
       for(const e of statesAt(m.events,time,i,9)){
         if(e.type==="guard"||(e.type==="heal"&&!e.value))continue;
-        paintStatus(c,e.type,time-e.t,time-e.until,calm);
+        if(e.type==="shield"&&buffs.some(b=>b.i===i&&b.kind==="barrier"))continue;
+        // Legacy renew ticks have no source tag. Never infer a drain from proximity.
+        const recovery=e.recovery??(e.type==="heal"&&buffsAt(m.events,e.t).some(b=>b.i===i&&b.kind==="mend"
+          &&e.t>b.t&&(e.t-b.t)%15===0)?"regen":"self");
+        paintStatus(c,e.type,time-e.t,time-e.until,calm,recovery);
       }
       const crack=breaks.find(e=>e.i!==i);
       if(crack)paintBreak(c,time-crack.t,calm);
       for(const e of fx)if(e.type==="synergy" && time-e.t<22){
         const n=["冰裂","引燃","猎杀","穿甲","毒缚","回流"].indexOf(e.name);
-        if((n===5?e.i:1-e.i)===i)paintStatus(c,["slow","burn","bleed","pierce","root","heal"][n]??"mark",time-e.t,time-e.t-13,calm);
+        if(n>=0&&(n===5?e.i:1-e.i)===i)paintStatus(c,["slow","burn","bleed","pierce","root","heal"][n]??"mark",time-e.t,time-e.t-13,calm);
       }
       c.restore();
     }
@@ -432,7 +440,7 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
       for (let k = count; k > 0; k--) {
         const offset = (k * span) / (count * distance);
         const trailX = px + dx * offset,
-          trailY = py + (dy * offset) / 0.72;
+          trailY = py + (dy * offset) / depthScale;
         if (intercept(walls, { x: px, y: py }, { x: trailX, y: trailY }, 16))
           continue;
         layers.push({
@@ -536,13 +544,30 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
           const dir=dash && dash.x!==dash.fromX ? Math.sign(dash.x-dash.fromX)
             : moving && horizontal ? Math.sign(dxStep) : facing;
           c.save();
-          c.fillStyle = "#09091cb0";
-          c.beginPath();
-          c.ellipse(x, y, 32, 9, 0, 0, 7);
-          c.fill();
+          const lift = dash?.kind==="leap" && !calm
+            ? Math.sin(Math.PI*Math.min(1,(time-dash.t)/(dash.times?.[0]??12))) : 0;
+          const stance = stances[i];
+          const footX = x + dir*(stance?.x ?? 0)*actorScale[i];
+          const footY = y + (stance?.feet ?? 0)*actorScale[i];
+          c.save();
+          c.translate(footX,footY);
+          c.scale(1-.3*lift,1-.3*lift);
+          c.globalAlpha *= 1-.55*lift;
+          for (const radius of [34,23]) {
+            c.fillStyle = radius===34 ? "#09091c55" : "#08071999";
+            c.beginPath();
+            c.ellipse(0,0,radius,radius*.23,0,0,Math.PI*2);
+            c.fill();
+          }
+          c.restore();
           c.translate(Math.round(x), Math.round(y));
           c.scale(dir, 1);
-            if(dash?.kind==="leap"&&!calm)c.translate(0,-76*Math.sin(Math.PI*Math.min(1,(time-dash.t)/(dash.times?.[0]??12))));
+          if (lift) c.translate(0,-76*lift);
+          if(buffs.some(e=>e.i===i&&e.kind==="stealth"))c.globalAlpha*=.4;
+          if(buffs.some(e=>e.i===i&&e.kind==="morph")){
+            c.scale(1.12,1.12);
+            c.filter="saturate(1.6) hue-rotate(45deg)";
+          }
           const armor=fx.findLast(e=>e.type==="armor" && e.i===i && time-e.t<4);
           const impact=fx.findLast(e=>e.type==="hit" && e.i!==i && time-e.t<6);
           if(!calm && !outro && hp && impact && m.version>=29){
@@ -576,7 +601,7 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
               c.save();
               c.scale(actorScale[i],actorScale[i]);
               if(hp)drawGear(c,m.secretGear?.[i]??-1,m.outfits?.[i]??-1,time+outro,body,false,
-                {moving,attack:!!action,victory:won&&outro?outro:undefined},stances[i]);
+                {bodySize:160,bodyTop:-130,moving,attack:!!action,victory:won&&outro?outro:undefined},stances[i]);
               c.imageSmoothingEnabled=true;
               c.imageSmoothingQuality="high";
               c.drawImage(body,-80,-130,160,160);
@@ -705,7 +730,7 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
           const thrust = Math.sin(strike * Math.PI * 0.5) * (1 - release);
           const aim = swing
             ? Math.atan2(
-                (action.y - action.fromY) * 0.72,
+                (action.y - action.fromY) * depthScale,
                 (action.x - action.fromX) * dir,
               )
             : 0;
@@ -718,7 +743,7 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
             const q = Math.min(1, a / (action.end - action.t));
             const step = Math.sin(Math.PI * q) ** 2;
             const dx = action.x - action.fromX,
-              dy = (action.y - action.fromY) * 0.72;
+              dy = (action.y - action.fromY) * depthScale;
             const distance = Math.hypot(dx, dy) || 1;
             const lunge = melee
               ? Math.min(18, Math.max(0, (distance - 86) * 0.38))
@@ -860,6 +885,14 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
         },
       });
     });
+    // Paint the next rain impact below both actors, including custom and muse casts.
+    for (const e of fx) {
+      if (e.type!=="cast" || e.kind!=="rain" || !e.segments || outro) continue;
+      c.save();
+      c.translate(0,Y(0));
+      rainTarget(c,e,time-e.t,depthScale,sides[e.i],calm);
+      c.restore();
+    }
     layers.sort((a, b) => a.depth - b.depth).forEach((layer) => layer.paint());
     if(!outro)for(const e of fx){
       if((e.type!=="interrupt" && e.type!=="armor") || e.broken || time-e.t>=14)continue;
@@ -878,17 +911,40 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
     }
     if(outro){c.restore();return {time, visualTime, camera, settled};}
     markers.forEach((paint) => paint());
+    for(const b of buffs){
+      if(time-b.t<15||b.kind==="mend"||b.kind==="movement"||!frame[b.i][2])continue;
+      const center=anchor(b.i,-48);
+      c.save();
+      c.globalAlpha*=Math.min(1,(b.until-time)/8);
+      selfAura(c,m.input[b.i],b.j,((time-b.t)%32)/32,center.x,center.y,125*actorScale[b.i],calm,true);
+      c.restore();
+    }
     for (const e of fx) {
       const a = time - e.t,
         col = skillColor(m.input[e.i].skills[e.j], m.input[e.i].color),
         x = e.x,
         y = Y(e.y);
 
+      if(e.type==="cast"&&isSelf(e.kind)){
+        const center=anchor(e.i,-48);
+        if(time<e.end)selfAura(c,m.input[e.i],e.j,a/(e.end-e.t),center.x,center.y,125*actorScale[e.i],calm);
+        continue;
+      }
       const caster=museOf(m.input[e.i]);
       // A layered actor supplies its own cast and hit art. Keep gameplay markers and damage labels.
       const ownFx=atlasSides[e.i] || (!caster && e.j<3);
       if(ownFx && e.type==="cast"){
-        const phase=Math.max(0,a/Math.max(1,e.end-e.t))
+        const phase=Math.max(0,a/Math.max(1,e.end-e.t));
+        if (!calm && !outro && e.j<3 && e.kind!=="dash" && poses[e.i]) {
+          const release = e.times?.[0] ?? shapes[e.kind]?.times?.[0] ?? e.end-e.t;
+          const windup = Math.min(8,release);
+          if (windup>=3 && a<windup) {
+            const stance=stances[e.i];
+            const height=stance ? stance.height*actorScale[e.i] : 96;
+            const hand = anchor(e.i,-height*.5,Math.min(38,height*.32));
+            accentFrame(c,"charge",a/windup,hand.x,hand.y,46,col);
+          }
+        }
         if(e.j===3){
           if(basicMode(m.input[e.i]).contact){
             if(phase>=.3 && time<e.end+3){
@@ -921,12 +977,12 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
           const u=e.kind==="blast" ? (phase-.55)/.9 : phase;
           const reach=["beam","fan","pulse"].includes(e.kind)?e.reach:undefined;
           drawSkill(c,m.input[e.i],e.j,u,e.fromX,Y(e.fromY)-38,x,y-38,
-            e.kind==="blast"?190:e.j===2?144:102,reach);
+            e.kind==="blast"?190:e.j===2?144:102,reach,depthScale,calm);
           continue;
         }
       }
       if(ownFx && e.type==="bullet"){
-        if(a<5)drawSkill(c,m.input[e.i],e.j,a/5,e.fromX,Y(e.fromY)-28,x,y-28,110);
+        if(a<5)drawSkill(c,m.input[e.i],e.j,a/5,e.fromX,Y(e.fromY)-28,x,y-28,110,undefined,depthScale,calm);
         continue;
       }
       if(ownFx && e.type==="shape"){
@@ -937,11 +993,11 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
           const prev=fx.findLast(p=>p.i===e.i && p.j===e.j && p.t<e.t &&
             (p.type==="cast" || (p.type==="shape" && p.flight)));
           const origin=prev?.zones?.[0], z=e.zones[0];
-          if(prev&&z)heading=Math.atan2(.72*(z.y-(origin?.y??prev.fromY)),z.x-(origin?.x??prev.fromX));
+          if(prev&&z)heading=Math.atan2(depthScale*(z.y-(origin?.y??prev.fromY)),z.x-(origin?.x??prev.fromX));
         }
         c.save();
         c.translate(0,Y(0));
-        paintSkillZones(c,m.input[e.i],e.j,e.kind,e.zones,u,e.flight,heading);
+        paintSkillZones(c,m.input[e.i],e.j,e.kind,e.zones,u,e.flight,heading,depthScale,calm);
         c.restore();
         continue;
       }
@@ -1020,8 +1076,8 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
         if (warning && e.kind!=="rain") continue;
         const zones = warning ? areas(e, n, { x: sx, y: sy }) : e.zones;
         c.save();
-        c.translate(0, 155);
-        c.scale(1, 0.72);
+        c.translate(0, Y(0));
+        c.scale(1, depthScale);
         c.shadowColor = col;
         c.shadowBlur = warning ? 0 : 9;
         c.globalAlpha = warning ? 0.58 : e.flight ? 1 : 1 - a / 5;
@@ -1079,7 +1135,7 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
         if (e.contact) {
           if (q > 1.55) continue;
           const origin = anchor(e.i,-30);
-          const angle = Math.atan2((e.y - e.fromY) * 0.72, e.x - e.fromX);
+          const angle = Math.atan2((e.y - e.fromY) * depthScale, e.x - e.fromX);
           const power = Math.min(1, Math.max(0, (q - 0.28) / 0.72));
           c.save();
           c.translate(origin.x, origin.y);
@@ -1127,7 +1183,7 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
             c.translate(u,sy);
             c.rotate(Math.atan2(ey-sy,ex-u));
             const length=Math.hypot(ex-u,ey-sy);
-            if(ownFx) drawSkill(c,m.input[e.i],e.j,q,0,0,length,0,95);
+            if(ownFx) drawSkill(c,m.input[e.i],e.j,q,0,0,length,0,95,undefined,depthScale,calm);
             else feedback(c,"beam",calm?.4:a%16/16,length/2,0,length,40);
             c.restore();
             if (swap) {
@@ -1168,14 +1224,14 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
               angle = Math.atan2(dy, dx);
             c.save();
             c.translate(e.fromX, Y(e.fromY) - 30);
-            c.scale(1, 0.72);
+            c.scale(1, depthScale);
             c.rotate(angle);
             c.globalAlpha = q < 1 ? 0.65 : 1;
             const pulse=e.kind==="pulse", beam=e.kind==="beam";
             const span=Math.max(1,e.reach*Math.min(1,q));
             if(beam)feedback(c,"beam",calm?.4:a%10/10,span/2,0,span,66);
             if(pulse)feedback(c,"ward",q,0,0,2*span);
-            if (!pulse && !beam) drawSkill(c,m.input[e.i],e.j,q,0,0,span,0,102,span);
+            if (!pulse && !beam) drawSkill(c,m.input[e.i],e.j,q,0,0,span,0,102,span,depthScale,calm);
             c.restore();
           }
         } else if (q < 1) {
@@ -1199,7 +1255,8 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
         if (e.kind === "blast" && q >= 1 && a < e.end - e.t + 9) {
           const burst = a - e.end + e.t;
           c.globalAlpha = 1 - burst / 9;
-          if(calm || !feedback(c,"blast",burst/9,x,y-28,124)){
+          if (calm) ring(x,y,34,"#ffda74",4);
+          else if (!feedback(c,"blast",burst/9,x,y-28,124)){
             ring(x, y, 34 + burst * 9, "#ffda74", 8);
             for (let k = 0; k < 26; k++)
               r(
@@ -1229,7 +1286,15 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
         const shade = gold ? "#ffe282" : "#80ffff";
         const parry = e.type === "block" && e.perfect;
         const counter = e.type === "riposte";
-        const drawn=!calm && feedback(c,gold?"counter":"block",a/14,x,y-32,gold?108:92);
+        let drawn=false;
+        if (!calm && parry) {
+          c.save();
+          c.translate(x,y-40);
+          c.scale(m.frames[e.t][1-e.i][0]<x?-1:1,1);
+          drawn=accentFrame(c,"parry",a/14,0,0,122);
+          c.restore();
+        }
+        if (!calm && !drawn) drawn=feedback(c,gold?"counter":"block",a/14,x,y-32,gold?108:92);
         if (!drawn && parry && a < 11) {
           const [sx, sy] = m.frames[e.t][1 - e.i];
           const u = a / 11,
@@ -1312,12 +1377,17 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
       if((e.type==="tick"||e.type==="heal")&&a<13&&(e.damage||e.value)){
         const hue=icons[e.kind]?.[0]??"#88ffd1";
         number(e,e.type==="tick"?"−"+e.damage:"+"+e.value,hue,25,Math.min(1,(13-a)/4));
-        if(e.type==="heal"&&!calm){
-          const [sx,sy]=frame[1-e.i];
-          for(let k=0;k<4;k++){
-            const f=Math.max(0,Math.min(1,(a-k)/9));
-            feedback(c,"spark",f,sx+(x-sx)*f,Y(sy)+(y-Y(sy))*f-35-32*Math.sin(f*Math.PI),15);
-          }
+        if(e.type==="heal"&&e.recovery==="drain"&&!calm&&e.value>0&&a>=0){
+          const [sx,sy]=m.frames[e.t][1-e.i];
+          const target=anchor(e.i,-34);
+          const dx=target.x-sx,dy=target.y-(Y(sy)-35);
+          const f=a/13,arc=Math.min(34,Math.hypot(dx,dy)*.24);
+          c.save();
+          c.translate(sx+dx*f,Y(sy)-35+dy*f-arc*Math.sin(Math.PI*f));
+          c.rotate(Math.atan2(dy-arc*Math.PI*Math.cos(Math.PI*f),dx));
+          c.globalAlpha*=Math.min(1,a/2,(13-a)/3);
+          feedback(c,"drain",f,0,0,38);
+          c.restore();
         }
       }
       if (e.type === "finish" && a < 15)
@@ -1329,7 +1399,8 @@ export function battlePainter(m: any, control: any, onTick: any, layered = false
         const big=e.crit || e.hp<=0;
         const hitDuration=big||kind==="heavy"?12:9;
         const drawn=!caster && !calm && !e.blocked && a>=0 && a<hitDuration &&
-          feedback(c,big?"critical":kind==="heavy"?"heavy":"hit",a/hitDuration,x,y-32,big?104:kind==="heavy"?96:73);
+          ((big && accentFrame(c,"critical",a/hitDuration,x,y-36,e.hp<=0?152:122)) ||
+           feedback(c,big?"critical":kind==="heavy"?"heavy":"hit",a/hitDuration,x,y-32,big?104:kind==="heavy"?96:73));
         if(!caster && !calm && !e.blocked && (kind==="push" || e.heavy) && a<12)
           feedback(c,"dust",a/12,x,y-9,106,46);
         // Replay-clock burst. Anchor the sparks at contact, even if knockback moves the target.
@@ -1532,7 +1603,7 @@ export function mount(el: HTMLElement, m: any, control: any, onTick: any) {
   el.append(canvas);
   const partners=m.pets?.map((id:number)=>partnerLayer(el,id))??[];
   let gone=false, raf=0, last=performance.now(), rendered=false, finished=false;
-  for(const id of m.secretGear??[]) if(id>=0) void preloadRelic(id).then(()=>{rendered=false});
+  for(const id of m.secretGear??[]) if(id>=0) void Promise.allSettled([preloadRelic(id),...gearArt(id).map(img=>img.decode())]).then(()=>{rendered=false});
   let gpu: Awaited<ReturnType<typeof import("./battleRenderer").createBattleRenderer>>|undefined;
   function restore(){
     if(!gpu)return;

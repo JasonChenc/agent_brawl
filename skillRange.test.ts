@@ -1,3 +1,4 @@
+import {isSelf} from "./selfSkills";
 import assert from "node:assert/strict";
 import {basicConfig, creationDelivery, develop, museConfigs, presets, simulate, validNew} from "./engine";
 import {inside} from "./attacks";
@@ -19,10 +20,11 @@ let checked=0;
 for(const delivery of Object.keys(creationDelivery)){
   const draft=basicConfig(presets[0]);
   draft.skills=draft.skills.map(s=>({...s,delivery}));
+  if(isSelf(delivery))draft.skills[1].delivery="blast";
   assert(validNew(draft),delivery);
   for(const key of ["",...optionsFor(delivery)]){
-    const f=develop(draft,["heavy","root","push"]);
-    f.supports=f.skills.map(()=>key?[key]:[]);
+    const f=develop(draft,isSelf(delivery)?[]:["heavy","root","push"]);
+    f.supports=f.skills.map(s=>key&&s.delivery===delivery?[key]:[]);
     check(f,++checked);
   }
 }

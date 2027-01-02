@@ -133,14 +133,14 @@ export function Glory({ item, api, refresh, tab, c, set }) {
               </div>
               <div className="dayHead">
                 <b>{tr("永久头像框")}</b>
-                <span>{tr("累计完成")} {c.stats.days || 0} {tr("天")}</span>
+                <span>{tr("累计完成")} {c.stats.days === 1 ? tr("1 天") : <>{c.stats.days || 0} {tr("天")}</>}</span>
               </div>
               <div className="daySteps">
                 {frameDays.map((n,i) => (
                   <button key={n} data-unlocked={c.stats.days >= n} disabled={!item.mine||busy||!(c.stats.days>=n)}
                     aria-pressed={c.frame===i+1} onClick={()=>selectFrame(i+1)}>
                     <i data-frame={i+1}>{c.stats.days >= n ? "✓" : "✦"}</i>
-                    {n} {tr("天")}
+                    {n === 1 ? tr("1 天") : <>{n} {tr("天")}</>}
                   </button>
                 ))}
                 {item.mine && <div className="frameModes">

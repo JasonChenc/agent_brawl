@@ -1,10 +1,11 @@
+import {compatible,isSelf,selfKeys,extrasFor,selfEffects} from "./selfSkills";
 import {validSupports,supportSchema,optionsFor} from "./supports";
-import {creationDelivery,slotForms,validForms,originalForms} from "./engine";
+import {creationDelivery,skillFamilies,slotForms,validForms,originalForms} from "./engine";
 import {shortBlade} from "./calibration";
 import {muses,isMuse,wingProgress} from "./muses";
 import {museBots,museConfigs} from "./engine";
 import {discover} from "./secretRules";
-import { builds, specs } from "./builds";
+import { builds, buildsFor, selfLinks, specs } from "./builds";
 import { codeMail, languageOf, translate } from "./locale";
 import nodemailer from "nodemailer";
 import { oauth, providers } from "./oauth";
@@ -772,9 +773,9 @@ get("catalog", () => {
   const { attacks, effect: costs, ...rest } = catalog;
   return {
     ...rest,
-    effect: Object.fromEntries(Object.keys(effects).map((k) => [k, costs[k]])),
+    effect: Object.fromEntries(Object.keys(effects).filter(k=>!Object.hasOwn(selfEffects,k)).map((k) => [k, costs[k]])),
     extraEffects: { root: extraEffects.root },
-    delivery: creationDelivery, slotForms,
+    delivery: creationDelivery, slotForms, skillFamilies, minAttackSkills:1,selfSkills:Object.fromEntries(selfKeys.map(k=>[k,extrasFor(k)])),
     presets: presets.map(basicConfig),
   };
 });
@@ -934,6 +935,7 @@ get("rules", () => ({
   arenas,
 }));
 get("fighters", ({ list }) => list);
+get("defense-reports", ({ list }) => list.filter(f => f.mine && f.inbox?.length));
 get("challenge-ids", ({ list }) => list.flatMap(f => f.mine ? f.inbox.map(h => h.id) : []));
 get("leaderboard", async ({ list, s }) => {
   const names = await creators(s.fighters);
@@ -1188,6 +1190,7 @@ post("optimization/context", { code: field }, (args) => {
     matches: grant.matches ?? [grant.match], goal: grant.goal, locks: grant.locks,
     config: { ...base, rules: readableRules(rules) },
     options: {
+      allowedBranches:config.skills.map(s=>Object.keys(effects).filter(k=>compatible(s.delivery,k))),
       supports:config.skills.map(s=>optionsFor(s.delivery)),
       branches: Object.fromEntries(Object.entries(effects).map(([k,v])=>[k,v[0]])),
       conditions: schema.properties.rules.items.properties.when.enum,
@@ -1398,6 +1401,7 @@ post(
   },
 );
 function checkNew(b: any,old:any[] = []) {
+  if(Array.isArray(b.skills)&&b.skills.length===3)check(!b.skills.every(s=>isSelf(s?.delivery)),"至少需要一个攻击技能",400);
   check(validNew(b), JSON.stringify(validNew.errors), 400);
   check(validForms(b.skills.map(s=>s.delivery)),"技能与槽位不匹配",400);
   validate(develop(b));
@@ -1431,7 +1435,7 @@ post(
     basicMode:schema.properties.basicMode,
 
     previewAtlas:schema.properties.atlas,
-    preset: { enum: builds.map(b=>b.id) },
+    preset: { enum: [...builds.map(b=>b.id),...selfLinks.map(([key])=>"self-"+key)] },
     guardStyle: { enum: Object.keys(guardStyles) },
     rules: schema.properties.rules,
     supports:supportSchema,
@@ -1480,12 +1484,12 @@ post(
         409,
       );
     if (b.approve && a.draft.tree) {
-      const preset = builds.find(entry=>entry.id===b.preset);
+      const preset = buildsFor(config.skills).find(entry=>entry.id===b.preset);
       const branches = b.branches === undefined ? preset?.keys : b.branches;
       check(Array.isArray(branches) && branches.length===3,
         "请为技能 1、2、3 各选一个有效分支",400);
       branches.forEach((key,i)=>{
-        check(typeof key==="string" && Object.hasOwn(effects,key),
+        check(typeof key==="string" && Object.hasOwn(effects,key) && compatible(config.skills[i].delivery,key),
           ["请重新选择技能 1 的强化","请重新选择技能 2 的强化","请重新选择技能 3 的强化"][i],400);
       });
       config=attachSupports(visualSettings(config,b),b);
@@ -1660,7 +1664,7 @@ post(
     map: { type: "integer", minimum: 0, maximum: arenas.length - 1 },
     plan: { enum: Object.keys(plans) },
     signal: { enum: [...signals, "weekly"] },
-    trialEffect: { enum: Object.keys(effects) },
+    trialEffect: { enum: Object.keys(effects).filter(k=>!Object.hasOwn(selfEffects,k)) },
     mix: {
       type: "array",
       minItems: 3,
@@ -1743,7 +1747,7 @@ post(
         (!a.owner &&
           !b.kit &&
           Array.isArray(b.mix) &&
-          b.mix.length === 3 &&
+          b.mix.length === 3 && b.mix.some(k=>typeof k==="string"&&!isSelf(k)) &&
           b.mix.every(
             (k) => typeof k === "string" && Object.hasOwn(baseDelivery, k),
           )),
@@ -1756,7 +1760,7 @@ post(
           !b.mix &&
           !b.kit &&
           typeof b.trialEffect === "string" &&
-          Object.hasOwn(effects, b.trialEffect)),
+          Object.hasOwn(effects, b.trialEffect)&&!Object.hasOwn(selfEffects,b.trialEffect)),
       "仅预设战士试玩可更换技能 1 效果",
       400,
     );
@@ -1908,7 +1912,7 @@ get("matches/:id", ({ m }) => {
   return info;
 });
 app.get("/api/v1/invite", async (req, reply) => {
-  const {duel, map, lang} = req.query as Record<string,string>;
+  const {duel, map, lang, season} = req.query as Record<string,string>;
   const arena = arenas[Number(map)];
   if (typeof map !== "string" || !arena || !Number.isInteger(Number(map)) || typeof duel !== "string")
     return reply.code(400).send({});
@@ -1920,18 +1924,26 @@ app.get("/api/v1/invite", async (req, reply) => {
   const title = escape(fighter.name + " · " + t("好友擂台"));
   const desc = escape([t(arena.name), t("不计排位"), t("接受挑战")].join(" · "));
   const target = "/?" + new URLSearchParams({duel, map:String(Number(map))});
+  const destination = target + (typeof season === "string" && /^[0-3]$/.test(season) ? "&season=" + season : "");
   const origin = prod ? "https://pixbrawl.com" : "http://" + req.host;
   const image = escape(origin + (/^[a-f0-9-]{36}$/.test(fighter.atlas)
     ? "/api/v1/atlas/" + fighter.atlas + "/invite.png" : "/invite.png"));
-  return reply.type("text/html; charset=utf-8").send(`<!doctype html>
-<html lang="${language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${title}</title><meta name="description" content="${desc}">
+  const metadata = `<title>${title}</title><meta name="description" content="${desc}">
+<meta property="og:url" content="${escape(origin + req.url)}"><meta property="og:image:alt" content="${title}">
 <meta property="og:site_name" content="PIX BRAWL"><meta property="og:type" content="website">
 <meta property="og:title" content="${title}"><meta property="og:description" content="${desc}">
-<meta property="og:image" content="${image}"><meta name="twitter:card" content="summary">
-</head><body><img width="96" src="${image}" alt="PIX BRAWL"><h1>${title}</h1><p>${desc}</p>
-<a href="${escape(target)}">${escape(t("接受挑战"))}</a>
-<script>location.replace(document.querySelector('a').href)</script></body></html>`);
+<link rel="icon" type="image/png" href="${image}"><link rel="apple-touch-icon" href="${image}">
+<meta itemprop="image" content="${image}"><meta name="twitter:image" content="${image}">
+<meta property="og:image:type" content="image/png"><meta property="og:image" content="${image}"><meta name="twitter:card" content="summary">
+<style>html{background:#0d1020}</style>`;
+  if (env.API_ONLY !== "1" && existsSync("dist/index.html")) {
+    const shell = readFileSync("dist/index.html","utf8");
+    return reply.type("text/html; charset=utf-8").send(shell.replace(/<link rel="icon"[^>]+>\s*<title>.*?<\/title>/,
+      () => metadata + '<script>history.replaceState(null,"",' + JSON.stringify(destination) + ')</script>'));
+  }
+  return reply.type("text/html; charset=utf-8").send(`<!doctype html><html lang="${language}"><head>
+    <meta charset="utf-8">${metadata}<script>location.replace(${JSON.stringify(destination)})</script>
+    </head><body><noscript><a href="${escape(destination)}">${escape(title.replaceAll("&amp;","&"))}</a></noscript></body></html>`);
 });
 app.get("/openapi.json", () => ({
   openapi: "3.1.0",

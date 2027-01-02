@@ -1,3 +1,4 @@
+import { arenaProjection } from "./maps";
 import { chromium } from "playwright";
 import { presets, simulate } from "./engine";
 import fs from "node:fs";
@@ -43,10 +44,10 @@ try {
           d.getContext("2d").drawImage(
             canvas,
             Math.round(77 - x),
-            Math.round(121 - 155 - y * 0.72),
+            Math.round(121 - y),
           );
           return d.toDataURL();
-        }, m.frames[t][0]),
+        }, [m.frames[t][0][0], arenaProjection(m.map).y(m.frames[t][0][1])]),
       );
     }
   }

@@ -1,3 +1,5 @@
+import {atlasPrompt,variantPrompt} from "./atlasProvider";
+import {selfForms} from "./selfSkills";
 import {optionsFor} from "./supports";
 import assert from "node:assert/strict";
 import sharp from "sharp";
@@ -5,6 +7,11 @@ import { packAtlas } from "./atlasPack";
 import { atlasService } from "./atlasService";
 import {variantIndex} from "./variantForms";
 import { presets } from "./engine";
+for(const delivery of Object.keys(selfForms)){
+  const f={...presets[0],skills:[{delivery}]};
+  assert.match(atlasPrompt(f,"","","all",0),/Keep face and chest space transparent/);
+  assert.equal(variantPrompt(f).split("Open center.").length-1,3);
+}
 // Offline contract test. No network or paid provider calls.
 const sprite = async (background: string) =>
   sharp({
@@ -51,9 +58,62 @@ assert.ok(weaponFit(true)[0].grip[0]>0);
 assert.ok(weaponFit(true)[0].weaponScale<weaponFit(false)[0].weaponScale);
 assert.equal(basicMode({basicMode:"close"}).reach,110);
 assert.equal(basicMode({basicMode:"cast"}).reach,260);
-const {shortWeapon}=await import("./playerAtlas");
-const {dashTravel,skillTile,effectSize}=await import("./atlasMotion");
-const {atlasPrompt,variantPrompt}=await import("./atlasProvider");
+const {shortWeapon,fitPose,standingBounds}=await import("./playerAtlas");
+// Off-centre stances, a wide weapon and oversized transparent padding.
+for (const [left,right,top,bottom] of [[1,98,35,79],[22,51,1,99],[72,92,61,89],[0,0,0,0]]) {
+  const data=new Uint8ClampedArray(100*100*4);
+  for(let y=top;y<bottom;y++)for(let x=left;x<right;x++)data[(100*y+x)*4+3]=255;
+  const canvas={width:100,getContext:()=>({getImageData:()=>({data})})} as unknown as HTMLCanvasElement;
+  const bounds=standingBounds(canvas);
+  const pose=fitPose(bounds,89,58,110);
+  assert(pose.size>0 && pose.size<=110);
+  assert(pose.left+(bounds.center-bounds.width/2)*pose.size>=-44.501);
+  assert(pose.left+(bounds.center+bounds.width/2)*pose.size<=44.501);
+  assert(pose.top+bounds.top*pose.size>=-58.001);
+  assert(Math.abs(pose.top+(bounds.top+bounds.height)*pose.size)<.001);
+}
+for(const [file,columns,rows] of [["runes",6,6],["burst",4,4],["edges",1,4]] as const){
+  const {data,info}=await sharp("public/shared/arena/"+file+".webp").raw().toBuffer({resolveWithObject:true});
+  assert.equal(info.channels,4);
+  const size=info.width/columns;
+  const height=info.height/rows;
+  for(let j=0;j<rows;j++)for(let i=0;i<columns;i++){
+    let ink=0;
+    for(let y=0;y<height;y++)for(let x=0;x<size;x++)
+      if(data[((j*height+y)*info.width+i*size+x)*4+3]>64)ink++;
+    assert(ink>size*height*.003 && ink<size*height*.9,file+" "+i+" "+j);
+  }
+}
+const {dashTravel,skillTile,effectSize,rainTarget}=await import("./atlasMotion");
+{
+  const {areas,phases,shapes}=await import("./attacks");
+  const {modifiers}=await import("./supports");
+  for (const key of ["",...optionsFor("rain")]) {
+    const mod=modifiers(key?[key]:[]);
+    const times=phases("rain",mod.key,mod.speed,260)??shapes.rain.times;
+    const shot={kind:"rain",x:450,y:155,fromX:190,fromY:155,areaScale:mod.area,times};
+    for (const calm of [true,false]) {
+      for (let tick=-1;tick<=times.at(-1)+1;tick++) {
+        const arcs:number[][]=[];
+        const ctx={save(){},restore(){},scale(){},beginPath(){},moveTo(){},fill(){},stroke(){},globalAlpha:1,
+          arc(...args:number[]){arcs.push(args)}} as unknown as CanvasRenderingContext2D;
+        rainTarget(ctx,shot,tick,.72,"#fff",calm);
+        const n=times.findIndex(t=>t>tick);
+        if(tick<0 || n<0 || times[n]-tick>6) assert.equal(arcs.length,0);
+        else {
+          const [zone]=areas(shot,n,{x:190,y:155});
+          assert.equal(arcs.length,4);
+          for (const [i,arc] of arcs.entries()) {
+            assert.deepEqual(arc.slice(0,3),[zone.x,zone.y,zone.r]);
+            assert(Math.abs((arc[3]+arc[4])/2-i*Math.PI/2)<1e-6);
+            assert(arc[4]>arc[3] && arc[4]-arc[3]<Math.PI/4);
+          }
+        }
+      }
+    }
+  }
+}
+
 assert.equal(shortWeapon("右手单手持一把及肩长的直剑，黄铜护手，橙红剑穗"),"直剑");
 assert.equal(shortWeapon("寒汐刃"),"寒汐刃");
 assert.equal(dashTravel(0),0);
@@ -293,4 +353,3 @@ rmdirSync(dir);
 console.log(
   "Original owner isolation, replacement, capacity and expiry passed",
 );
-

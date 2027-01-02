@@ -1,3 +1,4 @@
+import {accentFrame} from "./combatAccents";
 import { feedback } from "./combatFeedback";
 export const knockoutStyles = [
   "一闪",
@@ -53,6 +54,13 @@ export function paintKnockout(
         c.lineTo(Math.min(0, right), width * fade);
         c.fill();
       }
+      c.restore();
+    }
+    if (style<2 && age<12) {
+      c.save();
+      c.globalCompositeOperation="source-over";
+      c.rotate(style===0 ? -.23 : -.64);
+      accentFrame(c,"critical",age/12,0,0,158);
       c.restore();
     }
     if (style === 0) streak(age + 1, -0.23, 285, "#78ddff55");

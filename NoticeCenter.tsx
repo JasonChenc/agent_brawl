@@ -15,7 +15,9 @@ type Notice = {
 export function NoticeCenter({
   idle,
   openPatches,
+  renderReports,
 }: {
+  renderReports: (close: () => void) => React.ReactNode;
   idle: boolean;
   openPatches: () => void;
 }) {
@@ -82,6 +84,7 @@ export function NoticeCenter({
     未读: "unread",
     公告: "public",
     个人消息: "personal",
+    战报: "all",
     已归档: "archive",
   };
   const [error, fail] = useState(false);
@@ -157,6 +160,7 @@ export function NoticeCenter({
       const data = await response.json();
       if (n !== generation.current) return;
       login(data.signed);
+      if (!data.signed && filter === "战报") choose("全部");
       highlight(data.urgent);
       update(data);
       if (!data.rows.length && page > 0) {
@@ -282,7 +286,7 @@ export function NoticeCenter({
         </div>
         <div className="noticeTabs" role="group" aria-label={tr("消息中心")}>
           {Object.keys(filters)
-            .filter((k) => signed || !["个人消息", "已归档"].includes(k))
+            .filter((k) => signed || !["个人消息", "战报", "已归档"].includes(k))
             .map((k) => (
               <button
                 key={k}
@@ -298,6 +302,11 @@ export function NoticeCenter({
               </button>
             ))}
         </div>
+        {filter === "战报" && signed ? (
+          <div className="noticeList" key="reports">
+            {renderReports(() => modal.current?.close())}
+          </div>
+        ) : <>
         <div className="noticeTools">
           {signed ? (
             <button
@@ -372,6 +381,7 @@ export function NoticeCenter({
             ))
           )}
         </div>
+        </>}
       </dialog>
     </>
   );

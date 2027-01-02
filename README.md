@@ -62,6 +62,7 @@ npm start
 
 ## 开发参考
 
+- [开发、测试、提交与发布规范](AGENTS.md)
 - [战斗引擎](engine.ts) · [战术规则](arena.ts) · [生涯与奖励](career.ts)
 - [React 界面](main.tsx) · [Phaser 与 Canvas 回放](art.ts) · [Fastify 服务](server.ts) · [Prisma 数据模型](prisma/schema.prisma)
 - [Agent 接入协议](skill.md) · [像素外观协议](art.md)

@@ -25,6 +25,13 @@ export function livingScene(id: number, season: number, seed: number,
   const stage = prepared ?? new Image(), atlas = new Image();
   let last = -1;
   stage.onload = atlas.onload = () => { last = -1; invalidate?.(); };
+  const border = new Image();
+  const shore = id===6 ? 3 : id===2 || id===8 ? 2 : id===1 || season===3 ? 1 :
+    [0,3,9,10,13].includes(id) ? 0 : -1;
+  if (shore>=0) {
+    border.onload=()=>{last=-1;invalidate?.();};
+    border.src="/shared/arena/edges.webp";
+  }
   const thumb = new Image();
   if (!prepared) {
     thumb.onload = stage.onerror = thumb.onerror = () => { last = -1; invalidate?.(); };
@@ -125,6 +132,21 @@ export function livingScene(id: number, season: number, seed: number,
     } else {
       c.fillStyle = "#15172b";
       c.fillRect(0,0,1080,520);
+    }
+    // Match the edge material to the map. Keep the centre clear for feet and hit cues.
+    if (shore>=0 && border.naturalWidth===768) {
+      c.save();
+      const glow=c.createLinearGradient(0,375,0,520);
+      glow.addColorStop(0,"#0b0e2300");
+      glow.addColorStop(1,["#080e2966","#18224359","#62172450","#10255062"][shore]);
+      c.fillStyle=glow;
+      c.fillRect(0,375,1080,145);
+      c.globalAlpha=.84;
+      for (const side of [0,1]) {
+        const w=side?254:219;
+        c.drawImage(border,384*side,192*shore,384,192,side?1080-w:0,532-w/2,w,w/2);
+      }
+      c.restore();
     }
     if (wet) {
       const sheen = c.createLinearGradient(0,230,0,520);

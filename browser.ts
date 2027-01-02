@@ -9,13 +9,22 @@ try {
   await alerts.addInitScript(() => {
     sessionStorage.setItem("user","one");
     const schedule = window.setInterval.bind(window);
-    window.setInterval = ((fn,ms,...args) => schedule(fn,ms===30000?250:ms,...args)) as typeof window.setInterval;
+    window.setInterval = ((fn,ms,...args) => schedule(fn,ms===30000||ms===15000?250:ms,...args)) as typeof window.setInterval;
   });
-  let samples = 0;
-  await alerts.route("**/api/v1/challenge-ids", route => route.fulfill({json:++samples===1?["old"]:["old","new"]}));
+  let incoming = false;
+  await alerts.route("**/api/v1/challenge-ids", route => route.fulfill({json:incoming?["old","new"]:["old"]}));
+  await alerts.route("**/api/v1/config",async route=>{
+    const response=await route.fetch();
+    await route.fulfill({response,json:{...await response.json(),notices:true}});
+  });
+  let messages = ["initial"];
+  await alerts.route("**/api/v1/notices**",route=>route.fulfill({json:{signed:true,ids:messages,rows:[],unread:messages.length}}));
   await alerts.goto(base);
   await alerts.getByText("本地用户",{exact:true}).first().waitFor({timeout:5000});
   const originalTitle = await alerts.title();
+  await alerts.waitForResponse(r=>r.url().includes("notices?summary=ids"),{timeout:2500});
+  assert.equal(await alerts.title(),originalTitle);
+  incoming = true;
   await alerts.evaluate(() => {
     Object.defineProperty(document,"hidden",{value:true,configurable:true});
     document.dispatchEvent(new Event("visibilitychange"));
@@ -27,6 +36,10 @@ try {
     window.dispatchEvent(new Event("focus"));
   });
   assert.equal(await alerts.title(), originalTitle);
+  messages.push("personal");
+  await alerts.waitForFunction(()=>document.title.includes("新消息"),null,{timeout:3000});
+  await alerts.waitForFunction(()=>!document.title.includes("新消息"),null,{timeout:3000});
+  await alerts.waitForFunction(()=>document.title.includes("新消息"),null,{timeout:3000});
   await alerts.close();
   const inbox = await browser.newPage({locale:"zh-CN"});
   inbox.setDefaultTimeout(6000);
@@ -34,6 +47,9 @@ try {
     const response = await route.fetch();
     await route.fulfill({response, json:{...await response.json(), notices:true}});
   });
+  await inbox.route("**/api/v1/defense-reports", route => route.fulfill({json:[
+    {id:"fixture",config:{name:"Defender"},mine:true,inbox:[{id:"defense-1",vs:"Fixture Challenger",delta:7,winner:1,gained:[]}]}
+  ]}));
   await inbox.route("**/api/v1/notices**", async route => {
     const content = {"zh-CN":"竞技场开放挑战", "zh-TW":"競技場開放挑戰", en:"Arena challenge"};
     const rows = route.request().url().endsWith("=archive") ? [] : [
@@ -49,7 +65,8 @@ try {
     const panel = inbox.locator(".noticeCenter[open]");
     await panel.locator("article").waitFor();
     const tabs = panel.locator(".noticeTabs button");
-    assert.equal(await tabs.count(),5);
+    assert.equal(await tabs.count(),6);
+    assert.equal(await tabs.nth(4).innerText(),language==="en"?"Report":language==="zh-TW"?"戰報":"战报");
     for (const width of [1440,390,320]) {
       await inbox.setViewportSize({width,height:800});
       assert(await panel.evaluate(el => {
@@ -65,6 +82,14 @@ try {
       await wide.evaluate(el => el.parentNode?.removeChild(el));
       if (process.env.INBOX_SHOTS) await panel.screenshot({path:process.env.INBOX_SHOTS+"/inbox-"+language+width+".png"});
     }
+    await panel.locator(".noticeTools button").first().click();
+    await tabs.nth(4).click();
+    const report = panel.locator(".defenseReport");
+    await report.waitFor();
+    assert.equal(await report.locator("a").getAttribute("href"),"/?match=defense-1");
+    assert.equal(await report.locator("button").count(),2);
+    assert.equal(await panel.locator(".noticeTools").count(),0);
+    assert(await report.evaluate(el=>el.scrollWidth<=el.clientWidth));
     await tabs.last().click();
     await panel.locator(".noticeEmpty").waitFor();
     await tabs.first().click();
@@ -282,6 +307,8 @@ try {
       const label=await p.locator(".treeTabs button").nth(slot).innerText();
       const choices=form.locator("[data-support]");
       assert.equal(await choices.count(),3);
+      assert.equal(await choices.locator(".skillGlyph").count(),3);
+      assert.equal(await p.locator(".branches .skillGlyph").count(),15);
       for(let n=0;n<3;n++){
         await choices.nth(n).click();
         assert.equal(await form.locator("[aria-pressed=true]").count(),1);
@@ -477,6 +504,19 @@ try {
   }));
   await arena.locator(".friendLink").click();
   await arena.getByText("直接分享", {exact:true}).click();
+  await arena.locator(".duelCard a").waitFor();
+  for (const width of [320, 390, 1440]) {
+    await arena.setViewportSize({width, height:width === 320 ? 568 : 844});
+    const card = await arena.locator(".duelCard").evaluate(el => {
+      const img = el.querySelector("img")!.getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      const fonts = Array.from(el.querySelectorAll("button,a"), item => getComputedStyle(item).font);
+      return {offset: img.left + img.width / 2 - box.left - box.width / 2, fonts};
+    });
+    assert(Math.abs(card.offset) < 1);
+    assert.equal(new Set(card.fonts).size, 1);
+  }
+  await arena.setViewportSize({width:390,height:844});
   const invitation = await arena.evaluate(() => (window as any).invitation);
   assert.match(invitation.text, /不计排位/);
   const preview = await arena.request.get(invitation.url);
@@ -487,6 +527,28 @@ try {
   assert(thumbnail);
   const thumb = await arena.request.get(thumbnail);
   assert.equal(thumb.headers()["content-type"], "image/png");
+  await arena.context().grantPermissions(["clipboard-read","clipboard-write"]);
+  await arena.getByText("复制邀请图",{exact:true}).click();
+  await arena.getByText("邀请图已复制，请粘贴到微信。",{exact:true}).waitFor();
+  assert(await arena.evaluate(async()=> (await navigator.clipboard.read())[0].types.includes("image/png")));
+  await arena.evaluate(() => Object.defineProperty(navigator,"share", {
+    configurable:true, async value(){throw new DOMException("Unavailable","NotAllowedError");}
+  }));
+  await arena.evaluate(()=>navigator.clipboard.writeText("reset"));
+  await arena.getByText("直接分享",{exact:true}).click();
+  await arena.getByText("邀请图已复制，请粘贴到微信。",{exact:true}).waitFor();
+  assert(await arena.evaluate(async()=> (await navigator.clipboard.read())[0].types.includes("image/png")));
+  const wechat = await browser.newPage({userAgent:"MicroMessenger/8.0",viewport:{width:320,height:650}});
+  await wechat.goto(invitation.url);
+  await wechat.getByText("接受挑战",{exact:true}).waitFor();
+  assert.equal(await wechat.title(),invitation.title);
+  assert.equal(new URL(wechat.url()).searchParams.get("season"),new URL(invitation.url).searchParams.get("season"));
+  assert.equal(await wechat.locator('meta[property="og:image"]').getAttribute("content"),thumbnail);
+  for(const width of [320,390,1440]){
+    await wechat.setViewportSize({width,height:844});
+    assert(await wechat.locator(".friendPair").evaluate(el => el.scrollWidth<=el.clientWidth));
+  }
+  await wechat.close();
   const recipient = await browser.newPage({locale:"zh-CN"});
   await recipient.goto(invitation.url);
   await recipient.getByText("接受挑战",{exact:true}).waitFor({timeout:8000});
@@ -673,6 +735,13 @@ try {
   }
 
   await a.p.getByText("编辑 Build", { exact: true }).click();
+  await a.p.setViewportSize({ width: 320, height: 790 });
+  assert(await a.p.locator(".buildTabs").evaluate(tabs => {
+    const panel = tabs.parentElement!;
+    return panel.querySelector(":scope > small")!.getBoundingClientRect().bottom <=
+      panel.querySelector(":scope > .yellow")!.getBoundingClientRect().top;
+  }), "Save must not cover build details");
+  await a.p.setViewportSize({ width: 1440, height: 900 });
   await a.p.getByText("清空", { exact: true }).click();
   assert(await a.p.getByText("保存并启用新方案").isDisabled());
   await a.p.getByText("全投", { exact: true }).nth(1).click();

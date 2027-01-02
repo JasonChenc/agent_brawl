@@ -1,3 +1,4 @@
+import { arenaProjection } from "./maps";
 import { Application,Sprite,Texture,Container } from "pixi.js";
 
 function halo(){
@@ -7,6 +8,7 @@ function halo(){
   ctx.fillStyle=g;ctx.fillRect(0,0,96,96);return Texture.from(el);
 }
 export function installEffects(app: Application,background:Sprite,actors:Sprite,m:any,zoom:number){
+ const projection=arenaProjection(m.map);
  const hits=m.events.filter(e=>e.type==="hit");
  const calm=matchMedia("(prefers-reduced-motion: reduce)");
  const world=new Container(),air=new Container(),sparks=new Container();
@@ -35,7 +37,7 @@ export function installEffects(app: Application,background:Sprite,actors:Sprite,
    if(calm.matches)return;
    for(const e of hits){
      const age=t-e.t;if(age<0||age>10)continue;
-     const [x,fy]=m.frames[e.t][1-e.i], y=155+fy*.72-43;
+     const [x,fy]=m.frames[e.t][1-e.i], y=projection.y(fy)-43;
      const a=1-age/10, col=e.blocked?0x89faff:e.crit?0xffb332:0xff9952;
      light(sparks,x,y,210,145,col,a*a*.65);
      // The actor canvas owns the impact animation. Only light the scene here.

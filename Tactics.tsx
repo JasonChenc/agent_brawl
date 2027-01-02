@@ -1,3 +1,4 @@
+import {tacticSequence} from "./selfSkills";
 import { tr } from "./i18n";
 import { skillLabels } from "./controls";
 import React from "react";
@@ -6,6 +7,11 @@ import { guardStyles } from "./engine";
 export const conditions = {
   always: "无条件",
   incoming: "即将被击中时",
+  engaged:"敌人在普攻范围内",
+  afflicted:"自身有可净化的异常",
+  unshielded:"自身没有护盾",
+  unbuffed:"自身没有强化状态",
+  wounded:"自身生命低于 70%",
   hurt: "自己生命低于 30% 时",
   weak: "敌人生命低于 30% 时",
   near: "距离小于 150 时",
@@ -55,7 +61,7 @@ export function Tactics({ f, value, onChange }) {
     .map((r) => (r.when === "always" ? r.action : r.when + ":" + r.action))
     .join(" ");
   const active = plans.find(
-    ([, style, sequence]) => style === guardStyle && sequence === sequenceKey,
+    ([, style, sequence]) => style === guardStyle && tacticSequence(f.skills,sequence) === sequenceKey,
   )?.[0];
   const actions = {
     Q: tr(skillLabels[0]) + " · " + f.skills[0].name,
@@ -107,7 +113,7 @@ export function Tactics({ f, value, onChange }) {
             onClick={() =>
               onChange({
                 guardStyle: style,
-                rules: sequence.split(" ").map((pair) => {
+                rules: tacticSequence(f.skills,sequence).split(" ").map((pair) => {
                   const [a, b] = pair.split(":");
                   return b
                     ? { when: a, action: b }

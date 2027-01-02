@@ -1,7 +1,9 @@
+import {compatible,extrasFor,isSelf,selfKeys,selfForms,selfEffects,magnitude,outputBudget} from "./selfSkills";
+import {selfCombat} from "./selfCombat";
 import {bodyMoves,phases} from "./attacks";
 import {modifiers,supportSchema,validSupports,volleyTargets} from "./supports";
 import {museOf,museRoster,museProfiles} from "./muses";
-import {links} from "./builds";
+import {links,selfLinks} from "./builds";
 import { arenas, bounds } from "./maps";
 export { bounds } from "./maps";
 import { attacks, shapes, areas, inside, updateAttack } from "./attacks";
@@ -30,6 +32,7 @@ export const basicNames = [
   "短刃刺击",
 ];
 export const baseDelivery = {
+  ...Object.fromEntries(selfKeys.map(k=>[k,6])),
   bolt: 4,
   blast: 6,
   dash: 8,
@@ -43,11 +46,23 @@ export const slotForms = [
   ["slash","cleave","thrust","combo","dash","pass","retreat","bolt","lob","fan","wave","pulse","blast","delay"],
   ["slash","cleave","thrust","spin","charge","dash","pass","leap","blink","retreat","lob","snipe","fan","beam","wave","pulse","blast","mine","hook","swap","counter","link","clone","delay","summon"],
   ["slash","cleave","thrust","combo","spin","charge","dash","pass","leap","blink","bolt","lob","snipe","fan","beam","wave","wall","pulse","blast","rain","field","hook","swap","counter","clone","delay","summon"]
-];
+].map(row=>[...row,...selfKeys]);
 export const creationDelivery=Object.fromEntries([...new Set(slotForms.flat())].map(k=>[k,baseDelivery[k]]));
+// Family describes player intent. Only selfKeys are excluded from attack slots.
+const families={
+  defense:["barrier","fortify","sanctuary","mirror","counter"],
+  recovery:["mend","purify"],
+  enhancement:["rally","frenzy","precision","sprint","imbue"],
+  tactical:["evade","stealth","mine","field","summon","swap","hook","clone","wall","link"],
+  special:["sacrifice","berserk","store","morph","lifeline"],
+};
+export const skillFamilies={
+  attack:Object.keys(creationDelivery).filter(k=>!Object.values(families).flat().includes(k)),
+  ...families,
+};
 export function originalForms(f:any){return f.skills.map(s=>s.delivery)}
 export function validForms(forms:string[]){
-  return Array.isArray(forms)&&forms.length===3&&forms.every((k,i)=>slotForms[i].includes(k));
+  return Array.isArray(forms)&&forms.length===3&&forms.some(k=>!isSelf(k))&&forms.every((k,i)=>slotForms[i].includes(k));
 }
 // A basic attack describes how the player fights. Weapon IDs select art only.
 export const basicModes = {
@@ -84,6 +99,7 @@ export const catalog = {
   basicModes,
   delivery: baseDelivery,
   effect: {
+    quickStep:4,comfort:4,veil:4,ease:4,
     pierce:6,burn:7,bleed:7,poison:7,drain:6,shield:7,cleanse:4,
     silence: 6,
     disarm: 5,
@@ -237,7 +253,7 @@ export const schema = obj(
     ),
     rules: arr(
       obj({
-        when: { enum: ["always", "hurt", "weak", "incoming", "near", "far", "blocking", "strained", "poisoned", "bleeding", "broken"] },
+        when: { enum: ["always", "hurt", "weak", "incoming", "near", "far", "blocking", "strained", "afflicted","unshielded","unbuffed","wounded","engaged","poisoned", "bleeding", "broken"] },
         action: {
           enum: ["Q", "W", "R", "dodge", "retreat", "attack", "chase"],
         },
@@ -279,11 +295,14 @@ schema.properties.skills.items.properties.delivery.enum = Object.keys(creationDe
 const inputSkill = schema.properties.skills.items;
 inputSkill.required = ["name", "delivery"];
 for (const k of ["effect", "power", "range"]) delete inputSkill.properties[k];
+Object.assign(schema.properties.skills,{contains:{type:"object",properties:{delivery:{not:{enum:selfKeys}}}}});
 export const validNew = new Ajv({ allErrors: false }).compile(schema);
 export const cooldowns = [4, 6, 9];
 export function compile(c: any) {
   if(c.supports!==undefined&&!validSupports(c,c.supports))throw Error("无效技能树");
   if (!valid(c)) throw Error(JSON.stringify(valid.errors));
+  if(c.skills.every(s=>isSelf(s.delivery)))throw Error("至少需要一个攻击技能");
+  if(c.skills.some(s=>!compatible(s.delivery,s.effect)))throw Error("无效技能树");
   if (c.art) checkArt(c.art);
   const [a, b, m, d, l = 10, h = 10] = c.points,
     atk = 70 + Math.min(a, 40) * 2 + Math.max(0, a - 40) * 1.2,
@@ -328,6 +347,7 @@ export function compile(c: any) {
         " 秒"
       : "",
   ].filter(Boolean);
+  const {basicBonus,skillBonus}=outputBudget(c.skills,basicMode(c).contact);
   const skills = c.skills.map((s: any, i: number) => {
     const cost =
       catalog.delivery[s.delivery as "bolt"] +
@@ -345,11 +365,14 @@ export function compile(c: any) {
           "，请降低 power 或 range",
       );
     const mod=modifiers(c.supports?.[i]);
+    if(isSelf(s.delivery))return {...s,cost,mod,damage:0,reach:0,
+      magnitude:magnitude(s.delivery,i),cd:Math.ceil(cooldowns[i]*30*haste*mod.cooldown)/30,
+      description:[...selfForms[s.delivery],...selfEffects[s.effect]].join(" · ")};
     return {
       ...s,
       ...(c.supports?.[i]?.length?{mod}:{}),
       cost,
-      damage: Math.round((32 + 15 * s.power)*mod.damage),
+      damage: Math.round((32 + 15 * s.power)*mod.damage*(1+skillBonus/100)),
       reach: Math.round(mod.reach*(["spin","pulse","ring"].includes(s.delivery)?mod.area:1)*(shapes[s.delivery]?.reach
         ? shapes[s.delivery].reach + 30 * s.range
         : catalog.skillReach[
@@ -411,7 +434,7 @@ export function compile(c: any) {
     def: d <= 20 ? d : Math.round(2000 + (d - 20) * 34) / 100,
     skills,
     passives,
-    shotScale,
+    shotScale:shotScale*(1+basicBonus/100),
     mobility: m >= 40,
     chargeTicks,
     mastery: c.points.findIndex((v) => v >= 65),
@@ -419,6 +442,7 @@ export function compile(c: any) {
 }
 
 export const effects = {
+  ...selfEffects,
   pierce:["破甲","降低 8 点防御，持续 2 秒"],
   burn:["灼烧","每半秒 9 点伤害，持续 1.5 秒"],
   poison:["中毒","每秒 10 点伤害，持续 3 秒"],
@@ -468,6 +492,7 @@ export function develop(f: any, choices: string[] = []) {
     ...f,
     skills: f.skills.map((s, i) => {
       const effect = choices[i];
+      if(isSelf(s.delivery))return {...s,power:1,range:0,effect:effect||extrasFor(s.delivery)[0]};
       const path = paths.find((p) => p.keys.includes(effect));
       // Reserve enough budget for the most expensive branch, including a power upgrade.
       const base = Math.min(
@@ -637,9 +662,9 @@ export function equip(f: any, id = 0, mix?: string[]) {
   if (!id && !mix) return f;
   const entries = mix
     ? mix.map((k, i) => [
-        names[k],
+        isSelf(k)?selfForms[k][0]:names[k],
         k,
-        ["slow", "mark", "heavy"][i],
+        isSelf(k)?extrasFor(k)[0]:["slow", "mark", "heavy"][i],
       ])
     : kits[id].skills;
   return {
@@ -765,8 +790,10 @@ export function simulate(
   let n = seed >>> 0;
   const rng = () =>
     (n = (Math.imul(n, 1664525) + 1013904223) >>> 0) / 4294967296;
+  const primed = input.map(()=>new Map<string,number>());
   const players = input.map((c, i) => ({
     ...combatStats(c),
+    buffs:new Map(),lifeUsed:false,
     muse:museOf(c)?.index??-1,charge:0,lastMove:0,lastHurt:-100,prevSkill:-1,prevHit:-1,
     history:[] as number[],shadows:[] as {x:number,y:number}[],anchor:null as any,
     phaseUntil:0,castCount:0,lastForm:"",prevX:0,prevY:0,
@@ -849,17 +876,21 @@ export function simulate(
       events.push(e);
     }
   }
+  const self=selfCombat(emit,statusBenefits);
   const clamp = (v: number, l: number, h: number) =>
     Math.max(l, Math.min(h, v));
   for (; t <= 1800; t++) {
     for(const [i,p] of players.entries()){
       if(t>=p.wardEnd)p.ward=0;
+      self.tick(p,i,t);
       for(const [kind,dot] of p.dots){
         if(dot.next!==t)continue;
         const absorbed=Math.min(p.ward,dot.value);
         p.ward-=absorbed;
+        if(absorbed&&!p.ward){self.broken(p,i,t);emit("absorb",i,{amount:absorbed,until:t});}
         const damage=Math.min(p.hp,dot.value-absorbed);
         p.hp-=damage;
+        self.save(p,i,t);
         counts[1-i][dot.j].damage+=damage;
         statusBenefits[i].absorbed += absorbed;
         statusBenefits[1-i][kind as "burn"|"poison"|"bleed"] += damage;
@@ -884,7 +915,7 @@ export function simulate(
         if(p.anchor && p.anchor.until<=t){p.x=p.anchor.x;p.y=p.anchor.y;p.anchor=null;}
         if(p.prevX!==p.x||p.prevY!==p.y)p.lastMove=t;
       }
-      const initial = players.map((p) => ({ x: p.x, y: p.y }));
+      const initial = players.map((p) => ({ x: p.x, y: p.y, hidden:p.buffs.has("stealth") }));
       // Both planners see only projectiles and positions from the start of this tick.
       const moves = initial.map((p) => ({ ...p }));
       const queued: any[] = [];
@@ -972,6 +1003,7 @@ export function simulate(
           far: r > 300,
           blocking: guards[1-i].blocking && guards[1-i].until > t,
           strained: p.gauge >= 4,
+          engaged:canStrike,wounded:p.hp<1050,afflicted:self.ailments(p,t)>0,unshielded:!p.ward,unbuffed:!p.buffs.size,
           poisoned: players[1-i].dots.get("poison")?.end > t,
           bleeding: players[1-i].dots.get("bleed")?.end > t,
           broken: players[1-i].stun > t,
@@ -1086,7 +1118,7 @@ export function simulate(
           }
           if (a === "kite") {
             const v =
-              p.speed *
+              p.speed * self.speed(p) *
               ((p.muse>=0 ? p.muse===3||p.muse===6 : style==="agile") && r < 185 ? 0.1 : 0.06) *
               (p.slow > t ? 0.75 : 1);
             const flank = p.y < top + 55 ? 1 : p.y > 465 - top ? -1 : p.dir;
@@ -1102,7 +1134,7 @@ export function simulate(
             const chasingKiter = !players[1-i].contactBasic && input[1-i].guardStyle === "agile";
             const pursuit = style==="agile" ? .115 + .045 * Math.max(0, Math.min(1, (850 - r) / 200)) : .115;
             const v =
-              p.speed *
+              p.speed * self.speed(p) *
               (a==="chase" && p.contactBasic && !canStrike ? pursuit * (chasingKiter ? 1.3 : 1) : p.muse>=0 && a==="chase" ? .106 : .1) *
               (p.slow > t ? 0.75 : 1) *
               (a === "chase" ? 1 : -1);
@@ -1136,11 +1168,22 @@ export function simulate(
                     p.tempo *
                     (museProfiles[p.muse]?.basicPower??catalog.basicPower),
                   reach: p.basicReach,
-                  cd: p.tempo / p.rate,
+                  cd: p.tempo / p.rate / self.rate(p),
                   delivery: "bolt",
                   effect: "",
                 }
               : {...p.skills[j]};
+          if(isSelf(s.delivery)){
+            if(p.ready[j]>t){skip("cooldown");continue;}
+            if(!self.cast(p,i,s,j,t)){skip("condition");continue;}
+            primed[i].set(s.effect,t+90);
+            if(s.delivery==="evade")move(-x*self.strength(s),-y*self.strength(s));
+            counts[i][j].casts++;
+            p.ready[j]=t+Math.ceil(s.cd*30*(signal==="surge"?.8:1));
+            p.lock=t+6;
+            break;
+          }
+          if(o.hidden){skip("range");continue;}
           if(bodyMoves.includes(s.delivery)&&p.root>t){skip("root");continue;}
           const contact =
             j !== 3 &&
@@ -1201,6 +1244,7 @@ export function simulate(
             p.castCount++;
             s.damage*=tuning[k]*1.018;
           }
+          const leech=self.attack(p,i,t,j,s);
           const blast = s.delivery === "blast",
             dash = s.delivery === "dash";
           const pattern = shapes[s.delivery];
@@ -1243,6 +1287,7 @@ export function simulate(
               ? (times ?? pattern?.times)?.[0] ?? 0
               : ["beam","fan","pulse","blast"].includes(s.delivery) ? Math.min(6,end-t) : 0;
           const shot = {
+            ...(leech?{leech:true}:{}),
             release: Math.min(end,t+(s.delivery==="burst" ? Math.max(0,windup-5) : windup)),
             ...(contact ? { contact: dash ? 135 : s.reach } : {}),
             castTick: t,
@@ -1400,7 +1445,7 @@ export function simulate(
       const blocked = defending.blocking;
       const perfect = blocked && t < defending.perfectUntil;
       const crit =
-        rng() < source.chance ||
+        rng() < source.chance+self.bonus(source,"precision") ||
         (source.chargeTicks > 0 && !blocked && t >= source.procReady);
       if (source.chargeTicks && crit && !blocked && t >= source.procReady)
         source.procReady = t + source.chargeTicks;
@@ -1408,7 +1453,9 @@ export function simulate(
       if (boost) source.boostUntil = 0;
       const sp=source.spec;
       const first=!s.hitCount&&!blocked;
-      const combo=first?links.find(([key,next])=>next===s.effect&&(
+      const follow=first&&s.j<3?selfLinks.find(([key,next])=>
+        next===s.effect && (primed[s.i].get(key)??0)>t):undefined;
+      const combo=first?follow??links.find(([key,next])=>next===s.effect&&(
         key==="mark"?o.marked>t:key==="slow"?o.slow>t:key==="shield"?source.ward>0:o.dots.has(key)
       )):undefined;
       const defense=Math.max(0,o.def-(o.armorEnd>t?o.armorLoss:0));
@@ -1443,13 +1490,15 @@ export function simulate(
             (boost ? (source.mastery === 2 ? 2.2 : 1.6) : 1) *
             (crit ? source.multiplier : 1) *
             (0.92 + rng() * 0.16) *
-            (1 - defense / 100)*(1+clamp((t-750)/1500,0,.5))*(combo?.[0]==="bleed"?1.15:1)+ignite,
+            (1 - defense / 100)*(1+clamp((t-750)/1500,0,.5))*((combo?.[0]==="bleed"||combo?.[0]==="ease")?1.15:1)+ignite,
         ),
       );
+      damage=Math.min(o.hp+o.ward,300-(s.total??0),self.direct(source,o,s.i,t,damage));
       const absorbed=Math.min(o.ward,damage);
       o.ward-=absorbed;
       statusBenefits[1-s.i].absorbed += absorbed;
       damage-=absorbed;
+      if(absorbed&&!o.ward)self.broken(o,1-s.i,t);
       if(absorbed)emit("absorb",1-s.i,{amount:absorbed,until:o.ward?t+8:t});
       if (!damage) continue;
       const repeat = !!s.hitCount;
@@ -1460,6 +1509,7 @@ export function simulate(
       if (s.effect === "finish" && o.hp <= 450)
         emit("finish", s.i, { x: o.x, y: o.y });
       if(first){
+        if(follow)primed[s.i].delete(follow[0]);
         if (combo) statusBenefits[s.i].synergies++;
         if(combo)emit("synergy",s.i,{name:combo[2],x:o.x,y:o.y,j:s.j,until:t+24});
         if(burn)o.dots.delete("burn");
@@ -1471,7 +1521,7 @@ export function simulate(
         source.lastStrike=t;
         if(sp===1&&s.j<3)for(let k=0;k<3;k++)if(s.j!==k)source.ready[k]-=7;
         if(s.effect==="pierce"){
-          o.armorEnd=Math.max(o.armorEnd,t+(combo?.[0]==="mark"?120:60));
+          o.armorEnd=Math.max(o.armorEnd,t+(combo?.[0]==="mark"||combo?.[0]==="quickStep"?120:60));
           o.armorLoss=8;
           emit("pierce",s.i,{until:o.armorEnd});
         }
@@ -1485,7 +1535,7 @@ export function simulate(
           const value=Math.min(1500-source.hp,t>=1200?Math.round(heal*.5):heal);
           source.hp+=value;
           statusBenefits[s.i].healing += value;
-          emit("heal",s.i,{value,x:source.x,y:source.y,until:t+18});
+          emit("heal",s.i,{recovery:"drain",value,x:source.x,y:source.y,until:t+18});
         }
         if(s.effect==="cleanse"){
           statusBenefits[s.i].cleansed += source.dots.size +
@@ -1501,6 +1551,12 @@ export function simulate(
         }
       }
       o.hp -= damage;
+      const reflected=self.after(source,o,s,t,damage);
+      if(reflected){
+        const slot=o.buffs.get("mirror").j;
+        counts[1-s.i][slot].damage+=reflected;
+        losses[s.i].push({t,damage:reflected,hp:source.hp,j:slot,kind:"mirror",crit:false});
+      }
       losses[1-s.i].push({t, damage, hp:o.hp, j:s.j, kind:"hit", crit:!!crit});
       if (o.marked > t) statusBenefits[s.i].detonations++;
       o.received++;
@@ -1563,7 +1619,7 @@ export function simulate(
         if (heavy && source.mastery === 0 && s.j === 3)
           source.procReady = t + 150;
         if (perfect) continue;
-        o.gauge += (heavy ? 2 : 1)+(first&&((sp===0&&s.j===2)||combo?.[0]==="slow")?1:0);
+        o.gauge += (heavy ? 2 : 1)+(first&&((sp===0&&s.j===2)||combo?.[0]==="slow"||combo?.[0]==="comfort")?1:0);
         if (blocked && t < o.immune)
           o.gauge = Math.min(posture.limit - 1, o.gauge);
         o.decay = t + posture.decayDelay;

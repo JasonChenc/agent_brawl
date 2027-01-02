@@ -33,6 +33,8 @@ export const combatClips = {
   poison: ["alchemy", 1],
   bleed: ["restore", 0],
   heal: ["restore", 1],
+  regen: ["recovery", 0],
+  drain: ["recovery", 1],
   cleanse: ["frost", 0],
   slow: ["frost", 1],
   shield: ["barrier", 0],
